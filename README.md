@@ -1,6 +1,6 @@
 # Context Forge
 
-Context Forge installs a shared codebase-investigation skill into your project and launches a supported AI coding agent to use it. The skill is maintained in this repository and embedded in the standalone binary; installation does not download anything or require a development runtime. This is an early implementation, not a finished reconstruction platform.
+Context Forge installs a shared codebase-investigation skill into your project and launches a supported AI coding agent to use it. The skill is maintained in this repository and embedded in the standalone binary; installation does not download anything or require a development runtime. The skill guides an agent to reconstruct a legacy system as a language-independent, code-free behavioral blueprint for an independent implementation team, with a separate evidence trail. This is an early implementation, not a finished reconstruction platform.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ cd /path/to/your/project
 /path/to/ctxforge/build/ctxforge analyze
 ```
 
-`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. Existing identical files are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
+`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. The bundled skill includes eight detailed investigation references; all are installed and verified alongside `SKILL.md`. Existing identical bundles are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
 
 `analyze` detects supported agent executables on `PATH`, asks which one to launch, asks for a model and, where supported by this launcher, reasoning effort, and requests consent before starting an interactive session with an initial instruction to use the installed skill. Leave model or effort blank to use the agent's settings. Available models depend on the agent, account and version; Context Forge does not invent a model list. For Copilot and Kiro, select effort in the agent's `/model` menu. For Cursor or TRAE, open the project in the IDE and ask its chat to use `ctxforge-analyze`; automatic TRAE chat injection is not implemented.
 
@@ -42,6 +42,10 @@ Discovery is limited to these four CLI executables; Context Forge does not yet d
 
 Agent conventions were checked against [Claude Code](https://code.claude.com/docs/en/skills), [Codex](https://developers.openai.com/codex/skills), [Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [TRAE](https://docs.trae.ai/ide/skills), and [Kiro](https://kiro.dev/docs/skills/). Their formats and flags may evolve.
 
+## Reconstruction skill
+
+The entry point is [`SKILL.md`](skills/ctxforge-analyze/SKILL.md). Its references cover evidence and scoping, capabilities and workflows, domain and data lifecycle, interfaces and integrations, security and operations, developer clarification and legacy deviations, clean-room blueprint and readiness gates, and large-repository continuity. The skill instructs the agent to distinguish observed behavior, documentation, developer intent and proposed architecture; identify blockers rather than invent missing requirements; and keep source references separate from a code-free handoff. These are agent instructions, not deterministic guarantees or verified analysis results.
+
 ## Detection and multi-target installation
 
 ```sh
@@ -59,7 +63,7 @@ Discovery examines executable candidates on PATH for Claude, Codex, Copilot and 
 
 The registry describes documented target features, **not** everything CtxForge implements. Currently only skill files are installed; no rules, commands, custom agents, hooks or settings are written. Native skill support is based on official documentation, not tests in installed products. Minimum versions are unknown. `agents list`, `inspect`, `detect`, `install` and `validate` emit JSON. `--agent all` selects every registered target whether detected or not. User scope writes into your home directory and cannot be combined with a project path. Project scope defaults to the current directory; pass a directory as the last argument.
 
-New files created by `agents install` receive an adjacent `.ctxforge-manifest.json` containing target, scope, canonical skill ID, destination filename, source hash, adapter version and creation time. `agents validate --agent NAME` checks the managed record and current skill against this binary's bundled content; changed or older bundled content reports a conflict. Existing identical skills created by `init` or by a user are left alone and **not adopted**; their ownership is reported as unverified. A failed manifest write can leave an untracked skill, which must be reviewed manually. Multi-target installations may partially succeed; results show each target. Automatic update, uninstall, repair, synchronization and system scope are not implemented. Never remove or replace an existing installation without first reviewing it.
+New files created by `agents install` receive an adjacent `.ctxforge-manifest.json` containing target, scope, canonical skill ID, destination filename, hashes for every bundled file, adapter version and creation time. `agents validate --agent NAME` checks the managed record and current skill against this binary's bundled content; changed or older bundled content reports a conflict. Existing identical skills created by `init` or by a user are left alone and **not adopted**; their ownership is reported as unverified. A failed bundle or manifest write can leave partial or untracked files, which must be reviewed manually. Older single-file installations are preserved as conflicts; there is no automatic migration or overwrite. Multi-target installations may partially succeed; results show each target. Automatic update, uninstall, repair, synchronization and system scope are not implemented. Never remove or replace an existing installation without first reviewing it.
 
 See [integration design and limitations](docs/integrations.md) for the registry, platform probes and adapter extension guidance.
 

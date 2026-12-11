@@ -2,7 +2,8 @@
 
 ## Skill-first multi-agent integration
 
-- [x] Maintain one embedded canonical investigation skill, shared across targets.
+- [x] Maintain one embedded canonical reconstruction skill and eight evidence/behavior/operations/readiness references, shared across targets.
+- [x] Install and verify every bundled reference, including per-file managed hashes, and preserve older or modified installations as conflicts.
 - [x] Document compatibility, official references and limitations for Claude, Codex, Copilot, Cursor, TRAE and Kiro in a versioned registry.
 - [x] Offline detection of limited CLI/IDE executable candidates and configuration directories; avoid treating configuration alone as installation.
 - [x] Project/user multi-target installation with dry-run, exclusive writes, conflict preservation and an adjacent hash manifest for newly managed skills.
@@ -12,7 +13,7 @@
 - [ ] Verify installation and skill invocation with actual versions of all six targets, including discovery refresh and precedence.
 - [ ] Broaden detection: app bundles and package managers, Windows registration and Start Menu, extension relationships, version and running process probes. Distinguish executable candidates from proven application installations; support multiple versions.
 - [ ] Implement proper adapter interfaces and support native rules, commands, agents and hooks only where formats and versions are verified. No such files are currently generated.
-- [ ] Add canonical supporting resource installation, conversion/compatibility validation, safe update, uninstall, repair, synchronization, ownership migration and atomic conflict handling.
+- [ ] Add arbitrary skill resource handling, conversion/compatibility validation, safe update, uninstall, repair, synchronization, ownership migration and atomic conflict handling.
 - [ ] Implement safe resource-bounded, race-resistant filesystem access, and validate symlink/ancestor handling on each platform.
 - [ ] Distribute verified binaries and versioned skill bundles with cross-platform installers; implement signed release automation.
 - [ ] Evaluate the investigation skill on representative real systems and report quality and uncertainty honestly.

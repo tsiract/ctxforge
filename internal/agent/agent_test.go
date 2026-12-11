@@ -150,3 +150,72 @@ func TestManagedManifestTampering(t *testing.T) {
 		t.Fatalf("%s %v", s, err)
 	}
 }
+
+func TestReferenceFilesInstalledAndProtected(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("codex")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(SkillPath(root, a))
+	ref := filepath.Join(dir, "references", "07-blueprint-and-readiness.md")
+	contents, err := os.ReadFile(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(contents), "without reading the original implementation") {
+		t.Fatal("missing reconstruction reference")
+	}
+	if err = os.WriteFile(ref, []byte("my reference edits"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = Verify(root, a); err == nil {
+		t.Fatal("modified reference accepted")
+	}
+	if err = ValidateManaged(root, a, "project"); err == nil {
+		t.Fatal("modified managed reference accepted")
+	}
+	if _, err = InstallManaged(root, a, "project"); err == nil {
+		t.Fatal("overwrote modified reference")
+	}
+	got, _ := os.ReadFile(ref)
+	if string(got) != "my reference edits" {
+		t.Fatal("user edit lost")
+	}
+}
+func TestMissingAndSymlinkedReferenceRejected(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("claude")
+	if _, err := Install(root, a); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(SkillPath(root, a)), "references")
+	path := filepath.Join(dir, "01-investigation-and-evidence.md")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(root, a); err == nil {
+		t.Fatal("missing reference accepted")
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "target"), path); err != nil {
+		t.Skip(err)
+	}
+	if err := Verify(root, a); err == nil {
+		t.Fatal("symlink reference accepted")
+	}
+}
+func TestPreviousSingleFileSkillPreserved(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("kiro")
+	path := SkillPath(root, a)
+	os.MkdirAll(filepath.Dir(path), 0700)
+	old := []byte("previous skill, possibly edited")
+	os.WriteFile(path, old, 0600)
+	if _, err := Install(root, a); err == nil {
+		t.Fatal("expected upgrade conflict")
+	}
+	got, _ := os.ReadFile(path)
+	if !reflect.DeepEqual(old, got) {
+		t.Fatal("previous skill overwritten")
+	}
+}

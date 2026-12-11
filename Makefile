@@ -20,7 +20,7 @@ test:
 	$(GO) test ./...
 
 lint:
-	@test -z "$$($(GO)fmt -l $$(find cmd internal -name '*.go'))" || (echo 'Run gofmt'; exit 1)
+	@test -z "$$($(GO)fmt -l $$(find cmd internal skills -name '*.go'))" || (echo 'Run gofmt'; exit 1)
 	$(GO) vet ./...
 
 release:

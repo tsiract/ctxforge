@@ -8,22 +8,36 @@ import (
 	"github.com/tsiract/ctxforge/skills"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 )
 
 type Manifest struct {
-	SchemaVersion  int    `json:"schema_version"`
-	Target         string `json:"target"`
-	Scope          string `json:"scope"`
-	Skill          string `json:"skill"`
-	Destination    string `json:"destination"`
-	Source         string `json:"source"`
-	SHA256         string `json:"sha256"`
-	AdapterVersion int    `json:"adapter_version"`
-	InstalledAt    string `json:"installed_at"`
+	SchemaVersion  int               `json:"schema_version"`
+	Target         string            `json:"target"`
+	Scope          string            `json:"scope"`
+	Skill          string            `json:"skill"`
+	Destination    string            `json:"destination"`
+	Source         string            `json:"source"`
+	SHA256         string            `json:"sha256"`
+	Files          map[string]string `json:"files"`
+	AdapterVersion int               `json:"adapter_version"`
+	InstalledAt    string            `json:"installed_at"`
 }
 
-func digest() string { sum := sha256.Sum256(skills.Analyze); return hex.EncodeToString(sum[:]) }
+func bundleHashes() (map[string]string, error) {
+	files, err := skills.Files()
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string, len(files))
+	for p, b := range files {
+		sum := sha256.Sum256(b)
+		result[p] = hex.EncodeToString(sum[:])
+	}
+	return result, nil
+}
+
 func manifestPath(root string, a Adapter) string {
 	return filepath.Join(filepath.Dir(SkillPath(root, a)), ".ctxforge-manifest.json")
 }
@@ -87,7 +101,11 @@ func InstallManaged(root string, a Adapter, scope string) (string, error) {
 	if !created {
 		return "current (ownership not verified)", nil
 	}
-	m := Manifest{SchemaVersion: 1, Target: a.Name, Scope: scope, Skill: "ctxforge-analyze", Destination: "SKILL.md", Source: "bundled canonical skill", SHA256: digest(), AdapterVersion: 1, InstalledAt: time.Now().UTC().Format(time.RFC3339)}
+	hashes, err := bundleHashes()
+	if err != nil {
+		return "", err
+	}
+	m := Manifest{SchemaVersion: 2, Target: a.Name, Scope: scope, Skill: "ctxforge-analyze", Destination: "SKILL.md", Source: "bundled canonical skill", SHA256: hashes["SKILL.md"], Files: hashes, AdapterVersion: 2, InstalledAt: time.Now().UTC().Format(time.RFC3339)}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return "", err
@@ -129,7 +147,11 @@ func ValidateManaged(root string, a Adapter, scope string) error {
 	if err = json.Unmarshal(data, &m); err != nil {
 		return fmt.Errorf("invalid manifest")
 	}
-	if m.SchemaVersion != 1 || m.Target != a.Name || m.Scope != scope || m.Skill != "ctxforge-analyze" || m.Destination != "SKILL.md" || m.Source != "bundled canonical skill" || m.SHA256 != digest() || m.AdapterVersion != 1 || m.InstalledAt == "" {
+	hashes, err := bundleHashes()
+	if err != nil {
+		return err
+	}
+	if m.SchemaVersion != 2 || m.Target != a.Name || m.Scope != scope || m.Skill != "ctxforge-analyze" || m.Destination != "SKILL.md" || m.Source != "bundled canonical skill" || m.SHA256 != hashes["SKILL.md"] || !reflect.DeepEqual(m.Files, hashes) || m.AdapterVersion != 2 || m.InstalledAt == "" {
 		return fmt.Errorf("manifest does not match installation")
 	}
 	if _, err = time.Parse(time.RFC3339, m.InstalledAt); err != nil {

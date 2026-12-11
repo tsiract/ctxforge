@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/tsiract/ctxforge/internal/registry"
@@ -48,8 +49,12 @@ func SkillPath(root string, a Adapter) string {
 // Install only creates missing directories and never follows pre-existing symlink components.
 // Existing files are accepted only if identical; edits and conflicting files are preserved.
 func Install(root string, a Adapter) (bool, error) {
-	if _, err := Plan(root, a); err != nil {
+	plan, err := Plan(root, a)
+	if err != nil {
 		return false, err
+	}
+	if plan == "current" {
+		return false, nil
 	}
 	info, err := os.Lstat(root)
 	if err != nil {
@@ -75,24 +80,50 @@ func Install(root string, a Adapter) (bool, error) {
 			return false, fmt.Errorf("refusing non-directory or symlink: %s", dir)
 		}
 	}
-	path := filepath.Join(dir, "SKILL.md")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if os.IsExist(err) {
-		if err = Verify(root, a); err != nil {
-			return false, err
-		}
-		return false, nil
-	}
+
+	files, err := skills.Files()
 	if err != nil {
 		return false, err
 	}
-	_, writeErr := f.Write(skills.Analyze)
-	closeErr := f.Close()
-	if writeErr != nil {
-		return false, writeErr
+	// Install supporting resources first; SKILL.md becomes visible only after they exist.
+	names := make([]string, 0, len(files))
+	for name := range files {
+		if name != "SKILL.md" {
+			names = append(names, name)
+		}
 	}
-	if closeErr != nil {
-		return false, closeErr
+	sort.Strings(names)
+	names = append(names, "SKILL.md")
+	for _, name := range names {
+		if !validBundlePath(name) {
+			return false, fmt.Errorf("invalid bundled path %q", name)
+		}
+		parts := strings.Split(name, "/")
+		parent := dir
+		for _, part := range parts[:len(parts)-1] {
+			parent = filepath.Join(parent, part)
+			err = os.Mkdir(parent, 0700)
+			if err != nil && !os.IsExist(err) {
+				return false, err
+			}
+			entry, e := os.Lstat(parent)
+			if e != nil || !entry.IsDir() {
+				return false, fmt.Errorf("unsafe resource directory: %s", parent)
+			}
+		}
+		path := filepath.Join(parent, parts[len(parts)-1])
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return false, fmt.Errorf("create skill file %s: %w", path, err)
+		}
+		_, writeErr := f.Write(files[name])
+		closeErr := f.Close()
+		if writeErr != nil {
+			return false, writeErr
+		}
+		if closeErr != nil {
+			return false, closeErr
+		}
 	}
 	return true, nil
 }
@@ -109,25 +140,54 @@ func Verify(root string, a Adapter) error {
 			return fmt.Errorf("skill directory missing or unsafe: %s; run ctxforge init --agent %s", dir, a.Name)
 		}
 	}
-	path := SkillPath(root, a)
-	info, err = os.Lstat(path)
-	if err != nil {
-		return fmt.Errorf("skill not installed: run ctxforge init --agent %s", a.Name)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("skill must be a regular file: %s", path)
-	}
-	if info.Size() != int64(len(skills.Analyze)) {
-		return fmt.Errorf("skill differs from embedded version; preserve and review %s", path)
-	}
-	data, err := os.ReadFile(path)
+
+	files, err := skills.Files()
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(data, skills.Analyze) {
-		return fmt.Errorf("skill differs from embedded version; preserve and review %s", path)
+	for name, expected := range files {
+		if !validBundlePath(name) {
+			return fmt.Errorf("invalid bundled path")
+		}
+		path := dir
+		parts := strings.Split(name, "/")
+		for i, part := range parts {
+			path = filepath.Join(path, part)
+			info, err = os.Lstat(path)
+			if err != nil {
+				return fmt.Errorf("skill file missing or inaccessible: %s", path)
+			}
+			if i < len(parts)-1 {
+				if !info.IsDir() {
+					return fmt.Errorf("unsafe skill directory: %s", path)
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() || info.Size() != int64(len(expected)) {
+				return fmt.Errorf("skill differs from embedded version; preserve and review %s", path)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(data, expected) {
+				return fmt.Errorf("skill differs from embedded version; preserve and review %s", path)
+			}
+		}
 	}
 	return nil
+}
+
+func validBundlePath(name string) bool {
+	if name == "" || strings.Contains(name, "\\") {
+		return false
+	}
+	for _, p := range strings.Split(name, "/") {
+		if p == "" || p == "." || p == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // Args uses documented agent-specific CLI flags; no shell or permission bypass.
