@@ -1,36 +1,56 @@
 # Context Forge
 
-Context Forge is an offline-first Go tool intended to help reconstruct engineering context from unfamiliar repositories. This repository currently contains an **early foundation**, not the full reconstruction platform.
+Context Forge installs a shared codebase-investigation skill into your project and launches a supported AI coding agent to use it. The skill is maintained in this repository and embedded in the standalone binary; installation does not download anything or require a development runtime. This is an early implementation, not a finished reconstruction platform.
 
-## Current capabilities
+## Quick start
 
-`ctxforge analyze` produces a deterministic JSON inventory of regular files with SHA-256 hashes, symlink entries, extension-based language labels, selected dependency-manifest filenames, and the Git HEAD commit when available. Each inventory is classified `observed`; labels are filename observations, not proof of language semantics or installed dependencies. Git metadata does not establish the working tree is clean. The tool does not execute repository scripts, follow encountered symlinks, send data over the network, or print file contents. It excludes `.git` directories and the root `.ai-context` directory.
-
-`ctxforge symbols` parses Go files with Go's standard syntax parser and reports package-level functions, methods, types, constants, variables and import declarations, with source hashes, lines and stable per-file declaration IDs. Invalid syntax and files over 4 MiB are reported as issues; no partial declarations are emitted for those files. Build constraints are not evaluated; tests and generated files are included. Identifiers and import paths are source-derived and may themselves contain sensitive information. URL-like imports with credentials are omitted, but this is not comprehensive secret detection: review and protect the output before sharing it.
-
-`ctxforge validate --inventory FILE DIRECTORY` rescans and compares file entries to an earlier inventory, reporting added, deleted, or modified paths. It exits 1 on changes. Renames appear as deletion plus addition. This is snapshot freshness checking, **not** Git-aware or graph-aware incremental analysis: it does not compare Git metadata, empty directories, symlink targets, or other artifacts.
-
-This is not a security scanner or a semantic analyzer. Applications, endpoints, dependency resolution, evidence graphs, reconstruction, incremental updates, agent skills, and all other proposed commands are **not yet implemented**. Unavailable Git metadata is reported as such. File paths and hashes may themselves be sensitive; protect any exported inventory. Do not analyze a repository being concurrently modified by an untrusted party: filesystem checks and reads are not race-hardened.
-
-## Build and use
-
-Development requires Go 1.23 or newer. The resulting executable does not require Go.
+Build from source with Go 1.23 or later:
 
 ```sh
 make check
 make build
-./build/ctxforge version
-./build/ctxforge analyze /path/to/repository > inventory.json
-mkdir -p /path/to/repository/.ai-context
-./build/ctxforge analyze --output /path/to/repository/.ai-context/inventory.json /path/to/repository
-./build/ctxforge symbols /path/to/repository
-./build/ctxforge validate --inventory /path/to/repository/.ai-context/inventory.json /path/to/repository
+cd /path/to/your/project
+/path/to/ctxforge/build/ctxforge init
+/path/to/ctxforge/build/ctxforge analyze
 ```
 
-The explicit output parent must already exist and must not itself be a symlink. Output creation is exclusive: existing files are never overwritten. Use a new filename for another run. Shell redirection is managed by the shell and can overwrite files; prefer `--output` for protection. For a non-Git directory, or where Git is unavailable, Git status is `unavailable`. `analyze` scans the working tree, including untracked and ignored files; it does not apply `.gitignore`. Scanning large trees can take time and read substantial data. Permission/read errors abort the inventory rather than yielding partial results.
+`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. Existing identical files are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
 
-`make dev` runs `kill`, checks, and build. No persistent processes are started currently; `kill` is consequently a no-op. `make release` cross-compiles six binaries locally; it does not publish, sign, or package releases. `make clean` removes only `build/`.
+`analyze` detects supported agent executables on `PATH`, asks which one to launch, asks for a model and, where supported by this launcher, reasoning effort, and requests consent before starting an interactive session with an initial instruction to use the installed skill. Leave model or effort blank to use the agent's settings. Available models depend on the agent, account and version; Context Forge does not invent a model list. For Copilot and Kiro, select effort in the agent's `/model` menu. For TRAE, open the project in the IDE and ask its chat to use `ctxforge-analyze`; automatic TRAE chat injection is not implemented.
 
-## Exit codes
+```sh
+ctxforge init --agent codex
+ctxforge analyze --agent codex --model YOUR_MODEL --effort high
+# Explicit noninteractive confirmation; omit model/effort to use agent defaults:
+ctxforge analyze --agent claude --yes
+```
 
-0 is success, 1 is an analysis or I/O failure or a stale inventory, and 2 is invalid usage or an unsupported command. `ctxforge help` lists implemented commands. See [TASKS.md](TASKS.md) and [.checkpoint.md](.checkpoint.md) for scope and resumption state.
+`--yes` is explicit consent to launch the agent, including possible network use and source transmission. The agent may read files, contact its provider, and execute tools or edit files depending on its own permissions and configuration. Review those settings, project trust, data policies, and costs. Context Forge does not bypass agent permissions, verify the agent's claims, guarantee that the agent loads the skill, or guarantee the agent will follow its instructions. The launcher checks that the installed skill matches the bundled one before launching. The skill asks the agent to preserve existing files, seek approval for risky operations, and distinguish evidence from inference; these are instructions to the agent, not a security sandbox.
+
+### Supported project skill locations
+
+| Agent | Project skill location | Launch |
+| --- | --- | --- |
+| Claude Code | `.claude/skills/ctxforge-analyze/SKILL.md` | `claude` interactive initial prompt |
+| OpenAI Codex | `.agents/skills/ctxforge-analyze/SKILL.md` | `codex` interactive initial prompt |
+| GitHub Copilot | `.github/skills/ctxforge-analyze/SKILL.md` | `copilot -i` |
+| TRAE | `.trae/skills/ctxforge-analyze/SKILL.md` | IDE chat, manual |
+| Kiro | `.kiro/skills/ctxforge-analyze/SKILL.md` | `kiro-cli chat` |
+
+Discovery is limited to these four CLI executables; Context Forge does not yet detect every installed IDE, tool, model, or account. CLI flags and skill discovery depend on the installed agent version. If a launch fails, check the agent's own help and authentication. On supported clients, invoke `/ctxforge-analyze` in chat if needed; Codex uses its skill selector or `$ctxforge-analyze`. The initial prompt requests use of the skill but is not a guarantee of explicit slash-command dispatch.
+
+Agent conventions were checked against [Claude Code](https://code.claude.com/docs/en/skills), [Codex](https://developers.openai.com/codex/skills), [Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [TRAE](https://docs.trae.ai/ide/skills), and [Kiro](https://kiro.dev/docs/skills/). Their formats and flags may evolve.
+
+## Optional local inspection commands
+
+The previous deterministic work remains available, but is not required for skill installation or agent analysis:
+
+- `ctxforge inventory [--output FILE] [DIRECTORY]` produces a JSON file inventory with hashes and extension-based language and manifest labels. Output files are created exclusively; the parent must already exist. This command was previously named `analyze`.
+- `ctxforge symbols [DIRECTORY]` extracts Go package-level declarations and imports using the Go syntax parser, with hashes and source lines. It does not type-check or evaluate build constraints; invalid and oversized files are reported as issues.
+- `ctxforge validate --inventory FILE [DIRECTORY]` compares a prior inventory to a fresh scan. Exit 1 indicates changes or an error; renames are additions and deletions. It is not Git-aware incremental analysis.
+
+These commands do not execute repository scripts or transmit content. They scan ignored and untracked files and exclude `.git` directories and root `.ai-context`. They are not security scanners. Filenames, identifiers, imports and hashes may be sensitive; review before sharing. Do not scan trees concurrently modified by an untrusted party: filesystem operations are not race-hardened and scanning has no overall resource limit.
+
+## Development
+
+`make dev` runs `kill`, checks and build in order; no persistent development process is currently started. `make release` cross-compiles six local binaries; it does not publish, sign or package releases. `make clean` removes `build/`. Exit codes are 0 for success, 1 for failures or stale inventory, and 2 for invalid usage. See [TASKS.md](TASKS.md) and [.checkpoint.md](.checkpoint.md) for current limitations and next work.

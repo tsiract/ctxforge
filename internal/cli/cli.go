@@ -8,7 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+
+	"github.com/tsiract/ctxforge/internal/agent"
 
 	"github.com/tsiract/ctxforge/internal/freshness"
 	"github.com/tsiract/ctxforge/internal/gostructure"
@@ -16,20 +20,26 @@ import (
 )
 
 const version = "0.1.0-dev"
-const help = `Context Forge: offline repository inventory
+const help = `Context Forge: project skills and agent-guided investigation
 
 Usage:
   ctxforge version
-  ctxforge analyze [--output FILE] [DIRECTORY]
+  ctxforge init [--agent NAME] [DIRECTORY]
+  ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
+  ctxforge inventory [--output FILE] [DIRECTORY]
   ctxforge symbols [DIRECTORY]
   ctxforge validate --inventory FILE [DIRECTORY]
 
-Analyze emits a JSON inventory to stdout, or creates FILE without overwriting it.
-Default DIRECTORY is the current directory. No repository scripts are run.
-Other proposed commands are not implemented.
+Init installs the bundled skill in the current project. Analyze launches an agent.
+Inventory emits JSON or creates FILE without overwriting it.
+Agent launch may transmit project data; confirmation is required.
 `
 
 func Run(args []string, out, errOut io.Writer) int {
+	return RunWithInput(args, strings.NewReader(""), out, errOut)
+}
+
+func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(out, help)
 		return 0
@@ -45,8 +55,12 @@ func Run(args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprintln(out, version)
 		return 0
+	case "init":
+		return initSkill(args[1:], in, out, errOut)
 	case "analyze":
-		return analyze(args[1:], out, errOut)
+		return launch(args[1:], in, out, errOut)
+	case "inventory":
+		return inventory(args[1:], out, errOut)
 	case "symbols":
 		return symbols(args[1:], out, errOut)
 	case "validate":
@@ -56,12 +70,12 @@ func Run(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 }
-func analyze(args []string, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet("analyze", flag.ContinueOnError)
+func inventory(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("inventory", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	output := flags.String("output", "", "create JSON inventory at this path (must not already exist)")
 	flags.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: ctxforge analyze [--output FILE] [DIRECTORY]")
+		fmt.Fprintln(errOut, "Usage: ctxforge inventory [--output FILE] [DIRECTORY]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -71,7 +85,7 @@ func analyze(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if flags.NArg() > 1 {
-		fmt.Fprintln(errOut, "analyze accepts at most one directory")
+		fmt.Fprintln(errOut, "inventory accepts at most one directory")
 		return 2
 	}
 	root := "."
@@ -221,6 +235,193 @@ func validate(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	if !result.Fresh {
+		return 1
+	}
+	return 0
+}
+
+// Read one byte at a time so prompts do not buffer input intended for the agent.
+func question(in io.Reader, out io.Writer, prompt string) (string, error) {
+	fmt.Fprint(out, prompt)
+	var b [1]byte
+	var line strings.Builder
+	for line.Len() < 4096 {
+		n, err := in.Read(b[:])
+		if n > 0 {
+			if b[0] == '\n' {
+				return strings.TrimSpace(line.String()), nil
+			}
+			line.WriteByte(b[0])
+		}
+		if err != nil {
+			return "", fmt.Errorf("input ended before response")
+		}
+		if n == 0 {
+			return "", fmt.Errorf("input unavailable")
+		}
+	}
+	return "", fmt.Errorf("response too long")
+}
+func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Adapter, error) {
+	if len(choices) == 0 {
+		return agent.Adapter{}, fmt.Errorf("no supported agent CLI found on PATH")
+	}
+	fmt.Fprintln(out, "Available agents:")
+	for _, a := range choices {
+		fmt.Fprintf(out, "  %s\n", a.Name)
+	}
+	name, err := question(in, out, "Agent: ")
+	if err != nil {
+		return agent.Adapter{}, err
+	}
+	for _, a := range choices {
+		if a.Name == name {
+			return a, nil
+		}
+	}
+	return agent.Adapter{}, fmt.Errorf("unsupported selection %q", name)
+}
+func initSkill(args []string, in io.Reader, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("init", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "claude, codex, copilot, trae, or kiro")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "init accepts at most one directory")
+		return 2
+	}
+	var a agent.Adapter
+	var ok bool
+	var err error
+	if *name == "" {
+		a, err = selectAgent(in, out, agent.All())
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	} else {
+		a, ok = agent.Find(*name)
+		if !ok {
+			fmt.Fprintln(errOut, "unsupported agent:", *name)
+			return 2
+		}
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	created, err := agent.Install(root, a)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if created {
+		fmt.Fprintf(out, "Installed %s\n", agent.SkillPath(root, a))
+	} else {
+		fmt.Fprintf(out, "Already installed: %s\n", agent.SkillPath(root, a))
+	}
+	return 0
+}
+func launch(args []string, in io.Reader, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("analyze", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "installed CLI: claude, codex, copilot, or kiro")
+	model := flags.String("model", "", "agent model ID (default: agent setting)")
+	effort := flags.String("effort", "", "reasoning effort, where supported")
+	yes := flags.Bool("yes", false, "consent to launching the agent and possible data transmission")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "analyze accepts at most one directory")
+		return 2
+	}
+	var a agent.Adapter
+	var ok bool
+	var err error
+	if *name == "" {
+		if *yes {
+			fmt.Fprintln(errOut, "--yes requires --agent")
+			return 2
+		}
+		a, err = selectAgent(in, out, agent.Available())
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	} else {
+		a, ok = agent.Find(*name)
+		if !ok {
+			fmt.Fprintln(errOut, "unsupported agent:", *name)
+			return 2
+		}
+	}
+	if a.Executable == "" {
+		fmt.Fprintln(errOut, "TRAE is IDE-only here; open its chat and ask it to use ctxforge-analyze")
+		return 1
+	}
+	exe, err := exec.LookPath(a.Executable)
+	if err != nil {
+		fmt.Fprintf(errOut, "agent CLI %s not found on PATH\n", a.Executable)
+		return 1
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if err = agent.Verify(root, a); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !*yes && *model == "" {
+		*model, err = question(in, out, "Model ID (blank for agent default): ")
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+	if !*yes && *effort == "" && (a.Name == "claude" || a.Name == "codex") {
+		*effort, err = question(in, out, "Effort level (blank for agent default): ")
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+	if a.Name == "kiro" || a.Name == "copilot" {
+		fmt.Fprintln(out, "Choose reasoning effort in the agent's /model menu if supported.")
+	}
+	argv, err := agent.Args(a, *model, *effort)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	fmt.Fprintf(out, "Launching %s in %s. The agent may read project files, run tools subject to its permissions, and transmit data to its provider. Review its permissions and costs.\n", a.Name, root)
+	if !*yes {
+		answer, err := question(in, out, "Proceed? [y/N] ")
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+			fmt.Fprintln(out, "Cancelled.")
+			return 1
+		}
+	}
+	cmd := exec.Command(exe, argv...)
+	cmd.Dir = root
+	cmd.Stdin = in
+	cmd.Stdout = out
+	cmd.Stderr = errOut
+	if err = cmd.Run(); err != nil {
+		fmt.Fprintf(errOut, "agent exited: %v\n", err)
 		return 1
 	}
 	return 0
