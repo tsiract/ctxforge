@@ -74,3 +74,79 @@ func TestArguments(t *testing.T) {
 		t.Fatal("option injection accepted")
 	}
 }
+
+func TestManagedInstallAndConflict(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("cursor")
+	status, err := Plan(root, a)
+	if err != nil || status != "create" {
+		t.Fatalf("%s %v", status, err)
+	}
+	if _, err = os.Stat(filepath.Join(root, ".cursor")); !os.IsNotExist(err) {
+		t.Fatal("dry run wrote files")
+	}
+	status, err = InstallManaged(root, a, "project")
+	if err != nil || status != "installed" {
+		t.Fatalf("%s %v", status, err)
+	}
+	if err = ValidateManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = InstallManaged(root, a, "project")
+	if err != nil || status != "current (managed)" {
+		t.Fatalf("%s %v", status, err)
+	}
+	os.WriteFile(SkillPath(root, a), []byte("my edits"), 0600)
+	if _, err = InstallManaged(root, a, "project"); err == nil {
+		t.Fatal("expected conflict")
+	}
+	b, _ := os.ReadFile(SkillPath(root, a))
+	if string(b) != "my edits" {
+		t.Fatal("lost edits")
+	}
+}
+func TestExistingSkillNotAdopted(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("claude")
+	if _, err := Install(root, a); err != nil {
+		t.Fatal(err)
+	}
+	s, err := InstallManaged(root, a, "project")
+	if err != nil || s != "current (ownership not verified)" {
+		t.Fatalf("%s %v", s, err)
+	}
+	if err := ValidateManaged(root, a, "project"); err == nil {
+		t.Fatal("adopted old file")
+	}
+}
+func TestExistingSkillDirectoryNotModified(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("cursor")
+	dir := filepath.Dir(SkillPath(root, a))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("user"), 0600)
+	if _, err := Install(root, a); err == nil {
+		t.Fatal("must not take over existing skill directory")
+	}
+	if _, err := os.Stat(SkillPath(root, a)); !os.IsNotExist(err) {
+		t.Fatal("wrote into existing skill directory")
+	}
+}
+func TestManagedManifestTampering(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("kiro")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	path := manifestPath(root, a)
+	os.WriteFile(path, []byte(`{"schema_version":1,"destination":"../../outside"}`), 0600)
+	if err := ValidateManaged(root, a, "project"); err == nil {
+		t.Fatal("accepted tampered manifest")
+	}
+	s, err := InstallManaged(root, a, "project")
+	if err != nil || s != "current (ownership not verified)" {
+		t.Fatalf("%s %v", s, err)
+	}
+}

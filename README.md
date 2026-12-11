@@ -14,9 +14,9 @@ cd /path/to/your/project
 /path/to/ctxforge/build/ctxforge analyze
 ```
 
-`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. Existing identical files are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
+`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. Existing identical files are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
 
-`analyze` detects supported agent executables on `PATH`, asks which one to launch, asks for a model and, where supported by this launcher, reasoning effort, and requests consent before starting an interactive session with an initial instruction to use the installed skill. Leave model or effort blank to use the agent's settings. Available models depend on the agent, account and version; Context Forge does not invent a model list. For Copilot and Kiro, select effort in the agent's `/model` menu. For TRAE, open the project in the IDE and ask its chat to use `ctxforge-analyze`; automatic TRAE chat injection is not implemented.
+`analyze` detects supported agent executables on `PATH`, asks which one to launch, asks for a model and, where supported by this launcher, reasoning effort, and requests consent before starting an interactive session with an initial instruction to use the installed skill. Leave model or effort blank to use the agent's settings. Available models depend on the agent, account and version; Context Forge does not invent a model list. For Copilot and Kiro, select effort in the agent's `/model` menu. For Cursor or TRAE, open the project in the IDE and ask its chat to use `ctxforge-analyze`; automatic TRAE chat injection is not implemented.
 
 ```sh
 ctxforge init --agent codex
@@ -34,12 +34,34 @@ ctxforge analyze --agent claude --yes
 | Claude Code | `.claude/skills/ctxforge-analyze/SKILL.md` | `claude` interactive initial prompt |
 | OpenAI Codex | `.agents/skills/ctxforge-analyze/SKILL.md` | `codex` interactive initial prompt |
 | GitHub Copilot | `.github/skills/ctxforge-analyze/SKILL.md` | `copilot -i` |
+| Cursor | `.cursor/skills/ctxforge-analyze/SKILL.md` | IDE chat, manual |
 | TRAE | `.trae/skills/ctxforge-analyze/SKILL.md` | IDE chat, manual |
 | Kiro | `.kiro/skills/ctxforge-analyze/SKILL.md` | `kiro-cli chat` |
 
 Discovery is limited to these four CLI executables; Context Forge does not yet detect every installed IDE, tool, model, or account. CLI flags and skill discovery depend on the installed agent version. If a launch fails, check the agent's own help and authentication. On supported clients, invoke `/ctxforge-analyze` in chat if needed; Codex uses its skill selector or `$ctxforge-analyze`. The initial prompt requests use of the skill but is not a guarantee of explicit slash-command dispatch.
 
 Agent conventions were checked against [Claude Code](https://code.claude.com/docs/en/skills), [Codex](https://developers.openai.com/codex/skills), [Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [TRAE](https://docs.trae.ai/ide/skills), and [Kiro](https://kiro.dev/docs/skills/). Their formats and flags may evolve.
+
+## Detection and multi-target installation
+
+```sh
+ctxforge agents list                     # JSON compatibility registry
+ctxforge agents inspect cursor           # docs and known limitations
+ctxforge agents detect                   # offline machine signals as JSON
+ctxforge agents install --agent cursor,kiro --dry-run
+ctxforge agents install --agent cursor,kiro
+ctxforge agents install --detected --dry-run
+ctxforge agents install --agent claude --scope user
+ctxforge agents validate --agent cursor
+```
+
+Discovery examines executable candidates on PATH for Claude, Codex, Copilot and Kiro CLI; known limited IDE executable locations for Cursor, Kiro and TRAE; Cursor/TRAE PATH launchers; and each target's user configuration directory. Executable paths are evidence only, not proof of identity or authentication. Configuration directories alone do **not** imply installation. Results separate IDE and CLI executable evidence; version, process state, authentication, extension detection, skill activation and actual product compatibility remain unknown. It does not inspect running processes, Windows registry/Start Menu, desktop entries, extensions, package managers or all manual installations. It does not run executables or read credentials. `--detected` selects only targets with executable evidence, so it may miss installations or include unrelated similarly named executables. Review `--dry-run` before installation.
+
+The registry describes documented target features, **not** everything CtxForge implements. Currently only skill files are installed; no rules, commands, custom agents, hooks or settings are written. Native skill support is based on official documentation, not tests in installed products. Minimum versions are unknown. `agents list`, `inspect`, `detect`, `install` and `validate` emit JSON. `--agent all` selects every registered target whether detected or not. User scope writes into your home directory and cannot be combined with a project path. Project scope defaults to the current directory; pass a directory as the last argument.
+
+New files created by `agents install` receive an adjacent `.ctxforge-manifest.json` containing target, scope, canonical skill ID, destination filename, source hash, adapter version and creation time. `agents validate --agent NAME` checks the managed record and current skill against this binary's bundled content; changed or older bundled content reports a conflict. Existing identical skills created by `init` or by a user are left alone and **not adopted**; their ownership is reported as unverified. A failed manifest write can leave an untracked skill, which must be reviewed manually. Multi-target installations may partially succeed; results show each target. Automatic update, uninstall, repair, synchronization and system scope are not implemented. Never remove or replace an existing installation without first reviewing it.
+
+See [integration design and limitations](docs/integrations.md) for the registry, platform probes and adapter extension guidance.
 
 ## Optional local inspection commands
 

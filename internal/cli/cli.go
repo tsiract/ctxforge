@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/tsiract/ctxforge/internal/agent"
+	"github.com/tsiract/ctxforge/internal/detection"
+	"github.com/tsiract/ctxforge/internal/registry"
 
 	"github.com/tsiract/ctxforge/internal/freshness"
 	"github.com/tsiract/ctxforge/internal/gostructure"
@@ -24,6 +26,7 @@ const help = `Context Forge: project skills and agent-guided investigation
 
 Usage:
   ctxforge version
+  ctxforge agents list|inspect|detect|install|validate ...
   ctxforge init [--agent NAME] [DIRECTORY]
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
   ctxforge inventory [--output FILE] [DIRECTORY]
@@ -55,6 +58,8 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		fmt.Fprintln(out, version)
 		return 0
+	case "agents":
+		return agents(args[1:], out, errOut)
 	case "init":
 		return initSkill(args[1:], in, out, errOut)
 	case "analyze":
@@ -284,7 +289,7 @@ func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Ad
 func initSkill(args []string, in io.Reader, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	name := flags.String("agent", "", "claude, codex, copilot, trae, or kiro")
+	name := flags.String("agent", "", "claude, codex, copilot, cursor, trae, or kiro")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -365,7 +370,7 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	if a.Executable == "" {
-		fmt.Fprintln(errOut, "TRAE is IDE-only here; open its chat and ask it to use ctxforge-analyze")
+		fmt.Fprintln(errOut, "Selected target has no supported CLI launch here; open its IDE chat and ask it to use ctxforge-analyze")
 		return 1
 	}
 	exe, err := exec.LookPath(a.Executable)
@@ -422,6 +427,205 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 	cmd.Stderr = errOut
 	if err = cmd.Run(); err != nil {
 		fmt.Fprintf(errOut, "agent exited: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func agents(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge agents list|inspect|detect|install")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := emitJSON(out, registry.All()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge agents inspect NAME")
+			return 2
+		}
+		t, ok := registry.Find(args[1])
+		if !ok {
+			fmt.Fprintln(errOut, "unknown target")
+			return 2
+		}
+		if err := emitJSON(out, t); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "detect":
+		if len(args) != 1 {
+			fmt.Fprintln(errOut, "Usage: ctxforge agents detect")
+			return 2
+		}
+		if err := emitJSON(out, detection.Detect(detection.Current())); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "install":
+		return agentsInstall(args[1:], out, errOut)
+	case "validate":
+		return agentsValidate(args[1:], out, errOut)
+	default:
+		fmt.Fprintln(errOut, "unsupported agents command:", args[0])
+		return 2
+	}
+}
+
+type installResult struct {
+	Target string `json:"target"`
+	Scope  string `json:"scope"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+func agentsInstall(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("agents install", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	names := flags.String("agent", "", "comma-separated targets, or all")
+	detected := flags.Bool("detected", false, "select targets with detected executable evidence")
+	scope := flags.String("scope", "project", "project or user")
+	dry := flags.Bool("dry-run", false, "show plan without writing")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 || (*names == "") == (!*detected) || (*scope != "project" && *scope != "user") {
+		fmt.Fprintln(errOut, "Usage: ctxforge agents install (--agent NAMES|--detected) [--scope project|user] [--dry-run] [DIRECTORY]")
+		return 2
+	}
+	if *scope == "user" && flags.NArg() != 0 {
+		fmt.Fprintln(errOut, "user scope does not accept a project directory")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if *scope == "user" {
+		var err error
+		root, err = os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+	selected := map[string]bool{}
+	if *detected {
+		for _, r := range detection.Detect(detection.Current()) {
+			if r.InstalledEvidence {
+				selected[r.ID] = true
+			}
+		}
+	} else if *names == "all" {
+		for _, t := range registry.All() {
+			selected[t.ID] = true
+		}
+	} else {
+		for _, n := range strings.Split(*names, ",") {
+			if _, ok := registry.Find(n); !ok {
+				fmt.Fprintf(errOut, "unknown target %q\n", n)
+				return 2
+			}
+			selected[n] = true
+		}
+	}
+	if len(selected) == 0 {
+		fmt.Fprintln(errOut, "no targets selected; no supported executables detected")
+		return 1
+	}
+	results := []installResult{}
+	failed := false
+	for _, t := range registry.All() {
+		if !selected[t.ID] {
+			continue
+		}
+		a, _ := agent.Find(t.ID)
+		if *scope == "user" {
+			a.Directory = t.UserDirectory
+		}
+		r := installResult{Target: t.ID, Scope: *scope, Path: agent.SkillPath(root, a)}
+		var err error
+		if *dry {
+			r.Status, err = agent.Plan(root, a)
+		} else {
+			r.Status, err = agent.InstallManaged(root, a, *scope)
+		}
+		if err != nil {
+			failed = true
+			r.Status = "conflict or error"
+			r.Error = err.Error()
+		}
+		results = append(results, r)
+	}
+	if err := emitJSON(out, results); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
+func agentsValidate(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("agents validate", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "target identifier")
+	scope := flags.String("scope", "project", "project or user")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *name == "" || (*scope != "project" && *scope != "user") || flags.NArg() > 1 || (*scope == "user" && flags.NArg() > 0) {
+		fmt.Fprintln(errOut, "Usage: ctxforge agents validate --agent NAME [--scope project|user] [DIRECTORY]")
+		return 2
+	}
+	a, ok := agent.Find(*name)
+	if !ok {
+		fmt.Fprintln(errOut, "unknown target")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if *scope == "user" {
+		var err error
+		root, err = os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		t, _ := registry.Find(*name)
+		a.Directory = t.UserDirectory
+	}
+	r := installResult{Target: a.Name, Scope: *scope, Path: agent.SkillPath(root, a), Status: "valid managed installation"}
+	err := agent.ValidateManaged(root, a, *scope)
+	if err != nil {
+		r.Status = "invalid or unmanaged"
+		r.Error = err.Error()
+	}
+	if e := emitJSON(out, r); e != nil {
+		fmt.Fprintln(errOut, e)
+		return 1
+	}
+	if err != nil {
 		return 1
 	}
 	return 0

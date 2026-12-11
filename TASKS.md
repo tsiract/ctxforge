@@ -1,18 +1,21 @@
 # Implementation inventory and priorities
 
-## Product direction: skill-first
+## Skill-first multi-agent integration
 
-- [x] Ship a shared, repository-maintained codebase-investigation skill embedded in the binary.
-- [x] `init` installs the skill in the current project for Claude Code, Codex, Copilot, TRAE or Kiro; preserve existing modifications and reject symlink directory components.
-- [x] `analyze` detects supported CLI executables, prompts for selection and model/effort where supported, obtains consent, and launches an interactive agent with an initial skill-use instruction.
-- [x] Unit and process-level tests for installation, conflict preservation, selection, flags and consent; verified cross-platform compilation.
-- [ ] Verify the installed skill and initial prompt in actual versions of each supported agent; authentication, model availability, behavior and slash-command handling are not controlled by Context Forge.
-- [ ] Discover more agent versions, installed IDEs, models and tools safely; use provider-supported catalogs where available. Support model/effort selection for Copilot and Kiro before the first agent turn when a verified interface exists.
-- [ ] Investigate a documented TRAE chat launch/injection API; until then use IDE chat manually.
-- [ ] Support skill updates/uninstallation with versioned provenance, safe conflict handling, explicit scope, dry runs, and preservation of user changes.
-- [ ] Distribute verified versioned binaries and skill bundles; provide safe cross-platform installers and release automation.
-- [ ] Expand the skill's workflows and references; test with representative real repositories and evaluate quality without fabricating results.
-- [ ] Harden installation and verification against concurrent hostile filesystem changes, symlink races and resource exhaustion.
+- [x] Maintain one embedded canonical investigation skill, shared across targets.
+- [x] Document compatibility, official references and limitations for Claude, Codex, Copilot, Cursor, TRAE and Kiro in a versioned registry.
+- [x] Offline detection of limited CLI/IDE executable candidates and configuration directories; avoid treating configuration alone as installation.
+- [x] Project/user multi-target installation with dry-run, exclusive writes, conflict preservation and an adjacent hash manifest for newly managed skills.
+- [x] Validate a managed installation against the current bundled skill and manifest; retain pre-existing identical skills without adopting them.
+- [x] Agent-specific interactive CLI launch for Claude, Codex, Copilot and Kiro with user consent; IDE-only targets use manual chat.
+- [x] Real filesystem fixtures, CLI tests, race checks and cross-platform compilation for implemented behavior.
+- [ ] Verify installation and skill invocation with actual versions of all six targets, including discovery refresh and precedence.
+- [ ] Broaden detection: app bundles and package managers, Windows registration and Start Menu, extension relationships, version and running process probes. Distinguish executable candidates from proven application installations; support multiple versions.
+- [ ] Implement proper adapter interfaces and support native rules, commands, agents and hooks only where formats and versions are verified. No such files are currently generated.
+- [ ] Add canonical supporting resource installation, conversion/compatibility validation, safe update, uninstall, repair, synchronization, ownership migration and atomic conflict handling.
+- [ ] Implement safe resource-bounded, race-resistant filesystem access, and validate symlink/ancestor handling on each platform.
+- [ ] Distribute verified binaries and versioned skill bundles with cross-platform installers; implement signed release automation.
+- [ ] Evaluate the investigation skill on representative real systems and report quality and uncertainty honestly.
 
 ## Existing optional deterministic tools
 
@@ -21,4 +24,4 @@
 
 ## Acceptance principles
 
-No unannounced source transmission or repository code execution; user consent before launching an agent. No overwrite of existing developer content. Claims must have evidence or be marked unknown. Do not imply an AI agent has followed the skill or completed reconstruction without verification. No license has been selected; ask the owner before adding one.
+No unannounced source transmission or repository code execution; user consent before launching an agent. Preserve existing developer content. Claims must have evidence or be marked unknown. Agent prompts are not enforcement. No license has been selected; ask the owner before adding one.

@@ -9,16 +9,21 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/tsiract/ctxforge/internal/registry"
 	"github.com/tsiract/ctxforge/skills"
 )
 
 type Adapter struct{ Name, Directory, Executable string }
 
-var adapters = []Adapter{{"claude", ".claude", "claude"}, {"codex", ".agents", "codex"}, {"copilot", ".github", "copilot"}, {"trae", ".trae", ""}, {"kiro", ".kiro", "kiro-cli"}}
-
-func All() []Adapter { return append([]Adapter(nil), adapters...) }
+func All() []Adapter {
+	var adapters []Adapter
+	for _, t := range registry.All() {
+		adapters = append(adapters, Adapter{t.ID, t.ProjectDirectory, t.CLI})
+	}
+	return adapters
+}
 func Find(name string) (Adapter, bool) {
-	for _, a := range adapters {
+	for _, a := range All() {
 		if a.Name == name {
 			return a, true
 		}
@@ -27,7 +32,7 @@ func Find(name string) (Adapter, bool) {
 }
 func Available() []Adapter {
 	var result []Adapter
-	for _, a := range adapters {
+	for _, a := range All() {
 		if a.Executable != "" {
 			if _, err := exec.LookPath(a.Executable); err == nil {
 				result = append(result, a)
@@ -43,6 +48,9 @@ func SkillPath(root string, a Adapter) string {
 // Install only creates missing directories and never follows pre-existing symlink components.
 // Existing files are accepted only if identical; edits and conflicting files are preserved.
 func Install(root string, a Adapter) (bool, error) {
+	if _, err := Plan(root, a); err != nil {
+		return false, err
+	}
 	info, err := os.Lstat(root)
 	if err != nil {
 		return false, err

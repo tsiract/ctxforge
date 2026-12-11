@@ -121,3 +121,43 @@ func TestInitAndInteractiveLaunch(t *testing.T) {
 		t.Fatalf("consent ignored: %d %s", code, out.String())
 	}
 }
+
+func TestMultiAgentInstall(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if c := Run([]string{"agents", "install", "--agent", "cursor,kiro", "--dry-run", root}, &out, &errout); c != 0 {
+		t.Fatalf("%s", errout.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, ".cursor")); !os.IsNotExist(err) {
+		t.Fatal("dry run wrote files")
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "install", "--agent", "cursor,kiro", root}, &out, &errout); c != 0 {
+		t.Fatalf("%d %s %s", c, out.String(), errout.String())
+	}
+	for _, dir := range []string{".cursor", ".kiro"} {
+		if _, err := os.Stat(filepath.Join(root, dir, "skills", "ctxforge-analyze", "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "inspect", "cursor"}, &out, &errout); c != 0 || !strings.Contains(out.String(), "cursor.com/docs") {
+		t.Fatalf("%d %s", c, out.String())
+	}
+}
+func TestAgentsValidation(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if c := Run([]string{"agents", "install", "--agent", "claude", root}, &out, &errout); c != 0 {
+		t.Fatal(errout.String())
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "validate", "--agent", "claude", root}, &out, &errout); c != 0 || !strings.Contains(out.String(), "valid managed installation") {
+		t.Fatalf("%d %s", c, out.String())
+	}
+	os.WriteFile(filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "SKILL.md"), []byte("modified"), 0600)
+	out.Reset()
+	if c := Run([]string{"agents", "validate", "--agent", "claude", root}, &out, &errout); c != 1 {
+		t.Fatal("should detect modified skill")
+	}
+}
