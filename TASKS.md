@@ -9,11 +9,14 @@
 - [x] Unit and CLI integration tests; Makefile workflow and cross-platform compilation targets.
 - [ ] Harden filesystem access against concurrent symlink replacement; bound resource use for hostile or very large repositories.
 - [ ] Add Git-aware changed-file tracking (including rename/delete), robust worktree identity and freshness model.
-- [ ] Add safe managed artifact regeneration, validation, and conflict detection.
+- [x] Compare inventory snapshots for added, modified and deleted files; report stale status without changing artifacts.
+- [ ] Add safe managed artifact regeneration, full validation, and conflict detection.
 
 ## Subsequent milestones (not implemented)
 
-- [ ] M2: structural parsers, symbols, imports and genuinely supported language coverage.
+- [ ] M2: expand structural parsers, symbols, imports and genuinely supported language coverage.
+  - [x] Go standard-library AST extraction of package-level declarations and imports with source hashes and syntax-error reporting.
+  - [ ] Tree-sitter and additional languages; type and dependency resolution; build-constraint evaluation.
 - [ ] M3–M4: evidence-backed applications, endpoints, relationships, graph and integrations.
 - [ ] M5: versioned context schemas, evidence provenance, generation and validation.
 - [ ] M6: security, CI/CD, infrastructure and deployment discovery, distinguishing configuration from runtime.

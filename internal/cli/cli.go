@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/tsiract/ctxforge/internal/freshness"
+	"github.com/tsiract/ctxforge/internal/gostructure"
 	"github.com/tsiract/ctxforge/internal/repository"
 )
 
@@ -19,6 +21,8 @@ const help = `Context Forge: offline repository inventory
 Usage:
   ctxforge version
   ctxforge analyze [--output FILE] [DIRECTORY]
+  ctxforge symbols [DIRECTORY]
+  ctxforge validate --inventory FILE [DIRECTORY]
 
 Analyze emits a JSON inventory to stdout, or creates FILE without overwriting it.
 Default DIRECTORY is the current directory. No repository scripts are run.
@@ -43,6 +47,10 @@ func Run(args []string, out, errOut io.Writer) int {
 		return 0
 	case "analyze":
 		return analyze(args[1:], out, errOut)
+	case "symbols":
+		return symbols(args[1:], out, errOut)
+	case "validate":
+		return validate(args[1:], out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unsupported command %q; see ctxforge help\n", args[0])
 		return 2
@@ -113,5 +121,107 @@ func analyze(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(out, "Created %s\n", *output)
+	return 0
+}
+
+// emitJSON writes a single machine-readable document.
+func emitJSON(out io.Writer, value any) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(value)
+}
+func symbols(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("symbols", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	flags.Usage = func() { fmt.Fprintln(errOut, "Usage: ctxforge symbols [DIRECTORY]") }
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "symbols accepts at most one directory")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	inv, err := repository.Scan(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	report, err := gostructure.Analyze(root, inv)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if err := emitJSON(out, report); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+func validate(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	inventory := flags.String("inventory", "", "previous inventory JSON file")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge validate --inventory FILE [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *inventory == "" || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	f, err := os.Open(*inventory)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 64<<20+1))
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		fmt.Fprintln(errOut, errors.Join(err, closeErr))
+		return 1
+	}
+	if len(data) > 64<<20 {
+		fmt.Fprintln(errOut, "inventory exceeds 64 MiB")
+		return 1
+	}
+	var old repository.Inventory
+	if err = json.Unmarshal(data, &old); err != nil {
+		fmt.Fprintln(errOut, "invalid inventory JSON")
+		return 1
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	current, err := repository.Scan(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	result, err := freshness.Compare(old, current)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if err = emitJSON(out, result); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !result.Fresh {
+		return 1
+	}
 	return 0
 }

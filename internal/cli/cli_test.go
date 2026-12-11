@@ -67,3 +67,28 @@ func TestOutputSymlinkParentRejected(t *testing.T) {
 		t.Fatalf("expected failure: %d", code)
 	}
 }
+
+func TestSymbolsAndValidate(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := filepath.Join(t.TempDir(), "inventory.json")
+	var out, errout bytes.Buffer
+	if c := Run([]string{"analyze", "--output", snapshot, root}, &out, &errout); c != 0 {
+		t.Fatalf("%d %s", c, errout.String())
+	}
+	out.Reset()
+	if c := Run([]string{"symbols", root}, &out, &errout); c != 0 || !strings.Contains(out.String(), `"name": "main"`) {
+		t.Fatalf("%d %s %s", c, out.String(), errout.String())
+	}
+	out.Reset()
+	if c := Run([]string{"validate", "--inventory", snapshot, root}, &out, &errout); c != 0 || !strings.Contains(out.String(), `"fresh": true`) {
+		t.Fatalf("%d %s %s", c, out.String(), errout.String())
+	}
+	os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc changed() {}\n"), 0600)
+	out.Reset()
+	if c := Run([]string{"validate", "--inventory", snapshot, root}, &out, &errout); c != 1 || !strings.Contains(out.String(), `"kind": "modified"`) {
+		t.Fatalf("%d %s %s", c, out.String(), errout.String())
+	}
+}

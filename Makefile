@@ -1,7 +1,10 @@
 .PHONY: dev kill check build test lint release clean
 GO ?= go
 
-dev: kill check build
+dev:
+	$(MAKE) kill
+	$(MAKE) check
+	$(MAKE) build
 
 # The current workflow starts no background processes.
 kill:
