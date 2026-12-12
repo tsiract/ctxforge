@@ -241,7 +241,7 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 		}
 		args = append(args, prompt)
 	default:
-		return nil, fmt.Errorf("unsupported agent")
+		return nil, fmt.Errorf("%s has no supported launch flags in this version; open its chat and ask it to use ctxforge-analyze", a.Name)
 	}
 	return args, nil
 }

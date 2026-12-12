@@ -14,12 +14,13 @@ make build
 cd /path/to/your/project
 /path/to/ctxforge/build/ctxforge init
 /path/to/ctxforge/build/ctxforge extract --tag laravel
+/path/to/ctxforge/build/ctxforge search --query "booking confirmation"
 /path/to/ctxforge/build/ctxforge analyze
 ```
 
 `make build` writes `build/ctxforge` (`build\ctxforge.exe` on Windows). It is one static file with no runtime dependency; copy it to a folder on `PATH`. The same commands work on Windows, Linux and macOS.
 
-`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. The bundled skill includes fifteen investigation references and 26 workflow Markdown files; all are installed and verified alongside `SKILL.md`. Existing identical bundles are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
+`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. The bundled skill includes fifteen investigation references and 27 workflow Markdown files; all are installed and verified alongside `SKILL.md`. Existing identical bundles are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
 
 `analyze` detects supported agent executables on `PATH`, asks which one to launch, asks for a model and, where supported by this launcher, reasoning effort, and requests consent before starting an interactive session with an initial instruction to use the installed skill. Leave model or effort blank to use the agent's settings. Available models depend on the agent, account and version; Context Forge does not invent a model list. For Copilot and Kiro, select effort in the agent's `/model` menu. For Cursor or TRAE, open the project in the IDE and ask its chat to use `ctxforge-analyze`; automatic TRAE chat injection is not implemented.
 
@@ -42,8 +43,12 @@ ctxforge analyze --agent claude --yes
 | Cursor | `.cursor/skills/ctxforge-analyze/SKILL.md` | IDE chat, manual |
 | TRAE | `.trae/skills/ctxforge-analyze/SKILL.md` | IDE chat, manual |
 | Kiro | `.kiro/skills/ctxforge-analyze/SKILL.md` | `kiro-cli chat` |
+| Gemini CLI | `.gemini/skills/ctxforge-analyze/SKILL.md` | chat, manual |
+| OpenCode | `.opencode/skills/ctxforge-analyze/SKILL.md` | chat, manual |
+| Crush, Qwen Code, Cline, Kilo Code, Augment, Factory Droid, Warp, Devin | `.<vendor>/skills/ctxforge-analyze/SKILL.md` | chat, manual |
+| Amp, Antigravity, Zed | `.agents/skills/ctxforge-analyze/SKILL.md` | chat, manual |
 
-Discovery is limited to these four CLI executables; Context Forge does not yet detect every installed IDE, tool, model, or account. CLI flags and skill discovery depend on the installed agent version. If a launch fails, check the agent's own help and authentication. On supported clients, invoke `/ctxforge-analyze` in chat if needed; Codex uses its skill selector or `$ctxforge-analyze`. The initial prompt requests use of the skill but is not a guarantee of explicit slash-command dispatch.
+Nineteen documented targets are in the registry, and `ctxforge agents list` prints every path with its limitations. Discovery of installed clients is limited to the four CLI executables that Context Forge can safely identify; it does not detect every installed IDE, tool, model, or account. CLI flags and skill discovery depend on the installed agent version. If a launch fails, check the agent's own help and authentication. On supported clients, invoke `/ctxforge-analyze` in chat if needed; Codex uses its skill selector or `$ctxforge-analyze`. The initial prompt requests use of the skill but is not a guarantee of explicit slash-command dispatch.
 
 Agent conventions were checked against [Claude Code](https://code.claude.com/docs/en/skills), [Codex](https://developers.openai.com/codex/skills), [Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [TRAE](https://docs.trae.ai/ide/skills), and [Kiro](https://kiro.dev/docs/skills/). Their formats and flags may evolve.
 
@@ -60,7 +65,9 @@ ctxforge extract --tag laravel,php     # exit 1 when a tag has no evidence
 
 `extract` works the same way for every language and platform. It reads file names, small text files and dependency manifests only; it never parses, compiles or executes project code. The output contains:
 
+- `purpose`: one orientation label with a confidence and the reasons for it. Kinds are `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `cli-tool`, `library`, `library-or-service`, `monorepo`, `infrastructure`, `multi-platform`, `documentation-only` and `unknown`. It is an inference, not a fact.
 - `platforms`: detected shapes with `id`, `kind` (`web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `deployment`, `library-or-service`), `confidence`, `evidence` paths and `notes` about what the evidence does not prove.
+- `frameworks`: declared frameworks, libraries and toolchains per ecosystem (`node`, `python`, `ruby`, `php`, `go`, `rust`, `jvm`, `dotnet`, `dart`, `swift`), each with the manifest path and a note about what the declaration does not prove.
 - `languages`: file counts per extension label.
 - `manifests` and `dependencies`: recognised build and package manifests with their declared dependency groups.
 - `topics`: file-name signals such as routes, migrations, tests or infrastructure, with example paths.
@@ -71,9 +78,22 @@ ctxforge extract --tag laravel,php     # exit 1 when a tag has no evidence
 
 Exit codes are 0 for success, 1 for a scan error or a missing `--tag` match, and 2 for invalid usage. Output files are created exclusively; the parent directory must already exist. `--tag` missing is a normal result, printed as `No evidence for tag "NAME"`. A facts file is evidence of the files, not proof of runtime behavior, deployment or completeness.
 
+### Find code and pack a context
+
+```sh
+ctxforge search --query "booking confirmation email" --limit 20
+ctxforge search --query "refund" --no-cache          # write nothing
+ctxforge pack --budget 200000 --output .ai-context/evidence/context-pack.md
+ctxforge pack --query "workflow routing" --budget 80000
+```
+
+`search` builds a small local index and ranks files by lexical similarity to the query. It uses signed feature hashing over TF-IDF weighted tokens: standard library only, no model, no network, no cgo. The index is one cache file at `.ai-context/cache/similar.json`. A second run reuses the terms of every file whose size and modification time did not change, so only edited files are read again. The cache holds paths, sizes, hashes and term counts; delete it at any time. Similarity is lexical: it finds shared words and identifiers, not meaning. Report a hit as a lead.
+
+`pack` writes one Markdown document with a bounded set of files, a reason per file and the list of files that did not fit the budget. Without `--query` it prefers documentation, manifests, entry points and shallow files. With `--query`, matching files come first and structure fills the rest of the budget. Both commands skip dependency, build and cache directories, and neither runs project code.
+
 ## Reconstruction skill
 
-The entry point is [`SKILL.md`](skills/ctxforge-analyze/SKILL.md). Its fifteen references and 26 workflows cover evidence and scoping, capabilities and workflows, domain and data lifecycle, interfaces and integrations, security and operations, developer clarification and legacy deviations, clean-room blueprint and readiness gates, and large-repository continuity. They also define how to write each document, how to turn implementation into a technology-neutral capability, how to document third-party services without depending on the vendor, how to structure a rebuild package as if the source code will be deleted, how to use the CLI facts, and how the same procedure applies to any language. Seven shape workflows cover Laravel and PHP apps, Node.js/Bun/serverless backends, browser front ends (React, Svelte, Vue), mobile apps, desktop apps, games, and design/tracker/wiki sources; other system kinds use the blueprint reference. The skill instructs the agent to distinguish observed behavior, documentation, developer intent and proposed architecture; identify blockers rather than invent missing requirements; and keep source references separate from a code-free handoff. These are agent instructions, not deterministic guarantees or verified analysis results.
+The entry point is [`SKILL.md`](skills/ctxforge-analyze/SKILL.md). Its fifteen references and 27 workflows cover evidence and scoping, capabilities and workflows, domain and data lifecycle, interfaces and integrations, security and operations, developer clarification and legacy deviations, clean-room blueprint and readiness gates, and large-repository continuity. They also define how to write each document, how to turn implementation into a technology-neutral capability, how to document third-party services without depending on the vendor, how to structure a rebuild package as if the source code will be deleted, how to use the CLI facts, and how the same procedure applies to any language. Eight shape workflows cover Laravel and PHP apps, Node.js/Bun/serverless backends, browser front ends (React, Svelte, Vue), mobile apps, desktop apps, games, and design/tracker/wiki sources; other system kinds use the blueprint reference. `unfamiliar-codebase-orientation` is the workflow for the case where nobody on the team knows the code: facts, search, pack, a fixed reading order and an orientation map before any rebuild document. The skill instructs the agent to distinguish observed behavior, documentation, developer intent and proposed architecture; identify blockers rather than invent missing requirements; and keep source references separate from a code-free handoff. These are agent instructions, not deterministic guarantees or verified analysis results.
 
 ### Export the skill bundle
 
@@ -83,7 +103,7 @@ ctxforge skill inspect ctxforge-analyze
 ctxforge skill export --output ctxforge-analyze.zip
 ```
 
-Export produces a deterministic, offline ZIP containing `ctxforge-analyze/SKILL.md`, fifteen reference documents and 26 workflow documents, and prints its SHA-256 checksum. The output file must not already exist. This is one skill slug with multiple supporting workflows—not 26 independently installable skills. It is not a hosted release or a remote download service. The skill instructs the AI agent to produce the requested reconstruction Markdown files only after analyzing a project; it does not pre-fill project-specific facts or guarantee that an agent follows the instructions.
+Export produces a deterministic, offline ZIP containing `ctxforge-analyze/SKILL.md`, fifteen reference documents and 27 workflow documents, and prints its SHA-256 checksum. The output file must not already exist. This is one skill slug with multiple supporting workflows—not 27 independently installable skills. It is not a hosted release or a remote download service. The skill instructs the AI agent to produce the requested reconstruction Markdown files only after analyzing a project; it does not pre-fill project-specific facts or guarantee that an agent follows the instructions.
 
 ## Detection and multi-target installation
 

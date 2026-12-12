@@ -16,6 +16,8 @@ Ask the user before you run any command if it reads a path outside the approved 
 | --- | --- | --- |
 | `ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]` | Language-neutral facts: detected platforms, languages, manifests, dependency groups, topic signals, documents, config files, totals | First. This is the starting inventory for any language or platform. |
 | `ctxforge extract --tag laravel --tag` (repeat `--tag` with commas) | Exit code 1 when a tag has no evidence | To test one expectation, for example "is this really a Laravel app?" |
+| `ctxforge search --query TEXT [--limit N] [--no-cache]` | Ranked file paths with a lexical similarity score and cache statistics | To find where a behavior, entity or message lives when you do not know the code. |
+| `ctxforge pack [--budget N] [--query TEXT] [--output FILE]` | One Markdown document with selected files, a reason per file and a list of files left out | To start reading a large repository inside a token budget. |
 | `ctxforge inventory [--output FILE] [DIRECTORY]` | Every file with a SHA-256 hash and extension label | To compare two scans and to record what you saw. |
 | `ctxforge validate --inventory FILE [DIRECTORY]` | Changed, added and deleted files since the saved inventory; exit 1 when it differs | At the end of a session, to state whether the tree changed under you. |
 | `ctxforge symbols [DIRECTORY]` | Go package-level declarations and imports | Only for Go code, only as a location hint. Never as a behavior claim. |
@@ -33,9 +35,10 @@ Ask the user before you run any command if it reads a path outside the approved 
 1. `ctxforge version` — record the tool version.
 2. `ctxforge extract` — capture facts to `.ai-context/evidence/ctxforge-extract.json` when the user approves writing there. The output file must not already exist.
 3. Read the facts. For each detected platform, choose the matching workflow. For example `laravel` → `laravel-and-php-apps`; `ios` → `mobile-apps`; a `game` kind → `game-projects`; `tauri`/`desktop-app` → `desktop-apps`; `nodejs-backend`/`bun-project`/`aws-lambda`/`serverless` → `nodejs-bun-and-serverless`; `react`/`svelte`/`vue`/`front-end` → `web-front-ends`; `external_tools_evidence` not empty → `design-trackers-and-knowledge-tools`.
-4. Investigate behavior by reading code and configuration. The extract cannot see behavior.
-5. `ctxforge extract --tag <expected>` to confirm or refute a hypothesis. A missing tag is evidence of absence, not proof of a change.
-6. `ctxforge validate --inventory FILE` at the end to report tree stability.
+4. Use `ctxforge search` to locate the files for one capability, then `ctxforge pack` or plain reading to study them. Read `workflows/unfamiliar-codebase-orientation.md` when nobody on the team knows the code.
+5. Investigate behavior by reading code and configuration. The extract cannot see behavior.
+6. `ctxforge extract --tag <expected>` to confirm or refute a hypothesis. A missing tag is evidence of absence, not proof of a change.
+7. `ctxforge validate --inventory FILE` at the end to report tree stability.
 
 ## What the output means
 
@@ -46,6 +49,10 @@ Ask the user before you run any command if it reads a path outside the approved 
 - `confidence` — `high` (marker file that exists only for that product), `medium` (a manifest that needs another signal), `low` (a generic manifest or file name).
 - `evidence` — the files that caused the detection, with paths from the project root.
 - `notes` — what the file does **not** prove.
+
+`frameworks` lists declared frameworks, libraries and toolchains per ecosystem (`node`, `python`, `ruby`, `php`, `go`, `rust`, `jvm`, `dotnet`, `dart`, `swift`). Each entry names the manifest that declares it and a note about what the declaration does not prove. Use it to pick the reading order, not to describe behavior.
+
+`purpose` is an inference about the project shape, with `kind`, `confidence` and `reasons`. Kinds include `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `cli-tool`, `library`, `monorepo`, `infrastructure`, `multi-platform`, `documentation-only` and `unknown`. It is a hypothesis. Test it and correct it in `product-overview.md`; never cite it as a fact.
 
 `topics` gives file-name signals only. It tells you where to look, nothing more. `documents` and `config_files` are candidate reading lists. `external_tools_evidence` lists design, tracker and wiki reference files such as a design file or a tracker configuration; the tool does not read their content. `totals.truncated` means the scan stopped at `--max-files`; state that the result is partial.
 
@@ -67,3 +74,6 @@ Ask the user before you run any command if it reads a path outside the approved 
 - Branch, tag, environment and feature-flag differences are not visible.
 - Generated and vendored trees are skipped, so code that only exists there is not counted.
 - Windows, Linux and macOS give the same facts. Paths are reported with `/` separators.
+- `search` similarity is lexical: shared words and identifiers only. It cannot match two files that describe the same idea in different words. Report a hit as a lead.
+- The search cache is one file, by default `.ai-context/cache/similar.json`. It holds file paths, hashes, sizes and term counts. Delete it freely; it is not evidence. Use `--no-cache` when the user does not want it written.
+- `pack` selection is a heuristic over paths, sizes and an optional query. The omitted list is not a list of unimportant files. A pack is a reading start, not a summary of the system.

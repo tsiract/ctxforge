@@ -11,8 +11,8 @@ func TestSkillBundleLinksAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 42 {
-		t.Fatalf("expected skill, fifteen references, and twenty-six workflows, got %d", len(files))
+	if len(files) != 43 {
+		t.Fatalf("expected skill, fifteen references, and twenty-seven workflows, got %d", len(files))
 	}
 	skill := string(files["SKILL.md"])
 	for _, phrase := range []string{"name: ctxforge-analyze", "without seeing or translating the original code", ".ai-context/", "developer-confirmed", "unknown"} {
@@ -40,7 +40,7 @@ func TestRequestedDocumentsAndWorkflowsAreBundled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflows := []string{"onboarding", "scope-management", "application-topology", "endpoint-discovery", "integration-discovery", "security-assessment", "cicd-and-deployment", "cross-language-reconstruction", "functional-reverse-engineering", "legacy-quality-assessment", "architecture-normalization", "documentation-engineering", "clarification-interview", "reconstruction-readiness", "context-generation", "context-validation", "context-maintenance", "task-context-retrieval", "technology-neutral-rebuild", "laravel-and-php-apps", "mobile-apps", "desktop-apps", "game-projects", "nodejs-bun-and-serverless", "web-front-ends", "design-trackers-and-knowledge-tools"}
+	workflows := []string{"onboarding", "unfamiliar-codebase-orientation", "scope-management", "application-topology", "endpoint-discovery", "integration-discovery", "security-assessment", "cicd-and-deployment", "cross-language-reconstruction", "functional-reverse-engineering", "legacy-quality-assessment", "architecture-normalization", "documentation-engineering", "clarification-interview", "reconstruction-readiness", "context-generation", "context-validation", "context-maintenance", "task-context-retrieval", "technology-neutral-rebuild", "laravel-and-php-apps", "mobile-apps", "desktop-apps", "game-projects", "nodejs-bun-and-serverless", "web-front-ends", "design-trackers-and-knowledge-tools"}
 	for _, name := range workflows {
 		if len(files["workflows/"+name+".md"]) < 350 {
 			t.Errorf("missing or short workflow %s", name)

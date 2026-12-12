@@ -104,6 +104,108 @@ func TestExtractVueSvelteAndExternalTools(t *testing.T) {
 	}
 }
 
+func frameworkIDs(f Facts) map[string]Framework {
+	m := map[string]Framework{}
+	for _, fw := range f.Frameworks {
+		m[fw.ID] = fw
+	}
+	return m
+}
+
+func TestExtractDjangoPurposeAndFrameworks(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "manage.py", "#!/usr/bin/env python\n")
+	write(t, root, "requirements.txt", "Django==5.0\ncelery==5.3\npytest==8.0\n")
+	write(t, root, "app/views.py", "from django.http import HttpResponse\n")
+	f, err := Extract(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fws := frameworkIDs(f)
+	for _, id := range []string{"django", "celery", "pytest"} {
+		if _, ok := fws[id]; !ok {
+			t.Errorf("missing framework %s; got %v", id, fws)
+		}
+	}
+	if fws["django"].Ecosystem != "python" {
+		t.Errorf("unexpected ecosystem %q", fws["django"].Ecosystem)
+	}
+	if f.Purpose.Kind != "web-application" {
+		t.Errorf("expected a web-application purpose, got %+v", f.Purpose)
+	}
+	if f.Purpose.Confidence != "high" {
+		t.Errorf("expected high confidence from manage.py, got %+v", f.Purpose)
+	}
+	if len(f.Purpose.Reasons) == 0 {
+		t.Error("purpose needs at least one reason")
+	}
+}
+
+func TestExtractPurposeCliAndMonorepo(t *testing.T) {
+	cliRoot := t.TempDir()
+	write(t, cliRoot, "package.json", `{"bin":{"demo":"./cli.js"},"dependencies":{"commander":"12"}}`)
+	write(t, cliRoot, "cli.js", "#!/usr/bin/env node\n")
+	cliFacts, err := Extract(cliRoot, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cliFacts.Purpose.Kind != "cli-tool" {
+		t.Errorf("expected cli-tool purpose, got %+v", cliFacts.Purpose)
+	}
+
+	monoRoot := t.TempDir()
+	write(t, monoRoot, "package.json", `{"workspaces":["apps/*"],"private":true}`)
+	write(t, monoRoot, "apps/web/package.json", `{"dependencies":{"react":"18"}}`)
+	monoFacts, err := Extract(monoRoot, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if monoFacts.Purpose.Kind != "monorepo" {
+		t.Errorf("expected monorepo purpose, got %+v", monoFacts.Purpose)
+	}
+}
+
+func TestExtractPurposeUsesLanguageCounts(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/x\n\ngo 1.23\n")
+	write(t, root, "main.go", "package main\n\nfunc main() {}\n")
+	write(t, root, "README.md", "# X\n")
+	f, err := Extract(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Purpose.Kind == "documentation-only" {
+		fatalf(t, "a repository with source code is not documentation-only: %+v", f.Purpose)
+	}
+	if f.Purpose.Kind != "library-or-service" {
+		t.Errorf("expected library-or-service, got %+v", f.Purpose)
+	}
+}
+
+func fatalf(t *testing.T, format string, args ...any) {
+	t.Helper()
+	t.Fatalf(format, args...)
+}
+
+func TestExtractPyprojectAndDotnetFrameworks(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "pyproject.toml", "[project]\nname = \"api\"\ndependencies = [\n  \"FastAPI>=0.110\",\n  \"uvicorn\",\n]\n")
+	write(t, root, "Web/Web.csproj", `<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.0" /></ItemGroup></Project>`)
+	f, err := Extract(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fws := frameworkIDs(f)
+	for _, id := range []string{"fastapi", "efcore"} {
+		if _, ok := fws[id]; !ok {
+			t.Errorf("missing framework %s; got %v", id, fws)
+		}
+	}
+	if f.Purpose.Kind != "web-application" {
+		t.Errorf("unexpected purpose %+v", f.Purpose)
+	}
+}
+
 func TestExtractLaravel(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "artisan", "#!/usr/bin/env php\n")

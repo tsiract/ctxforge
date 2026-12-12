@@ -19,19 +19,21 @@ import (
 // Facts is a deterministic, evidence-labelled summary. Every item names the file
 // it came from so an agent can cite it. Values are observations, not proof.
 type Facts struct {
-	SchemaVersion  int        `json:"schema_version"`
-	Classification string     `json:"classification"`
-	Root           string     `json:"root"`
-	Limitations    []string   `json:"limitations"`
-	Platforms      []Platform `json:"platforms"`
-	Languages      []Count    `json:"languages"`
-	Manifests      []Manifest `json:"manifests"`
-	Dependencies   []Dep      `json:"dependencies"`
-	Topics         []Topic    `json:"topics"`
-	Documents      []string   `json:"documents"`
-	ConfigFiles    []string   `json:"config_files"`
-	ExternalTools  []string   `json:"external_tools_evidence"`
-	Totals         Totals     `json:"totals"`
+	SchemaVersion  int         `json:"schema_version"`
+	Classification string      `json:"classification"`
+	Root           string      `json:"root"`
+	Limitations    []string    `json:"limitations"`
+	Platforms      []Platform  `json:"platforms"`
+	Languages      []Count     `json:"languages"`
+	Manifests      []Manifest  `json:"manifests"`
+	Dependencies   []Dep       `json:"dependencies"`
+	Frameworks     []Framework `json:"frameworks"`
+	Purpose        Purpose     `json:"purpose"`
+	Topics         []Topic     `json:"topics"`
+	Documents      []string    `json:"documents"`
+	ConfigFiles    []string    `json:"config_files"`
+	ExternalTools  []string    `json:"external_tools_evidence"`
+	Totals         Totals      `json:"totals"`
 }
 
 // Platform is one detected application or system kind, with the files that prove it.
@@ -109,6 +111,8 @@ func Extract(root string, opts Options) (Facts, error) {
 		Languages:      []Count{},
 		Manifests:      []Manifest{},
 		Dependencies:   []Dep{},
+		Frameworks:     []Framework{},
+		Purpose:        Purpose{Kind: "unknown", Confidence: "low", Reasons: []string{}},
 		Topics:         []Topic{},
 		Documents:      []string{},
 		ConfigFiles:    []string{},
@@ -136,6 +140,7 @@ func Extract(root string, opts Options) (Facts, error) {
 
 	langs := map[string]int{}
 	det := newDetector()
+	deps := newCollector()
 	for _, p := range paths {
 		base := path.Base(p)
 		ext := strings.ToLower(path.Ext(p))
@@ -154,7 +159,7 @@ func Extract(root string, opts Options) (Facts, error) {
 		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err == nil {
 			f.Totals.Bytes += info.Size()
 		}
-		kind := manifestKind(base)
+		kind := manifestKind(p, base)
 		if kind == "" {
 			continue
 		}
@@ -168,15 +173,18 @@ func Extract(root string, opts Options) (Facts, error) {
 			langs["Node.js"]++
 			det.seePackageJSON(p, data)
 		}
-		for _, d := range parseManifest(kind, data) {
+		groups := parseManifest(kind, data)
+		for _, d := range groups {
 			d.Manifest = p
 			if d.Names == nil {
 				d.Names = []string{}
 			}
 			f.Dependencies = append(f.Dependencies, d)
 		}
+		deps.seeManifest(kind, p, data, groups)
 	}
 	f.Platforms = det.platforms()
+	f.Frameworks = deps.list()
 	for name, n := range langs {
 		f.Languages = append(f.Languages, Count{Name: name, Count: n})
 	}
@@ -186,6 +194,8 @@ func Extract(root string, opts Options) (Facts, error) {
 		}
 		return f.Languages[i].Name < f.Languages[j].Name
 	})
+	// Purpose reads the language counts and platform kinds, so it runs last.
+	f.Purpose = inferPurpose(f, deps)
 	f.Topics = detectTopics(paths)
 	sort.Strings(f.Documents)
 	sort.Strings(f.ConfigFiles)
@@ -267,7 +277,13 @@ func isExternalTool(base, ext string) bool {
 	return false
 }
 
-func manifestKind(base string) string {
+func manifestKind(p, base string) string {
+	if strings.HasSuffix(strings.ToLower(base), ".csproj") || strings.HasSuffix(strings.ToLower(base), ".fsproj") {
+		return "csproj"
+	}
+	if strings.HasSuffix(strings.ToLower(base), ".sln") {
+		return ""
+	}
 	switch base {
 	case "package.json":
 		return "npm"
@@ -391,8 +407,19 @@ func parseManifest(kind string, data []byte) []Dep {
 		deps = append(deps, Dep{Group: "gems", Names: matches(regexp.MustCompile(`(?m)^\s*gem\s+['"]([^'"]+)['"]`), text, 1)})
 	case "cargo":
 		deps = append(deps, Dep{Group: "sections", Names: matches(regexp.MustCompile(`(?m)^\s*\[([^\]]+)\]`), text, 1), Note: "TOML section names; crate versions not resolved"})
-	case "pyproject", "pubspec":
-		deps = append(deps, Dep{Group: "sections", Names: matches(regexp.MustCompile(`(?m)^\s*\[([^\]]+)\]`), text, 1), Note: "TOML/YAML section names; dependency versions not resolved"})
+	case "pyproject":
+		deps = append(deps, Dep{Group: "sections", Names: matches(regexp.MustCompile(`(?m)^\s*\[([^\]]+)\]`), text, 1), Note: "TOML section names; dependency versions not resolved"})
+		if names := pyprojectDependencies(text); len(names) > 0 {
+			deps = append(deps, Dep{Group: "dependencies", Names: names, Note: "declared names only; versions not resolved"})
+		}
+	case "pubspec":
+		deps = append(deps, Dep{Group: "sections", Names: matches(regexp.MustCompile(`(?m)^\s*\[([^\]]+)\]`), text, 1), Note: "YAML section names; dependency versions not resolved"})
+	case "csproj":
+		deps = append(deps, Dep{Group: "targets", Names: matches(regexp.MustCompile(`<TargetFramework[s]?>([^<]+)</TargetFramework[s]?>`), text, 1)})
+		deps = append(deps, Dep{Group: "packages", Names: matches(regexp.MustCompile(`<PackageReference\s+Include="([^"]+)"`), text, 1)})
+		if fw := matches(regexp.MustCompile(`<FrameworkReference\s+Include="([^"]+)"`), text, 1); len(fw) > 0 {
+			deps = append(deps, Dep{Group: "frameworkReferences", Names: fw})
+		}
 	case "maven":
 		deps = append(deps, Dep{Group: "artifacts", Names: matches(regexp.MustCompile(`<artifactId>([^<]+)</artifactId>`), text, 1)})
 	case "gradle":
@@ -401,6 +428,27 @@ func parseManifest(kind string, data []byte) []Dep {
 		deps = append(deps, Dep{Group: "packages", Names: matches(regexp.MustCompile(`\.package\s*\(\s*(?:name:\s*"[^"]*"\s*,\s*)?url:\s*"([^"]+)"`), text, 1)})
 	}
 	return deps
+}
+
+// pyprojectDependencies reads declared package names from PEP 621 arrays and
+// Poetry tables. It does not resolve versions or markers.
+func pyprojectDependencies(text string) []string {
+	names := []string{}
+	seen := map[string]bool{}
+	for _, block := range []string{"dependencies", "dev-dependencies", "optional-dependencies"} {
+		re := regexp.MustCompile(`(?ms)^\s*` + block + `\s*=\s*\[(.*?)\]`)
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			for _, item := range strings.Split(m[1], "\n") {
+				name := regexp.MustCompile(`^\s*["']([A-Za-z0-9_.\-]+)`).FindStringSubmatch(item)
+				if len(name) == 2 && !seen[strings.ToLower(name[1])] {
+					seen[strings.ToLower(name[1])] = true
+					names = append(names, name[1])
+				}
+			}
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 func detectTopics(paths []string) []Topic {
@@ -554,6 +602,18 @@ func (d *detector) see(p, base, ext string) {
 		d.add("vite-build", "Vite build", "library-or-service", "medium", p, "build tool only; framework not proven")
 	case "angular.json":
 		d.add("angular", "Angular front end", "web-application", "high", p)
+	case "manage.py":
+		d.add("django", "Django application", "web-application", "high", p, "management entry point found; apps and routes not proven")
+	case "Procfile":
+		d.add("procfile", "Process declaration (Procfile)", "deployment", "high", p, "process names only; runtime and scaling not proven")
+	case "wrangler.toml":
+		d.add("cloudflare-workers", "Cloudflare Workers project", "deployment", "high", p, "worker configuration found; deployed state not proven")
+	case "vercel.json", "netlify.toml", "fly.toml", "railway.json", "render.yaml", "app.yaml":
+		d.add("hosted-deployment", "Hosted deployment configuration", "deployment", "medium", p, "hosting configuration found; deployed state not proven")
+	case "Chart.yaml":
+		d.add("helm", "Helm chart", "deployment", "high", p)
+	case "compose.yaml", "compose.yml":
+		d.add("container", "Container build or composition", "deployment", "high", p)
 	}
 	switch {
 	case strings.HasSuffix(lower, ".xcodeproj/project.pbxproj") || strings.Contains(lower, ".xcodeproj/"):

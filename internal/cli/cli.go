@@ -12,10 +12,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crypto/rand"
+	"encoding/hex"
+
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/detection"
 	extractpkg "github.com/tsiract/ctxforge/internal/extract"
+	packpkg "github.com/tsiract/ctxforge/internal/pack"
 	"github.com/tsiract/ctxforge/internal/registry"
+	"github.com/tsiract/ctxforge/internal/similar"
 	"github.com/tsiract/ctxforge/internal/skillbundle"
 	"github.com/tsiract/ctxforge/skills"
 	"sort"
@@ -35,12 +40,16 @@ Usage:
   ctxforge init [--agent NAME] [DIRECTORY]
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
   ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]
+  ctxforge search --query TEXT [--limit N] [--cache FILE] [DIRECTORY]
+  ctxforge pack [--output FILE] [--budget N] [--query TEXT] [DIRECTORY]
   ctxforge inventory [--output FILE] [DIRECTORY]
   ctxforge symbols [DIRECTORY]
   ctxforge validate --inventory FILE [DIRECTORY]
 
 Init installs the bundled skill in the current project. Analyze launches an agent.
 Extract reports language-neutral project facts as JSON for the skill to cite.
+Search ranks files by lexical similarity and caches the index locally.
+Pack writes one bounded context document; it runs no project code.
 Inventory emits JSON or creates FILE without overwriting it.
 Agent launch may transmit project data; confirmation is required.
 `
@@ -75,6 +84,10 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return launch(args[1:], in, out, errOut)
 	case "extract":
 		return extract(args[1:], out, errOut)
+	case "search":
+		return search(args[1:], out, errOut)
+	case "pack":
+		return pack(args[1:], out, errOut)
 	case "inventory":
 		return inventory(args[1:], out, errOut)
 	case "symbols":
@@ -183,6 +196,119 @@ func extract(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// search ranks files by lexical similarity. The index is one local cache file.
+func search(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("search", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	query := flags.String("query", "", "text to find related files for")
+	limit := flags.Int("limit", 10, "maximum hits")
+	maxFiles := flags.Int("max-files", 20000, "stop after this many files")
+	cache := flags.String("cache", "", "cache file (default .ai-context/cache/similar.json)")
+	noCache := flags.Bool("no-cache", false, "do not read or write the index cache")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge search --query TEXT [--limit N] [--max-files N] [--cache FILE] [--no-cache] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*query) == "" || *limit <= 0 || *maxFiles < 0 || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	opts := similar.Options{MaxFiles: *maxFiles, Cache: *cache}
+	if *noCache {
+		opts.Cache = filepath.Join(os.TempDir(), "ctxforge-nocache-"+randomSuffix(), "similar.json")
+	}
+	ix, err := similar.Build(root, opts)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !*noCache {
+		cachePath := opts.Cache
+		if cachePath == "" {
+			cachePath = similar.CachePath(root)
+		}
+		if err = similar.Save(ix, cachePath); err != nil {
+			fmt.Fprintf(errOut, "cache not written: %v\n", err)
+		}
+	}
+	hits := ix.Query(*query, *limit)
+	if err = emitJSON(out, struct {
+		Query      string        `json:"query"`
+		Hits       []similar.Hit `json:"hits"`
+		Stats      similar.Stats `json:"stats"`
+		Method     string        `json:"method"`
+		Limitation string        `json:"limitation"`
+	}{*query, hits, ix.Stats, ix.Method, "Lexical similarity only: shared words and identifiers rank a file higher. It does not understand meaning and does not prove relevance."}); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+func randomSuffix() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "tmp"
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// pack writes one bounded context document for an agent to read.
+func pack(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("pack", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	output := flags.String("output", "", "create the document at this path (must not already exist)")
+	budget := flags.Int("budget", 200000, "maximum bytes of file contents")
+	query := flags.String("query", "", "optional text that ranks files by similarity")
+	maxFiles := flags.Int("max-files", 20000, "stop after this many files")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge pack [--output FILE] [--budget N] [--query TEXT] [--max-files N] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *budget < 4000 || *maxFiles < 0 || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	res, err := packpkg.Build(root, packpkg.Options{Budget: *budget, Query: *query, MaxFiles: *maxFiles})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	var buf strings.Builder
+	if err = packpkg.Write(&buf, root, res); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if *output == "" {
+		if _, err = io.WriteString(out, buf.String()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	}
+	return writeExclusive(*output, []byte(buf.String()), out, errOut)
 }
 
 func inventory(args []string, out, errOut io.Writer) int {
@@ -491,7 +617,7 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 	argv, err := agent.Args(a, *model, *effort)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
-		return 2
+		return 1
 	}
 	fmt.Fprintf(out, "Launching %s in %s. The agent may read project files, run tools subject to its permissions, and transmit data to its provider. Review its permissions and costs.\n", a.Name, root)
 	if !*yes {

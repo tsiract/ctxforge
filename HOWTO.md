@@ -9,7 +9,7 @@ Context Forge has two parts.
 1. **The `ctxforge` command.** It installs a skill, launches an AI client, and extracts facts from a project.
 2. **The `ctxforge-analyze` skill.** It tells the AI client how to investigate a project and write documents that let another team rebuild the system without the source code.
 
-The skill works for any language and platform. It has one entry file, fifteen references and twenty-six workflows. One shape workflow matches each detected platform.
+The skill works for any language and platform. It has one entry file, fifteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
 ## Install
 
@@ -40,6 +40,10 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge extract --output .ai-context/evidence/facts.json` | JSON facts: platforms, languages, manifests, dependency groups, topics, documents, config files |
 | `ctxforge extract --tag laravel` | Same facts; exit code 1 and `No evidence for tag "laravel"` when absent |
 | `ctxforge extract --max-files 5000` | Bounded scan for very large trees; `totals.truncated` says the result is partial |
+| `ctxforge search --query "refund" --limit 20` | Files ranked by word similarity to the query; a lead, not a finding |
+| `ctxforge search --query "refund" --no-cache` | Same result, no cache file written |
+| `ctxforge pack --budget 200000 --output FILE` | One reading document with selected files and the files left out |
+| `ctxforge pack --query "booking" --budget 80000` | The same, ranked toward one topic |
 | `ctxforge inventory --output .ai-context/evidence/inventory.json` | Every file with SHA-256 |
 | `ctxforge validate --inventory FILE` | Exit 0 when the tree is unchanged, 1 when it changed |
 | `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
@@ -47,6 +51,27 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
 
 `extract` reads file names, small text files and dependency manifests. It never parses, compiles or runs project code. It gives the same facts on Windows, Linux and macOS; paths always use `/`.
+
+Three fields answer "what is this project?" without reading code:
+
+- `purpose` gives one label with a confidence and its reasons. Example: `cli-tool`, because `package.json` declares a `bin` entry. It is a hypothesis; test it.
+- `frameworks` lists declared frameworks and toolchains per ecosystem, with the manifest path. Example: `django` from `requirements.txt`, `spring-boot` from `pom.xml`, `efcore` from a `.csproj`.
+- `languages` counts files per extension label.
+
+## What it does: a project nobody on the team knows
+
+This is the migration case. The work starts with orientation, not documents.
+
+**Command order.**
+1. `ctxforge extract` and read `purpose`, `frameworks`, `platforms`, `documents`.
+2. `ctxforge search --query "<words the users use>"` for each capability, entity, message and error text.
+3. `ctxforge pack --budget 200000 --output .ai-context/evidence/context-pack.md` for a bounded first read.
+4. Read the fixed order in `workflows/unfamiliar-codebase-orientation.md`: boundary, entrances, one full path, state, rules, time and failure, operations.
+5. Write `product-overview.md` first, then the rest of the catalogue.
+
+`pack` puts the files that match `--query` first, then fills the budget with manifests, entry points and shallow files. Every selected file shows its reason, and every file left out is listed.
+
+**Limit.** `search` matches words and identifiers, not meaning. A relevant file with different words ranks low. The cache at `.ai-context/cache/similar.json` is disposable and holds no source text beyond term counts, paths, sizes and hashes.
 
 ## What it does: a Laravel web application
 
@@ -151,6 +176,7 @@ These tools are **not** repository folders. The tool has no way to read them, an
 | React, Svelte, Vue, Angular | Yes | `web-front-ends`, plus markers in `extract` |
 | Mobile and desktop apps, games | Yes | `mobile-apps`, `desktop-apps`, `game-projects` |
 | Figma, Jira, Trello, Confluence | Partly | `design-trackers-and-knowledge-tools`; the AI needs access that you give it |
+| A project nobody on the team knows | Yes | `unfamiliar-codebase-orientation`, plus `search` and `pack` |
 | A project with no code, only documents | Yes | `onboarding` and `clarification-interview`; all claims stay documented |
 
 For any shape, the answer to "will it rebuild my project?" is the same: the skill gives the procedure and the required documents. The quality still depends on the evidence you let the AI read.
@@ -187,13 +213,16 @@ The tool gives the same facts on all three systems. Detection of installed AI cl
 | Cursor | `--agent cursor` | open the IDE; no launch | ask the chat to use `ctxforge-analyze` |
 | TRAE | `--agent trae` | open the IDE; no launch | open the skill and ask it to run |
 | Kiro | `--agent kiro` | `ctxforge analyze --agent kiro` | `/ctxforge-analyze` |
+| Gemini CLI | `--agent gemini` | open the CLI; no launch | ask it to use `ctxforge-analyze` |
+| OpenCode, Crush, Qwen Code, Cline, Kilo, Augment, Factory, Warp, Devin | `--agent <id>` | open the CLI; no launch | ask it to use `ctxforge-analyze` |
+| Amp, Antigravity, Zed | `--agent <id>` | open the client; no launch | ask it to use `ctxforge-analyze` |
 
-TRAE and Cursor have no supported command-line launch in this version. Automatic chat injection for TRAE is not implemented. Skill discovery depends on the client version.
+`ctxforge agents list` prints all nineteen targets with their documented skill path. Only Claude, Codex, Copilot and Kiro have a supported launch in this version. For the others, the tool installs the skill and you open the chat yourself. Automatic chat injection is not implemented. Skill discovery depends on the client version.
 
 ## Example: TRAE on Windows, Laravel project
 
 1. Open the Laravel folder in TRAE.
-2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-two files.
+2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-three files.
 3. Run `ctxforge extract --tag laravel` to confirm the detection.
 4. Open the TRAE skill list, select `ctxforge-analyze`, and ask it to produce the rebuild package.
 5. Approve the `.ai-context/` output folder when TRAE asks.
@@ -220,7 +249,8 @@ TRAE and Cursor have no supported command-line launch in this version. Automatic
 These are real limits of this version. They are listed in [TASKS.md](TASKS.md).
 
 - The extractor reads names and manifests only. It does not parse source syntax in any language.
-- Platform detection uses markers. An uncommon framework can be missed.
+- Platform and framework detection uses markers. An uncommon framework can be missed, and a declared framework is not proof that the code uses it.
+- Search and pack use words and paths, not meaning. They do not replace reading the code.
 - Client detection is offline and partial. It does not prove a client version, sign-in or skill support.
 - There is no update, uninstall or repair command.
 - Filesystem writes are not hardened against hostile concurrent changes.
