@@ -2,8 +2,10 @@
 
 ## Skill-first multi-agent integration
 
-- [x] Maintain one embedded canonical reconstruction skill and eight evidence/behavior/operations/readiness references, shared across targets.
-- [x] Install and verify every bundled reference, including per-file managed hashes, and preserve older or modified installations as conflicts.
+- [x] Offline deterministic skill ZIP export, listing and inspection with conflict-safe creation.
+- [x] Catalog all requested reconstruction output documents with evidence-based generation instructions.
+- [x] Maintain one embedded canonical reconstruction skill and nine evidence/behavior/operations/readiness references and 18 investigation workflows, shared across targets.
+- [x] Install and verify every bundled reference and workflow, including per-file managed hashes, and preserve older or modified installations as conflicts.
 - [x] Document compatibility, official references and limitations for Claude, Codex, Copilot, Cursor, TRAE and Kiro in a versioned registry.
 - [x] Offline detection of limited CLI/IDE executable candidates and configuration directories; avoid treating configuration alone as installation.
 - [x] Project/user multi-target installation with dry-run, exclusive writes, conflict preservation and an adjacent hash manifest for newly managed skills.

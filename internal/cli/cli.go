@@ -15,6 +15,9 @@ import (
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/detection"
 	"github.com/tsiract/ctxforge/internal/registry"
+	"github.com/tsiract/ctxforge/internal/skillbundle"
+	"github.com/tsiract/ctxforge/skills"
+	"sort"
 
 	"github.com/tsiract/ctxforge/internal/freshness"
 	"github.com/tsiract/ctxforge/internal/gostructure"
@@ -27,6 +30,7 @@ const help = `Context Forge: project skills and agent-guided investigation
 Usage:
   ctxforge version
   ctxforge agents list|inspect|detect|install|validate ...
+  ctxforge skill list|inspect|export ...
   ctxforge init [--agent NAME] [DIRECTORY]
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
   ctxforge inventory [--output FILE] [DIRECTORY]
@@ -58,6 +62,8 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		fmt.Fprintln(out, version)
 		return 0
+	case "skill":
+		return skillCommand(args[1:], out, errOut)
 	case "agents":
 		return agents(args[1:], out, errOut)
 	case "init":
@@ -629,4 +635,76 @@ func agentsValidate(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func skillCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge skill list | inspect ctxforge-analyze | export --output FILE.zip")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := emitJSON(out, []string{skillbundle.Slug}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 || args[1] != skillbundle.Slug {
+			fmt.Fprintln(errOut, "Usage: ctxforge skill inspect ctxforge-analyze")
+			return 2
+		}
+		files, err := skills.Files()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		names := make([]string, 0, len(files))
+		for n := range files {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if err = emitJSON(out, struct {
+			Slug  string   `json:"slug"`
+			Files []string `json:"files"`
+		}{skillbundle.Slug, names}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "export":
+		f := flag.NewFlagSet("skill export", flag.ContinueOnError)
+		f.SetOutput(errOut)
+		output := f.String("output", "", "new .zip output file")
+		if err := f.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if *output == "" || f.NArg() != 0 {
+			fmt.Fprintln(errOut, "Usage: ctxforge skill export --output FILE.zip")
+			return 2
+		}
+		sum, err := skillbundle.Write(*output)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err = emitJSON(out, struct {
+			Slug   string `json:"slug"`
+			Path   string `json:"path"`
+			SHA256 string `json:"sha256"`
+		}{skillbundle.Slug, *output, sum}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported skill command:", args[0])
+		return 2
+	}
 }

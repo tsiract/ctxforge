@@ -161,3 +161,22 @@ func TestAgentsValidation(t *testing.T) {
 		t.Fatal("should detect modified skill")
 	}
 }
+
+func TestSkillExport(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "skill.zip")
+	var out, errout bytes.Buffer
+	if code := Run([]string{"skill", "export", "--output", path}, &out, &errout); code != 0 {
+		t.Fatalf("%d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"sha256"`) {
+		t.Fatal("missing checksum")
+	}
+	if code := Run([]string{"skill", "export", "--output", path}, &out, &errout); code != 1 {
+		t.Fatal("expected conflict")
+	}
+	out.Reset()
+	if code := Run([]string{"skill", "inspect", "ctxforge-analyze"}, &out, &errout); code != 0 || !strings.Contains(out.String(), "workflows/documentation-engineering.md") {
+		t.Fatalf("%d %s", code, out.String())
+	}
+}

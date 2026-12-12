@@ -14,7 +14,7 @@ cd /path/to/your/project
 /path/to/ctxforge/build/ctxforge analyze
 ```
 
-`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. The bundled skill includes eight detailed investigation references; all are installed and verified alongside `SKILL.md`. Existing identical bundles are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
+`init` asks which agent to configure and installs the bundled `ctxforge-analyze` skill in the current directory. Use `ctxforge init --agent claude` (or `codex`, `copilot`, `cursor`, `trae`, `kiro`) to select directly. A different project directory may be passed as the final argument. The bundled skill includes nine investigation references and 18 workflow Markdown files; all are installed and verified alongside `SKILL.md`. Existing identical bundles are left alone; modified or conflicting files are never overwritten. Re-running a newer binary with a different bundled skill will report a conflict rather than update it automatically.
 
 `analyze` detects supported agent executables on `PATH`, asks which one to launch, asks for a model and, where supported by this launcher, reasoning effort, and requests consent before starting an interactive session with an initial instruction to use the installed skill. Leave model or effort blank to use the agent's settings. Available models depend on the agent, account and version; Context Forge does not invent a model list. For Copilot and Kiro, select effort in the agent's `/model` menu. For Cursor or TRAE, open the project in the IDE and ask its chat to use `ctxforge-analyze`; automatic TRAE chat injection is not implemented.
 
@@ -44,7 +44,17 @@ Agent conventions were checked against [Claude Code](https://code.claude.com/doc
 
 ## Reconstruction skill
 
-The entry point is [`SKILL.md`](skills/ctxforge-analyze/SKILL.md). Its references cover evidence and scoping, capabilities and workflows, domain and data lifecycle, interfaces and integrations, security and operations, developer clarification and legacy deviations, clean-room blueprint and readiness gates, and large-repository continuity. The skill instructs the agent to distinguish observed behavior, documentation, developer intent and proposed architecture; identify blockers rather than invent missing requirements; and keep source references separate from a code-free handoff. These are agent instructions, not deterministic guarantees or verified analysis results.
+The entry point is [`SKILL.md`](skills/ctxforge-analyze/SKILL.md). Its nine references and 18 workflows cover evidence and scoping, capabilities and workflows, domain and data lifecycle, interfaces and integrations, security and operations, developer clarification and legacy deviations, clean-room blueprint and readiness gates, and large-repository continuity. The skill instructs the agent to distinguish observed behavior, documentation, developer intent and proposed architecture; identify blockers rather than invent missing requirements; and keep source references separate from a code-free handoff. These are agent instructions, not deterministic guarantees or verified analysis results.
+
+### Export the skill bundle
+
+```sh
+ctxforge skill list
+ctxforge skill inspect ctxforge-analyze
+ctxforge skill export --output ctxforge-analyze.zip
+```
+
+Export produces a deterministic, offline ZIP containing `ctxforge-analyze/SKILL.md`, nine reference documents and 18 workflow documents, and prints its SHA-256 checksum. The output file must not already exist. This is one skill slug with multiple supporting workflows—not 18 independently installable skills. It is not a hosted release or a remote download service. The skill instructs the AI agent to produce the requested reconstruction Markdown files only after analyzing a project; it does not pre-fill project-specific facts or guarantee that an agent follows the instructions.
 
 ## Detection and multi-target installation
 

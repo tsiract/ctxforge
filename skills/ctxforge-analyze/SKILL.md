@@ -37,3 +37,10 @@ Work in small, auditable increments. On startup read the relevant packaged refer
 - `references/08-large-repository-maintenance.md` — large systems, incremental coverage, freshness and interruption/resumption.
 
 Do not fabricate a fact to complete a template. Mark missing information as unknown, cite what was actually checked, and ask the smallest question that unblocks the next investigation. An unconventional implementation is not automatically defective; identify a concrete consequence and evidence before recommending a change.
+
+## Requested document outputs and workflow selection
+
+The reconstruction documents are concrete deliverables, not merely suggestions. Read `references/09-document-catalog.md`, investigate each applicable dimension, and create the named Markdown documents with substantive evidence-backed content when the evidence supports them. For every unsupported or uninvestigated document, record its status, reason and blocking question in a source-free index instead of creating an empty or invented file. Preserve existing files and request approval for conflicts. The complete document catalog and all investigation workflows are included with this skill for offline installation.
+
+The bundled `workflows/` directory contains separately selectable Markdown workflows:
+`onboarding`, `scope-management`, `application-topology`, `endpoint-discovery`, `integration-discovery`, `security-assessment`, `cicd-and-deployment`, `cross-language-reconstruction`, `functional-reverse-engineering`, `legacy-quality-assessment`, `architecture-normalization`, `documentation-engineering`, `clarification-interview`, `reconstruction-readiness`, `context-generation`, `context-validation`, `context-maintenance`, and `task-context-retrieval`. Read `workflows/<name>.md` in the installed skill directory as each task becomes relevant; for full reconstruction cover the entire set. These are workflows within one canonical skill, not separately registered agent skills or independently downloadable packages.
