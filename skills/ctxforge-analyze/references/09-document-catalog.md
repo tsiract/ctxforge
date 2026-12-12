@@ -12,7 +12,7 @@ This is a specification for the investigating agent. These are **outputs to prod
 | `state-machines.md` | State definitions, initial/terminal states, allowed transitions, triggers, guards, side effects and unresolved transitions. |
 | `data-contracts.md` | Logical fields, meaning, types, optionality, formats, constraints, versions, lifecycle and ownership. |
 | `api-contracts.md` | Interface/operation ID, method or protocol, address or operation, auth, request/response, errors, versioning and uncertainties. |
-| `integration-contracts.md` | Provider/service, consumer, boundary, protocol, auth references, exchanged data categories, failures/retries and open contracts. |
+| `integration-contracts.md` | Responsibility (`RES-*`) first, then the `EXT-*` service record: role, used features, contract, guarantees, limits, auth references, exchanged data categories, failures/retries, lifecycle and open contracts. |
 | `authorization-model.md` | Actors, identities, roles, tenant boundaries, permission decisions and traceable protected operations. |
 | `security-requirements.md` | Evidence-supported security controls and requirements, classification, affected operations, review needs and unknowns. |
 | `cicd-and-release.md` | Configured triggers, build/test/security gates, artifact flow, release and deployment approvals, clearly distinguished from actual runs. |
@@ -23,6 +23,10 @@ This is a specification for the investigating agent. These are **outputs to prod
 | `acceptance-criteria.md` | Source-free Given/When/Then scenarios, initial state, observable results, side effects and evidence IDs; label proposed tests. |
 | `target-architecture.md` | Proposed conceptual domains, responsibilities, contracts, constraints and tradeoffs; explicitly not observed or approved unless confirmed. |
 | `known-deviations.md` | Contradictions among implementation, documentation, developer intent and proposed design; compatibility risks and decisions. |
+| `external-services.md` | One `EXT-*` record per third-party or internal platform service: responsibility served, used features, contract, guarantees, limits, failure behavior, security and data, lifecycle, replacement requirements and unknowns. |
+| `rebuild-guide.md` | How to rebuild: system kind, build order, responsibility map, what may change, compatibility constraints, verification strategy and readiness per capability. |
+
+Each document has two halves. Write the capability half in domain terms without vendor names. Write the technology half as a separate, linked record. Read `10-documentation-standard.md` for structure and voice, and `13-third-party-services.md` for service records.
 
 ## Supporting artifacts
 

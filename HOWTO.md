@@ -1,0 +1,233 @@
+# How to use Context Forge
+
+This guide shows what Context Forge does for different project types, operating systems and AI clients. It uses the current implementation. Where a step is not implemented, it says so.
+
+## What Context Forge is
+
+Context Forge has two parts.
+
+1. **The `ctxforge` command.** It installs a skill, launches an AI client, and extracts facts from a project.
+2. **The `ctxforge-analyze` skill.** It tells the AI client how to investigate a project and write documents that let another team rebuild the system without the source code.
+
+The skill works for any language and platform. It has one entry file, fifteen references and twenty-six workflows. One shape workflow matches each detected platform.
+
+## Install
+
+The binary is a single file. It needs no runtime.
+
+| System | Build | Put on PATH |
+| --- | --- | --- |
+| Windows | `make release` (or `go build -o build/ctxforge.exe ./cmd/ctxforge`) | Add `build\` to `PATH` |
+| Linux | `make release` | `cp build/ctxforge ~/.local/bin/` |
+| macOS | `make release` | `cp build/ctxforge /usr/local/bin/` |
+
+`make release` cross-compiles Windows, Linux and macOS binaries for amd64 and arm64. It does not sign or publish them.
+
+Then, in the project folder:
+
+```sh
+ctxforge init --agent trae
+ctxforge analyze --agent claude --yes
+```
+
+## The commands the AI uses
+
+The skill tells the AI to start with facts from the tool. This is what the AI runs and what it gets.
+
+| Command | Result |
+| --- | --- |
+| `ctxforge version` | Version string, for citation |
+| `ctxforge extract --output .ai-context/evidence/facts.json` | JSON facts: platforms, languages, manifests, dependency groups, topics, documents, config files |
+| `ctxforge extract --tag laravel` | Same facts; exit code 1 and `No evidence for tag "laravel"` when absent |
+| `ctxforge extract --max-files 5000` | Bounded scan for very large trees; `totals.truncated` says the result is partial |
+| `ctxforge inventory --output .ai-context/evidence/inventory.json` | Every file with SHA-256 |
+| `ctxforge validate --inventory FILE` | Exit 0 when the tree is unchanged, 1 when it changed |
+| `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
+| `ctxforge agents detect` | Offline evidence of installed AI clients |
+| `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
+
+`extract` reads file names, small text files and dependency manifests. It never parses, compiles or runs project code. It gives the same facts on Windows, Linux and macOS; paths always use `/`.
+
+## What it does: a Laravel web application
+
+**Detected.** `artisan` gives `laravel` with high confidence. `composer.json` gives `php-composer`. `docker-compose.yml` gives `container`. Dependencies show `require: laravel/framework, php` and `scripts: test, serve`.
+
+**Workflow.** `laravel-and-php-apps`.
+
+**AI steps.**
+1. Run `ctxforge extract --tag laravel --tag php`.
+2. List routes, controllers, models, migrations, jobs, scheduled tasks and views.
+3. Write `functional-capabilities.md` as domain capabilities: "a signed-in member submits a booking request; the system validates the dates, reserves a slot, sends a confirmation".
+4. Write `api-contracts.md` for each reachable URL, `data-contracts.md` from migrations, `authorization-model.md` from policies and middleware.
+5. Write `external-services.md` for database, mail, storage, queue, payment and cache. Each gets a responsibility and a technology record.
+6. Write `failure-behavior.md` for validation errors, failed jobs, mail rejection and database timeouts.
+7. Write `acceptance-criteria.md` as Given/When/Then scenarios that run without the PHP source.
+
+**Not done by the tool.** The tool does not run `php artisan route:list` and does not read source syntax. The AI reads the files, unless the user permits running the framework.
+
+## What it does: an iOS app and a game
+
+### iOS app
+
+**Detected.** `App.xcodeproj/project.pbxproj` and `App/Info.plist` give `ios` with high confidence. `Package.swift` adds `swift-package`.
+
+**Workflow.** `mobile-apps`.
+
+**AI steps.** Map every screen and its navigation. Record each permission request and what happens on denial. Record local storage, offline behavior, sync, token refresh and sign-out cleanup. Record push notifications and deep links. Record store rules for any purchase. Write `failure-behavior.md` for lost network, expired session, denied permission and crashed sync.
+
+**Not done by the tool.** The tool does not build the app, run the simulator or read SwiftUI code.
+
+### Game
+
+**Detected.** `project.godot` gives `godot` with kind `game`. A Unity `ProjectSettings/` folder gives `unity`. A game folder with scenes and assets but no engine marker gives no `game` kind; the AI must confirm the engine from documentation.
+
+**Workflow.** `game-projects`.
+
+**AI steps.** Write game states and transitions, rules for win and loss, score and progression, input behavior, save format and versioning, and the authority model for online play. Acceptance scenarios must cover one full session from start to failure.
+
+**Not done by the tool.** The tool does not open scenes, run the engine or measure frame rate.
+
+## What it does: a Tauri app
+
+**Detected.** `tauri.conf.json` gives `tauri` with high confidence, plus `desktop-app`. The web half appears as `javascript-package`. Cargo and Vite or Next markers appear when present.
+
+**Workflow.** `desktop-apps`.
+
+**AI steps.** Write both halves. List every command the UI sends to the native side, with input, output and error. List every permission and the check that enforces it. Record file system reach, update source, signature check and rollback. Record per-platform differences for Windows, macOS and Linux.
+
+**Not done by the tool.** The tool does not run the app or test a signed update.
+
+## What it does: a Node.js or Bun backend, an AWS Lambda function
+
+**Detected.** `package.json` gives `javascript-package` and the `node` language. A declared server framework (`express`, `fastify`, `koa`, `hono`, `@nestjs/core`) gives `nodejs-backend`. `bun.lock`, `bun.lockb` or `bunfig.toml` gives `bun-project`. `@aws-sdk/client-lambda` or `aws-sdk` gives `aws-lambda`. `aws-cdk-lib` gives `aws-cdk`. `serverless.yml`, `sam.yaml` or `template.yaml` gives `serverless`. `cdk.json` or `sst.config.ts` gives `infrastructure-as-code`.
+
+**Workflow.** `nodejs-bun-and-serverless`.
+
+**AI steps.**
+1. Run `ctxforge extract --tag node --tag lambda --tag bun`.
+2. Read the manifest: package manager, runtime, start scripts, framework.
+3. List every route, handler, event source and scheduled job with its input, output and error shape.
+4. For a function: record the timeout, memory, retry count, batch size, duplicate risk, cold start and execution role scope.
+5. Write `api-contracts.md`, `business-rules.md`, `data-contracts.md`, `deployment-architecture.md` and `failure-behavior.md`.
+6. Write `acceptance-criteria.md` for one accepted call, one rejected call, one timeout and one repeated delivery.
+
+**Not done by the tool.** The tool does not import, run or deploy the code. A declared library is intent; the AI must find where it is used.
+
+**Limit.** A monorepo has several deployable units. The tool reports one platform entry per marker, not one per workspace. The AI must split the units by reading the workspace files.
+
+## What it does: a React, Svelte or Vue front end
+
+**Detected.** `react`, `svelte`, `vue`, `solid-js`, `@angular/core` or a framework config file gives the framework and `front-end`. A `.tsx` or `.jsx` file gives `react` with low confidence; a `.svelte` file gives `svelte`; a `.vue` file gives `vue`. `next.config.js`, `svelte.config.js`, `nuxt.config.ts` and `angular.json` give a high-confidence framework marker.
+
+**Workflow.** `web-front-ends`.
+
+**AI steps.** List every route and screen: who may open it, and what it shows while loading, when empty and when it fails. Record form rules, duplicate-submit protection, client state ownership, shared links, the API calls and the error text. Record what the server checks again. Record what an open tab does when you deploy a new version.
+
+**Not done by the tool.** The tool does not render the app. The AI reads the components and the route table.
+
+## What it does: design, tracker and wiki tools (Figma, Jira, Trello, Confluence)
+
+These tools are **not** repository folders. The tool has no way to read them, and it never tries. Binary design files are not copied.
+
+**Detected.** A design file (`.fig`, `.sketch`), a tracker or wiki configuration (`confluence.yml`, `figma.config.json`), or a client library such as `figma-api` gives an entry in `external_tools_evidence`, and a `design-and-product-sources` topic.
+
+**Workflow.** `design-trackers-and-knowledge-tools`.
+
+**AI steps.**
+1. Ask the user before any external access. Use an exported file or a connected app if the user allows one.
+2. Build a source register: kind, name, owner, last update, status.
+3. Record the screen and flow inventory from the design, the intent and acceptance wording from the tracker, and the documented contracts from the wiki.
+4. Label all of it **documented**, never **observed**.
+5. Keep every contradiction between a source and the code, and list it as an open question.
+
+**What it gives you.** The skill does not *find* a Figma file by itself. It tells the AI where to look, what each source can prove, and how to record it so another team can use it. A tracker and a wiki give intent and wording. Only the code gives observed behavior.
+
+## Can it handle these?
+
+| Project | Does the skill cover it? | How |
+| --- | --- | --- |
+| Any language backend | Yes | `technology-neutral-rebuild` and `references/15` |
+| Node.js, Bun, Lambda, serverless | Yes | `nodejs-bun-and-serverless`, plus markers in `extract` |
+| React, Svelte, Vue, Angular | Yes | `web-front-ends`, plus markers in `extract` |
+| Mobile and desktop apps, games | Yes | `mobile-apps`, `desktop-apps`, `game-projects` |
+| Figma, Jira, Trello, Confluence | Partly | `design-trackers-and-knowledge-tools`; the AI needs access that you give it |
+| A project with no code, only documents | Yes | `onboarding` and `clarification-interview`; all claims stay documented |
+
+For any shape, the answer to "will it rebuild my project?" is the same: the skill gives the procedure and the required documents. The quality still depends on the evidence you let the AI read.
+
+## What it does: another system kind
+
+| Project | Marker | Workflow |
+| --- | --- | --- |
+| Service or daemon | service build and unit file | `application-topology` with `references/04-interfaces-and-integrations.md` |
+| Kernel or driver | `Kconfig`, module build | `references/12-rebuild-blueprint.md` kernel section |
+| Data pipeline | job and scheduler configuration | `cicd-and-deployment` with `functional-reverse-engineering` |
+| Unknown | no clear marker | `onboarding`, then `scope-management` |
+
+## What changes with the operating system
+
+| Step | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Install binary | copy `ctxforge.exe`, add folder to `PATH` | copy to a `PATH` folder, `chmod +x` | copy to a `PATH` folder, `chmod +x` |
+| Skill install | `.claude\skills\ctxforge-analyze\SKILL.md` | same, with `/` | same, with `/` |
+| Agent detection | PATH lookup only; registry and Start Menu are **not** inspected | PATH and known IDE folders | PATH, `/Applications` entries for known clients |
+| File paths in facts | reported with `/` | `/` | `/` |
+| Permissions | no special step | no special step | macOS may ask for folder access; grant the project folder only |
+| Hard links and symlinks | symlinks recorded, never followed | same | same |
+
+The tool gives the same facts on all three systems. Detection of installed AI clients is weaker on Windows because the registry is not read.
+
+## What changes with the AI client
+
+| Client | Install | Launch | What to type |
+| --- | --- | --- | --- |
+| Claude Code | `ctxforge init --agent claude` | `ctxforge analyze --agent claude` | `/ctxforge-analyze` |
+| OpenAI Codex | `--agent codex` | `ctxforge analyze --agent codex` | skill selector or `$ctxforge-analyze` |
+| GitHub Copilot | `--agent copilot` | `ctxforge analyze --agent copilot` | ask it to use `ctxforge-analyze` |
+| Cursor | `--agent cursor` | open the IDE; no launch | ask the chat to use `ctxforge-analyze` |
+| TRAE | `--agent trae` | open the IDE; no launch | open the skill and ask it to run |
+| Kiro | `--agent kiro` | `ctxforge analyze --agent kiro` | `/ctxforge-analyze` |
+
+TRAE and Cursor have no supported command-line launch in this version. Automatic chat injection for TRAE is not implemented. Skill discovery depends on the client version.
+
+## Example: TRAE on Windows, Laravel project
+
+1. Open the Laravel folder in TRAE.
+2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-two files.
+3. Run `ctxforge extract --tag laravel` to confirm the detection.
+4. Open the TRAE skill list, select `ctxforge-analyze`, and ask it to produce the rebuild package.
+5. Approve the `.ai-context/` output folder when TRAE asks.
+6. Review `external-services.md` and `acceptance-criteria.md` first. They show the most gaps.
+
+## Example: Claude Code on macOS, iOS app and game
+
+1. In the project folder, run `ctxforge init --agent claude`.
+2. Run `ctxforge extract --tag mobile-app --tag game`.
+3. Run `ctxforge analyze --agent claude --model YOUR_MODEL --effort high`.
+4. Confirm the launch prompt. Claude reads the platform workflow that the facts point to.
+5. Check the coverage ledger: every screen, every permission and every game state must be listed or marked not investigated.
+
+## Example: Kiro on Linux, Tauri app
+
+1. Run `ctxforge init --agent kiro`.
+2. Run `ctxforge extract --tag desktop-app --tag tauri`.
+3. Run `ctxforge analyze --agent kiro`.
+4. Choose reasoning effort in Kiro's `/model` menu if needed.
+5. Read `api-contracts.md`; it lists the UI-to-native commands. Confirm each command has a documented permission and check.
+
+## Known gaps
+
+These are real limits of this version. They are listed in [TASKS.md](TASKS.md).
+
+- The extractor reads names and manifests only. It does not parse source syntax in any language.
+- Platform detection uses markers. An uncommon framework can be missed.
+- Client detection is offline and partial. It does not prove a client version, sign-in or skill support.
+- There is no update, uninstall or repair command.
+- Filesystem writes are not hardened against hostile concurrent changes.
+- Release binaries are not signed or published.
+
+## Next steps
+
+1. Run `ctxforge init` in one project per client you use.
+2. Run `ctxforge extract` and compare the result with what you know about the project.
+3. Run one full analysis and review the produced documents for missing behavior.

@@ -180,3 +180,41 @@ func TestSkillExport(t *testing.T) {
 		t.Fatalf("%d %s", code, out.String())
 	}
 }
+
+func TestExtractCommand(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "artisan"), []byte("#!/usr/bin/env php\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "composer.json"), []byte(`{"require":{"laravel/framework":"^10.0"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+	if code := Run([]string{"extract", root}, &out, &errout); code != 0 {
+		t.Fatalf("%d: %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"laravel"`) || !strings.Contains(out.String(), `"classification": "observed"`) {
+		t.Fatalf("unexpected output: %s", out.String())
+	}
+	out.Reset()
+	if code := Run([]string{"extract", "--tag", "laravel", root}, &out, &errout); code != 0 {
+		t.Fatalf("expected tag hit, got %d", code)
+	}
+	out.Reset()
+	if code := Run([]string{"extract", "--tag", "swift", root}, &out, &errout); code != 1 {
+		t.Fatalf("expected missing tag exit 1, got %d", code)
+	}
+	if !strings.Contains(out.String(), `No evidence for tag "swift"`) {
+		t.Fatalf("expected tag message, got %s", out.String())
+	}
+	if code := Run([]string{"extract", "--max-files", "-1", root}, &out, &errout); code != 2 {
+		t.Fatalf("expected usage error, got %d", code)
+	}
+	dest := filepath.Join(t.TempDir(), "facts.json")
+	if code := Run([]string{"extract", "--output", dest, root}, &out, &errout); code != 0 {
+		t.Fatalf("%d: %s", code, errout.String())
+	}
+	if code := Run([]string{"extract", "--output", dest, root}, &out, &errout); code != 1 {
+		t.Fatalf("expected exclusive create conflict, got %d", code)
+	}
+}

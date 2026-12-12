@@ -14,6 +14,7 @@ import (
 
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/detection"
+	extractpkg "github.com/tsiract/ctxforge/internal/extract"
 	"github.com/tsiract/ctxforge/internal/registry"
 	"github.com/tsiract/ctxforge/internal/skillbundle"
 	"github.com/tsiract/ctxforge/skills"
@@ -33,11 +34,13 @@ Usage:
   ctxforge skill list|inspect|export ...
   ctxforge init [--agent NAME] [DIRECTORY]
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
+  ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]
   ctxforge inventory [--output FILE] [DIRECTORY]
   ctxforge symbols [DIRECTORY]
   ctxforge validate --inventory FILE [DIRECTORY]
 
 Init installs the bundled skill in the current project. Analyze launches an agent.
+Extract reports language-neutral project facts as JSON for the skill to cite.
 Inventory emits JSON or creates FILE without overwriting it.
 Agent launch may transmit project data; confirmation is required.
 `
@@ -70,6 +73,8 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return initSkill(args[1:], in, out, errOut)
 	case "analyze":
 		return launch(args[1:], in, out, errOut)
+	case "extract":
+		return extract(args[1:], out, errOut)
 	case "inventory":
 		return inventory(args[1:], out, errOut)
 	case "symbols":
@@ -81,6 +86,105 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 }
+
+// writeExclusive creates a new file and refuses to replace an existing one.
+func writeExclusive(output string, data []byte, out, errOut io.Writer) int {
+	// The caller must explicitly create the parent directory; no existing file is replaced.
+	// Refuse symlinks as the final parent, including the standard .ai-context directory.
+	parent := filepath.Dir(output)
+	info, err := os.Lstat(parent)
+	if err != nil {
+		fmt.Fprintf(errOut, "output directory: %v\n", err)
+		return 1
+	}
+	if !info.IsDir() {
+		fmt.Fprintln(errOut, "output parent must be a real directory, not a symlink")
+		return 1
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		fmt.Fprintf(errOut, "create output: %v\n", err)
+		return 1
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(output)
+		fmt.Fprintf(errOut, "write output: %v\n", errors.Join(writeErr, closeErr))
+		return 1
+	}
+	fmt.Fprintf(out, "Created %s\n", output)
+	return 0
+}
+
+func extract(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("extract", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	output := flags.String("output", "", "create JSON facts at this path (must not already exist)")
+	maxFiles := flags.Int("max-files", 20000, "stop after this many files; 0 scans all (large trees cost time)")
+	present := true
+	tagList := flags.String("tag", "", "comma-separated language or platform tags to match; empty disables checking")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge extract [--output FILE] [--max-files N] [--tag NAME,...] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 || *maxFiles < 0 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: *maxFiles})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if *tagList != "" {
+		for _, wanted := range strings.Split(*tagList, ",") {
+			wanted = strings.TrimSpace(wanted)
+			if wanted == "" {
+				continue
+			}
+			if !extractpkg.HasTag(facts, wanted) {
+				present = false
+				fmt.Fprintf(out, "No evidence for tag %q\n", wanted)
+			}
+		}
+	}
+	data, err := json.MarshalIndent(facts, "", "  ")
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	data = append(data, '\n')
+	if *output == "" {
+		if _, err = out.Write(data); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if !present {
+			return 1
+		}
+		return 0
+	}
+	code := writeExclusive(*output, data, out, errOut)
+	if code != 0 {
+		return code
+	}
+	if !present {
+		return 1
+	}
+	return 0
+}
+
 func inventory(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("inventory", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -121,32 +225,7 @@ func inventory(args []string, out, errOut io.Writer) int {
 		}
 		return 0
 	}
-	// The caller must explicitly create the parent directory; no existing file is replaced.
-	// Refuse symlinks as the final parent, including the standard .ai-context directory.
-	parent := filepath.Dir(*output)
-	info, err := os.Lstat(parent)
-	if err != nil {
-		fmt.Fprintf(errOut, "output directory: %v\n", err)
-		return 1
-	}
-	if !info.IsDir() {
-		fmt.Fprintln(errOut, "output parent must be a real directory, not a symlink")
-		return 1
-	}
-	f, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		fmt.Fprintf(errOut, "create output: %v\n", err)
-		return 1
-	}
-	_, writeErr := f.Write(data)
-	closeErr := f.Close()
-	if writeErr != nil || closeErr != nil {
-		_ = os.Remove(*output)
-		fmt.Fprintf(errOut, "write output: %v\n", errors.Join(writeErr, closeErr))
-		return 1
-	}
-	fmt.Fprintf(out, "Created %s\n", *output)
-	return 0
+	return writeExclusive(*output, data, out, errOut)
 }
 
 // emitJSON writes a single machine-readable document.
