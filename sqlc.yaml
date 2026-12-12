@@ -1,0 +1,16 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    # The schema is intentionally flat: no foreign keys, no joins. Every query
+    # below touches a single table so retrieval never pays a join cost.
+    schema: "internal/store/sql/schema.sql"
+    queries: "internal/store/sql/queries.sql"
+    gen:
+      go:
+        package: "sqlcgen"
+        out: "internal/store/sqlcgen"
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_prepared_queries: false
+        emit_interface: false
+        emit_exact_table_names: false

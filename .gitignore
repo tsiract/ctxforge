@@ -1,2 +1,31 @@
 /build/
+/dist/
 .ai-context/
+
+# Frontend dependencies and caches. The built UI in internal/webui/dist is
+# committed so `go build` and `go embed` work without a Node toolchain.
+web/node_modules/
+web/.vite/
+
+# Local UI screenshots captured for review; never committed.
+.preview/
+
+# AI tool directories populated by `ctxforge init` / `make contributor`.
+# Generated skills are local to each contributor and never committed.
+/.claude/
+/.agents/
+/.cursor/
+/.trae/
+/.kiro/
+/.gemini/
+/.opencode/
+/.crush/
+/.qwen/
+/.augment/
+/.cline/
+/.kilocode/
+/.factory/
+/.warp/
+/.devin/
+# Copilot shares .github with CI, so only its skills are ignored.
+/.github/skills/

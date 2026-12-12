@@ -1,7 +1,9 @@
 // Package similar builds a small local lexical index of a repository and ranks
 // files by similarity to a text query. It uses the standard library only:
-// signed feature hashing over TF-IDF weighted tokens. There is no model, no
-// network call and no source parsing, so it works for any language.
+// signed feature hashing over TF-IDF weighted tokens, plus a built-in synonym
+// lexicon that maps interchangeable words (auth/login, cache/memcached, ...) to
+// a shared concept for extra recall. There is no model, no network call and no
+// source parsing, so it works for any language.
 package similar
 
 import (
@@ -21,7 +23,7 @@ import (
 
 const (
 	// SchemaVersion changes when the cache layout or the algorithm changes.
-	SchemaVersion = 1
+	SchemaVersion = 2
 	// Dim is the number of hash buckets. Collisions are acceptable because
 	// ranking only needs relative order.
 	Dim = 1024
@@ -184,7 +186,7 @@ func Build(root string, opts Options) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	ix := &Index{Schema: SchemaVersion, Dim: Dim, Method: "signed-feature-hashing-tfidf", Root: root, Files: []Entry{}}
+	ix := &Index{Schema: SchemaVersion, Dim: Dim, Method: "signed-feature-hashing-tfidf+concept-lexicon", Root: root, Files: []Entry{}}
 	ix.Stats.Files = len(paths)
 	ix.Stats.CacheHit = cacheUsed
 	for _, p := range paths {
@@ -252,16 +254,24 @@ func looksBinary(data []byte) bool {
 func counts(data []byte) []Term {
 	tokenCounts := map[int]int{}
 	n := 0
-	for _, raw := range tokenize(data) {
+	emit := func(tok string) {
+		h := fnv.New64a()
+		h.Write([]byte(tok))
+		tokenCounts[int(h.Sum64()%Dim)]++
 		n++
-		if n > maxTokens {
+	}
+	for _, raw := range tokenize(data) {
+		if n >= maxTokens {
 			break
 		}
-		h := fnv.New64a()
-		h.Write([]byte(raw))
-		sum := h.Sum64()
-		bucket := int(sum % Dim)
-		tokenCounts[bucket]++
+		emit(raw)
+		// Also index the shared concept so a query phrased with a synonym matches.
+		for _, c := range conceptTokens(raw) {
+			if n >= maxTokens {
+				break
+			}
+			emit(c)
+		}
 	}
 	terms := make([]Term, 0, len(tokenCounts))
 	for b, c := range tokenCounts {
@@ -393,19 +403,25 @@ func (ix *Index) Query(text string, limit int) []Hit {
 	}
 	q := map[int]float32{}
 	norm := float64(0)
-	for _, term := range tokenize([]byte(text)) {
+	add := func(term string) {
 		h := fnv.New64a()
 		h.Write([]byte(term))
 		b := int(h.Sum64() % Dim)
 		idf := ix.idf[b]
 		if idf == 0 {
 			if len(ix.Files) == 0 {
-				continue
+				return
 			}
 			idf = float32(math.Log(float64(len(ix.Files)+1)) + 1)
 		}
 		q[b] += idf
 		norm += float64(idf) * float64(idf)
+	}
+	for _, term := range tokenize([]byte(text)) {
+		add(term)
+		for _, c := range conceptTokens(term) {
+			add(c)
+		}
 	}
 	if norm == 0 {
 		return []Hit{}
@@ -436,6 +452,30 @@ func (ix *Index) Query(text string, limit int) []Hit {
 		hits = hits[:limit]
 	}
 	return hits
+}
+
+// Boost multiplies each hit's score by a per-path factor and re-sorts, best
+// first. A nil factor leaves every score unchanged; a path the factor maps to
+// a non-positive value is left unchanged. It lets an external signal (such as
+// Git history) nudge a purely lexical ranking without changing the index.
+func Boost(hits []Hit, factor func(path string) float64) []Hit {
+	if factor == nil {
+		return hits
+	}
+	out := make([]Hit, len(hits))
+	copy(out, hits)
+	for i := range out {
+		if f := factor(out[i].Path); f > 0 {
+			out[i].Score *= f
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].Path < out[j].Path
+	})
+	return out
 }
 
 // Save writes the index to path atomically. The parent directory is created.

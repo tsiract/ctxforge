@@ -34,12 +34,67 @@ type Inventory struct {
 	Limitations    []string `json:"limitations"`
 }
 
-var languages = map[string]string{".go": "Go", ".ts": "TypeScript", ".tsx": "TypeScript", ".js": "JavaScript", ".jsx": "JavaScript", ".py": "Python", ".rs": "Rust", ".php": "PHP", ".java": "Java"}
-var manifests = map[string]string{"go.mod": "Go modules", "package.json": "npm-compatible", "Cargo.toml": "Cargo", "pyproject.toml": "Python", "requirements.txt": "Python", "composer.json": "Composer", "pom.xml": "Maven", "build.gradle": "Gradle", "build.gradle.kts": "Gradle"}
+var languages = map[string]string{
+	".go": "Go", ".ts": "TypeScript", ".tsx": "TypeScript", ".js": "JavaScript", ".jsx": "JavaScript",
+	".py": "Python", ".rs": "Rust", ".php": "PHP", ".java": "Java", ".rb": "Ruby", ".cs": "C#",
+	".c": "C", ".h": "C", ".cpp": "C++", ".cc": "C++", ".hpp": "C++", ".swift": "Swift",
+}
+
+var manifests = map[string]string{
+	"go.mod": "Go modules", "package.json": "npm-compatible", "Cargo.toml": "Cargo",
+	"pyproject.toml": "Python", "requirements.txt": "Python", "composer.json": "Composer",
+	"pom.xml": "Maven", "build.gradle": "Gradle", "build.gradle.kts": "Gradle",
+}
+
+var DefaultSkipDirs = map[string]bool{
+	".git": true, "node_modules": true, "vendor": true, "Pods": true, "build": true,
+	"dist": true, ".build": true, "target": true, ".gradle": true, ".next": true,
+	".nuxt": true, ".venv": true, "venv": true, "__pycache__": true, "DerivedData": true,
+	".ai-context": true, ".idea": true, ".cache": true, ".tox": true, ".mypy_cache": true,
+	"bin": true, "obj": true, ".terraform": true, "coverage": true,
+}
+
+var textExt = map[string]bool{
+	".md": true, ".mdx": true, ".txt": true, ".rst": true, ".adoc": true, ".go": true,
+	".ts": true, ".tsx": true, ".mts": true, ".js": true, ".jsx": true, ".mjs": true, ".cjs": true,
+	".py": true, ".rs": true, ".php": true, ".rb": true, ".java": true, ".kt": true, ".kts": true,
+	".swift": true, ".cs": true, ".c": true, ".h": true, ".cpp": true, ".hpp": true, ".cc": true,
+	".dart": true, ".vue": true, ".svelte": true, ".ex": true, ".exs": true, ".scala": true,
+	".lua": true, ".sql": true, ".sh": true, ".ps1": true, ".html": true, ".css": true,
+	".scss": true, ".json": true, ".yml": true, ".yaml": true, ".toml": true, ".ini": true,
+	".xml": true, ".plist": true, ".gradle": true, ".tf": true, ".env": true, ".cfg": true,
+	".conf": true, ".graphql": true, ".proto": true, ".properties": true,
+}
+
+var textNames = map[string]bool{
+	"Dockerfile": true, "Makefile": true, "Procfile": true, "Gemfile": true, "Rakefile": true,
+	"artisan": true, ".env": true, "go.mod": true, "package.json": true, "composer.json": true,
+	"Cargo.toml": true, "pyproject.toml": true, "requirements.txt": true,
+}
+
+func IsTextual(p string) bool {
+	base := filepath.Base(p)
+	if strings.HasPrefix(base, ".") && base != ".env" {
+		return false
+	}
+	if textNames[base] {
+		return true
+	}
+	return textExt[strings.ToLower(filepath.Ext(base))]
+}
+
+type ScanOptions struct {
+	SkipHash bool
+	MaxFiles int
+}
 
 // Scan walks root in lexical order. It skips Git internals and its own output,
 // records symlinks without following them, and fails rather than returning partial results.
 func Scan(root string) (Inventory, error) {
+	return ScanWith(root, ScanOptions{})
+}
+
+func ScanWith(root string, opts ScanOptions) (Inventory, error) {
 	info, err := os.Stat(root)
 	if err != nil {
 		return Inventory{}, fmt.Errorf("inspect root: %w", err)
@@ -60,11 +115,14 @@ func Scan(root string) (Inventory, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if d.IsDir() && (d.Name() == ".git" || rel == ".ai-context") {
-			return filepath.SkipDir
-		}
 		if d.IsDir() {
+			if DefaultSkipDirs[d.Name()] || rel == ".ai-context" {
+				return filepath.SkipDir
+			}
 			return nil
+		}
+		if opts.MaxFiles > 0 && len(inv.Files) >= opts.MaxFiles {
+			return fs.SkipAll
 		}
 		f := File{Path: rel}
 		if d.Type()&os.ModeSymlink != 0 {
@@ -81,21 +139,23 @@ func Scan(root string) (Inventory, error) {
 			inv.Files = append(inv.Files, f)
 			return nil
 		}
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		h := sha256.New()
-		_, copyErr := io.Copy(h, file)
-		closeErr := file.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
 		f.Kind = "file"
-		f.SHA256 = hex.EncodeToString(h.Sum(nil))
+		if !opts.SkipHash {
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			h := sha256.New()
+			_, copyErr := io.Copy(h, file)
+			closeErr := file.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			f.SHA256 = hex.EncodeToString(h.Sum(nil))
+		}
 		f.Language = languages[strings.ToLower(filepath.Ext(path))]
 		f.Manifest = manifests[d.Name()]
 		inv.Files = append(inv.Files, f)

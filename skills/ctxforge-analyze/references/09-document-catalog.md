@@ -4,6 +4,7 @@ This is a specification for the investigating agent. These are **outputs to prod
 
 | Output filename | Evidence-backed content and minimum useful structure |
 | --- | --- |
+| `index.md` | The source-free wiring layer: a coverage table (every output with status `generated`/`not-applicable`/`not-yet-investigated`/`blocked` and its reason), the stable-ID registry, the evidence map and the open unknowns. See `references/18-context-index-and-wiring.md`. |
 | `product-overview.md` | Scope, purpose, actors, capability map, boundaries and key unresolved assumptions. |
 | `functional-capabilities.md` | Capability IDs, actors/permissions, triggers, preconditions, inputs, rules, processing, state, outputs, side effects, errors, tests and gaps. |
 | `domain-model.md` | Concepts, definitions, identifiers, relationships, invariants, ownership and disputed terms. |

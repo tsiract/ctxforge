@@ -97,3 +97,57 @@ func TestSkipRulesIgnoreDependenciesAndCache(t *testing.T) {
 		t.Fatalf("expected only src/app.ts, got %v", paths)
 	}
 }
+
+func TestConceptLexiconMatchesSynonyms(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "session/handler.go", "package session\n\nfunc Login(w http.ResponseWriter) error {\n\t// start the user session and cookie\n\treturn nil\n}\n")
+	write(t, root, "ui/widget.ts", "export function Widget() {\n\t// paint a rounded rectangle\n\treturn null\n}\n")
+	ix, err := Build(root, Options{Cache: filepath.Join(root, "cache", "index.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "auth" appears in no file, but shares a concept with login/session/cookie.
+	hits := ix.Query("authentication", 3)
+	if len(hits) == 0 || hits[0].Path != "session/handler.go" {
+		t.Fatalf("semantic synonym match failed: %+v", hits)
+	}
+}
+
+func TestBoostRescalesAndResorts(t *testing.T) {
+	hits := []Hit{
+		{Path: "a.go", Score: 0.9},
+		{Path: "b.go", Score: 0.5},
+		{Path: "c.go", Score: 0.4},
+	}
+	boosted := Boost(hits, func(p string) float64 {
+		switch p {
+		case "b.go":
+			return 2.5 // promote above a.go
+		case "a.go":
+			return 0.5 // damp
+		default:
+			return 1
+		}
+	})
+	if boosted[0].Path != "b.go" {
+		t.Fatalf("expected b.go first, got %+v", boosted)
+	}
+	if hits[0].Path != "a.go" || hits[0].Score != 0.9 {
+		t.Fatalf("Boost mutated its input: %+v", hits)
+	}
+	if got := Boost(hits, nil); len(got) != 3 || got[0].Path != "a.go" {
+		t.Fatalf("nil factor should be a no-op: %+v", got)
+	}
+}
+
+func TestConceptLexiconFoldsPlurals(t *testing.T) {
+	if len(conceptTokens("caches")) == 0 {
+		t.Fatal("expected a concept for the plural caches")
+	}
+	if len(conceptTokens("kubernetes")) == 0 {
+		t.Fatal("expected a concept for kubernetes")
+	}
+	if len(conceptTokens("zzzznonsense")) != 0 {
+		t.Fatal("unknown word should map to no concept")
+	}
+}

@@ -46,4 +46,29 @@ The skill tells the agent to start from `ctxforge extract` facts. That command a
 4. Add a framework rule to `internal/extract/frameworks.go` with its ecosystem, the platform kind it implies and a note about what it does not prove. Add a fixture test.
 5. Never mark a capability implemented based on a file path alone. Validate on the real product and record the version.
 
-Installation detects direct symlink components, but filesystem operations are not race-hardened and ancestor paths may contain user-controlled links. Only operate on trusted, stable directories. No destructive update or uninstall is provided. Existing settings and agent instructions are never touched.
+Installation detects direct symlink components, but filesystem operations are not race-hardened and ancestor paths may contain user-controlled links. Only operate on trusted, stable directories. `agents update`, `agents repair` and `agents uninstall` are managed: they act only on files this tool created and nobody edited, tracked through the adjacent `.ctxforge-manifest.json`. Skills you wrote or edited are preserved and reported as conflicts. Settings and agent instructions are never touched.
+
+## Subagents
+
+Subagents are optional helper agents a main agent delegates to. Support is uneven across tools, so ctxforge never assumes a native format exists.
+
+- The role set (researcher, documenter, coder, reviewer, operator) lives in the skill, not in ctxforge. Each role is a portable contract — a title, summary, instructions, a model tier and a capability set — written to `.ai-context/agents/roles.md` as plain Markdown any agent can read and adopt.
+- Model tiers (`small`, `balanced`, `large`, `inherit`) abstract over each tool's own models. ctxforge does not invent model names: the tiers map to concrete names only for Claude (`haiku`/`sonnet`/`opus`), and every other target keeps the value it was given or leaves it blank.
+- `ctxforge subagents install --agent TARGET` writes the config, the portable contract and, for a documented target, one native file per role. `subagents list` returns the roles and per-target support; `subagents inspect TARGET` reports whether a native format exists.
+- Native files are written only for targets whose format is documented: Claude, Cursor, Copilot, Gemini, OpenCode, Factory and Kilo. Their frontmatter keys are the ones observed in each vendor's documentation; an explicit tool list is emitted only for Claude, where the tool names are verified. Every other target uses the portable contract directly and reports `native: false`.
+- Role files are created only when absent, so hand-edits are preserved. The configuration file is the user's own and is replaced on re-run. User scope uses the home directory; a target with no documented user-scope directory rejects `--scope user`.
+
+## n8n integrations
+
+ctxforge stays the pure local compute step and remains a normal CLI. An automation host owns the parts a per-project CLI cannot: triggers, credentials and delivery. Shipping that logic inside Go would mean ctxforge becoming a daemon and a secret store, so it is deliberately left to the host.
+
+`ctxforge integrations list|inspect|install` writes editable boilerplate to `.ai-context/integrations/n8n/`:
+
+| Template | Trigger | Runs |
+| --- | --- | --- |
+| `search` | webhook POST `/ctxforge/search` | `ctxforge search --git --query ...` |
+| `extract` | webhook POST `/ctxforge/extract` | `ctxforge extract` |
+| `pack` | webhook POST `/ctxforge/pack` | `ctxforge pack --query ...` |
+| `nightly-refresh` | schedule every 24 hours | `ctxforge search --git --query ...` |
+
+Every template runs only a documented ctxforge command through the host's command executor, which has shell access on that host — the install output says so. The templates are a starting point to import and review, not a managed integration. Files are created only when absent; an edited file is never overwritten. Other hosts (tracker and wiki connectors) can be added the same way.

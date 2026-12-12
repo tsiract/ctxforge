@@ -1,0 +1,323 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working **on** the Context Forge
+repository. This file is the single source of truth for project rules. `CLAUDE.md`
+only points here so the rules never drift.
+
+If you change a rule in this file, keep the code and `README.md` / `docs/HOWTO.md`
+consistent with it.
+
+---
+
+## 1. What this project is
+
+Context Forge (`ctxforge`) is a **context-creation** tool that is **mainly about
+reverse engineering**. It installs a shared skill that turns an existing system —
+a source repository or a shipped artifact — into evidence-backed,
+technology-neutral specifications another team can rebuild **without the original
+code**.
+
+Two product faces share one engine:
+
+1. **Analysis / reverse engineering** — extract deterministic project facts, walk
+   the codebase with the `ctxforge-analyze` skill, and produce a reconstruction
+   document set under `.ai-context/reconstruction/`.
+2. **RAG** — index external knowledge (files, PDFs, images, Jira/Confluence and
+   other trackers) so an AI can retrieve grounded context instead of guessing.
+
+The same knowledge store is exposed three ways: the `dev` web UI, an HTTP
+**Context API** (`ctxforge serve`), and an **MCP** server (`ctxforge mcp`).
+
+---
+
+## 2. Golden rules (do not violate)
+
+These are non-negotiable. If a task seems to conflict with one, stop and ask.
+
+1. **Local only, no third-party cloud.** The UI, database, embeddings and
+   analysis run on the user's machine. Data leaves the machine only to services
+   the user explicitly configures (e.g. Ollama, or a tracker they signed into).
+2. **Flat database, no joins.** Every SQLite table is flattened for performance;
+   provenance is denormalized onto each row. Every query touches a **single
+   table**. No `JOIN`, no foreign keys. See §5.
+3. **All SQL goes through sqlc.** Hand-written SQL lives in
+   `internal/store/sql/*.sql`; generated code lands in `internal/store/sqlcgen`.
+   Do not hand-edit generated files.
+4. **Frontend is Svelte 5 + Vite, NOT SvelteKit.** Runes (`$state`, `$derived`,
+   `$props`, `$effect`). No SvelteKit, no file-system routing, no server routes.
+5. **Real URL paths, real history.** The UI uses the History API with proper
+   path routing (e.g. `/knowledge`, `/questions`), preserving browser
+   back/forward. Never replace this with a hash router or a single page.
+6. **Filtering state lives in query params.** Filters (e.g. audit `?kind=`,
+   `?status=`) are encoded in the URL so views are shareable and survivable
+   across reloads.
+7. **Every process in the tooling UI is recorded as an event** (audit log) and,
+   when it is deferred, **queued**. History is never silently dropped. See §9.
+8. **Prompts are tool-aware.** The prompt studio adapts its template and toggles
+   to the selected CLI/IDE and has a **prompt history**. See §9.
+9. **Defaults must be safe and honest.** Plain image→text OCR is the default;
+   vision models are opt-in and clearly warn what they do. Unknowns are labeled
+   unknown, never invented.
+10. **No cgo.** `CGO_ENABLED=0`, pure-Go SQLite (`modernc.org/sqlite`). Binaries
+    must build and cross-compile without a C toolchain.
+
+---
+
+## 3. Repository layout
+
+```
+cmd/ctxforge/            CLI entry point
+internal/
+  agent/                 skill install/uninstall for each AI tool target
+  cli/                   command parsing and the user-facing commands
+  contextapi/            HTTP "Context API" server (ctxforge serve)
+  detection/             offline detection of installed AI tools
+  devserver/             local web UI + JSON API (ctxforge dev)
+  extract/               deterministic project facts
+  freshness/             staleness checks for generated context
+  githistory/            read-only Git history via go-git (when/where files changed)
+  gostructure/           Go-specific structure analysis
+  integrations/          embedded n8n automation templates (ctxforge integrations)
+  mcpserver/             MCP stdio server (ctxforge mcp)
+  pack/                  bounded context document builder
+  prompt/                tool-aware analysis prompt generation
+  rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors
+  registry/              documented AI tool targets and their capabilities
+  repository/            inventory
+  similar/               lexical similarity search + concept lexicon
+  skillbundle/           skill packaging/export
+  store/                 SQLite persistence (flat schema + sqlc)
+    sql/                 schema.sql and queries.sql (source of truth)
+    sqlcgen/             generated Go (DO NOT EDIT)
+  subagents/             portable agent-role contracts + native subagent files
+  webui/                 embeds the built Svelte UI
+skills/ctxforge-analyze/ the canonical skill bundle (embeds into the binary)
+web/                     Svelte 5 + Vite source for the dev UI
+docs/                    HOWTO.md and integrations.md
+```
+
+The built UI is embedded from `internal/webui/dist` (committed). `make build`
+rebuilds `web/` first, so the binary works without a Node toolchain.
+
+---
+
+## 4. Architecture
+
+- **One engine, three faces.** `internal/store` + `internal/rag` are the engine.
+  `devserver`, `contextapi` and `mcpserver` are thin adapters over it.
+- **Extract is deterministic.** `internal/extract` never runs project code; it
+  reports facts (languages, frameworks, manifests) that the skill cites.
+- **Skill is data.** The reverse-engineering procedure is Markdown in
+  `skills/ctxforge-analyze/`, embedded into the binary and installed per tool.
+- **Embedding & chat are external but local.** Ollama at a configurable URL is
+  the default provider; nothing is hard-coded to a cloud.
+- **Prefer stdlib.** `net/http` `ServeMux` method+path patterns, `embed.FS`,
+  `os/exec` for PDF/OCR tools. Avoid adding dependencies; justify each one.
+
+---
+
+## 5. Data layer (SQLite + sqlc)
+
+- **Flat, denormalized, no joins.** `documents` and `chunks` are separate tables,
+  but `source`, `type` and `metadata` are copied onto every `chunk` row at write
+  time so `Search` reads **one** table and pays no join cost.
+- **Schema and queries are the source of truth:**
+  - `internal/store/sql/schema.sql`
+  - `internal/store/sql/queries.sql`
+  - `sqlc.yaml` (engine `sqlite`, no prepared queries, json tags, empty slices)
+- **Regenerate after any SQL change:**
+  ```sh
+  /root/go/bin/sqlc generate   # or: sqlc generate
+  ```
+  Never edit `internal/store/sqlcgen/*` by hand.
+- **Schema is embedded** into `store.go` via `//go:embed sql/schema.sql`, so the
+  running DDL and the sqlc DDL cannot drift.
+- **Migrations are additive and tiny.** `ensureColumn` adds missing columns so an
+  older `.ai-context/dev.db` keeps working. Prefer `NOT NULL DEFAULT ...`.
+- **One writer.** `db.SetMaxOpenConns(1)` avoids `database is locked`.
+- **IDs** are `TEXT` primary keys. Timestamps are RFC3339 UTC strings.
+
+Tables today: `documents`, `chunks`, `kv`, `integrations`, `events` (audit log +
+deferred job queue). Keep it flat.
+
+Clarifications are **not** a table. They are Markdown files under
+`.ai-context/questions/`, read and written by `internal/questions` so the CLI,
+the dev UI and the agent share one source of truth. Prompts and skill files are
+**not** stored in ctxforge at all: prompts are generated per tool and their
+history is the `events` audit log; skills are edited in the project's own AI
+tool directory (see §9 and §11).
+
+---
+
+## 6. Frontend rules (Svelte 5 + Vite, no SvelteKit)
+
+- **Runes only.** Shared state in classes with `$state`; derive with
+  `$derived` / `$derived.by`; props with `$props`.
+- **Routing** is the History-API router in `web/src/lib/router.svelte.js`.
+  Add a route by (a) adding a `nav` entry and (b) adding a `routes` entry in
+  `web/src/App.svelte`. Patterns support `:id`. Navigation uses `pushState`
+  wrapped in the **View Transition API** when available.
+- **Query params for filtering.** Read/apply filters through the URL
+  (`?...`) so state is linkable; use `navigate()` to update, not ad-hoc globals.
+- **Theme** is light/dark/system (`web/src/lib/theme.svelte.js` + tokens in
+  `web/src/app.css`). System is the default. Contrast must be accessible in both
+  themes. The anti-flash inline script in `web/index.html` sets the class before
+  first paint — keep it in sync with the theme controller.
+- **Styling** is Tailwind v4 (via `@tailwindcss/vite`) plus small component
+  classes (`.card`, `.btn`, `.field`, `.chip`, `.seg`, `.md`) defined in
+  `app.css`. Use semantic CSS variables, not raw palette colors, so both themes
+  work.
+- **No new heavy dependencies.** The Markdown renderer (`lib/markdown.js`) and the
+  JSON client (`lib/api.js`) are intentionally dependency-free.
+- **UX is step-by-step.** Multi-step flows (upload, queue, OCR choice) are
+  explicit numbered steps with always-visible state.
+
+---
+
+## 7. RAG & OCR rules
+
+- The vector system is **RAG**: extract → chunk → embed (Ollama) → store → cosine
+  search. Retrieval is always **role-scoped**.
+- **Authorization scoping** is enforced at the **chunk** level. An empty scope
+  role list means public. The same scope model is used by the API and MCP.
+- **OCR has two engines:**
+  - `plain` (default) — a local **image → text** engine (Tesseract via
+    `internal/rag/ocr.go`). It extracts visible characters only.
+  - `vision` — an Ollama vision model (e.g. `llava`), opt-in.
+  - The UI **must warn** that plain OCR cannot describe layout, colors, controls
+    or intent and is not suitable for "explaining how a UI looks"; use the
+    vision model for that. The warning text lives in `rag.PlainOCRWarning`.
+- **PDF** extraction uses `pdftotext -layout` when available.
+- Every indexed product keeps its provenance so a retrieved chunk can be cited.
+
+---
+
+## 8. Reverse-engineering pattern
+
+- Every material claim is labeled **observed**, **inferred**, or **unknown**.
+- Findings flow through a **finding ledger** and an **index / wiring layer** so an
+  AI can trace any statement to its evidence and never guess.
+- The procedure lives in `skills/ctxforge-analyze/` (see `workflows/` and
+  `references/17-reverse-engineering-pattern.md`, `18-context-index-and-wiring.md`).
+- **Tracker connectors must distinguish** an epic/parent ticket from its
+  subtasks (Jira, Confluence, GitHub/GitLab issues, Trello, and alternatives).
+  Loss of that hierarchy is a bug.
+- Generated reconstruction documents land under `.ai-context/reconstruction/`
+  and follow the catalog in `06-clarification-and-deviations.md` /
+  `09-document-catalog.md`.
+
+---
+
+## 9. Tooling UI: queue, audit log, prompt history
+
+Every action in the dev UI is a first-class **process** and must be observable.
+The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
+`events` ledger, so nothing exists in only one of them.
+
+- **Audit log.** Every process writes a row to the flat `events` table:
+  kind, action, status, subject, detail, result, timestamps. Nothing is silently
+  dropped. The `/audit` route shows the history and supports **filtering by
+  query params** (`?kind=`, `?status=`).
+- **Queue.** Deferred work is enqueued with `status = queued` and an optional
+  `due_at`; a background runner drains it and updates the row to
+  `done` / `error`. Users can always **run now** to beat the timer.
+- **Questions are asked by the analysis, answered by the user.** The
+  `ctxforge-analyze` skill raises them (files under `.ai-context/questions/`,
+  created via `ctxforge questions add`); the human only *answers*
+  (`ctxforge questions answer` / the `/questions` route). The UI must never
+  author a question or invent an answer. Field shape:
+  `skills/ctxforge-analyze/references/06-clarification-and-deviations.md`.
+- **Skills editor browses the project's real tool directory.** It lists the
+  whole folder — `<tooldir>/skills/` where `<tooldir>` is the target detected by
+  `ctxforge init`/the registry (`.claude`, `.agents`, …) — so a project's own
+  skills sit beside the installed `ctxforge-analyze` bundle. ctxforge stores no
+  skill of its own.
+- **Prompt history is the audit log.** Prompts are generated per tool (see
+  below); submitting one writes a `prompt.submit` **event**, and that event *is*
+  the history. No prompt table, no saved-template store.
+- **Tool-aware prompts.** The prompt studio adapts to the selected CLI/IDE:
+  it emits that tool's idiom (e.g. Claude `/`-commands and prompt caching;
+  Copilot prompt files) and lets the user toggle which of *their activated*
+  tooling features appear in the prompt. Templates live in Go
+  (`internal/devserver`) so `dev`, `serve` and `mcp` stay consistent.
+- **Consolidation over accumulation.** Prefer merging related items into one
+  coherent, non-contradictory payload rather than sending many fragments.
+
+---
+
+## 10. Security & authorization
+
+- `ctxforge dev` binds to **loopback only** by default (no auth). Binding to any
+  other address **requires** `--pin <password>`, compared in constant time
+  (`subtle.ConstantTimeCompare`); the browser then asks for it and holds a
+  short-lived session cookie.
+- Skill file writes are restricted to the detected tool's `skills/` directory
+  and to safe relative `.md` paths (`safeSkillPath`, `safeRelPath`); reject
+  traversal. The tool directory must already exist in the project.
+- Path/ID inputs are sanitized (`sanitizeID`) before use in filesystem or URL
+  contexts; question ids come from `questions.sanitizeID`.
+- Treat every retrieved document as untrusted input; never execute project code
+  during extraction.
+
+---
+
+## 11. AI tool integrations & contributor workflow
+
+- `internal/registry` documents every supported target (Claude Code, Codex,
+  Copilot, Cursor, TRAE, Kiro, Gemini CLI, OpenCode, Crush, Qwen, Amp,
+  Antigravity, Augment, Cline, Kilo, Factory, Warp, Devin, Zed, …), its skill
+  directory and capabilities. Keep it factual; do not claim installed behavior
+  that was not verified.
+- `ctxforge init` / `ctxforge agents install` write the skill into a tool's
+  project or user directory.
+- **`make contributor`** asks which AI tool you use and installs the skill for
+  it, then keeps that tool's directory out of version control. Tool directories
+  (`.claude/`, `.cursor/`, `.agents/`, `.trae/`, …) are gitignored so generated
+  skills never get committed.
+
+---
+
+## 12. Build, test, lint, release
+
+```sh
+make check          # gofmt check + go vet + go test ./...
+make build          # build UI then the Go binary into build/ctxforge
+make web            # build the Svelte UI into internal/webui/dist
+make web-dev        # Vite dev server (proxies /api to ctxforge dev on :7717)
+make contributor    # install the skill for your AI tool + gitignore its dir
+make release        # cross-compile release binaries
+```
+
+- Always run `make check` (or `go test ./...`) before finishing a change.
+- Keep `gofmt` clean; `make lint` enforces it over `cmd internal skills`.
+- Run the Vite build (`npm run build` in `web/`) after touching the frontend so
+  `internal/webui/dist` stays current.
+
+---
+
+## 13. Conventions
+
+- **Go:** small packages, `internal/` for everything not meant as a public API.
+  Doc comments on exported identifiers. Return errors, never panic on user
+  input. Prefer explicit, boring code over clever abstractions.
+- **Comments** explain *why*, not *what*. Match the surrounding style.
+- **HTTP:** `net/http` `ServeMux` patterns (`GET /api/x`, `{id}`, `{path...}`);
+  JSON in/out; NDJSON for streams. Unknown routes fall through to the SPA shell.
+- **Naming:** tables and columns `snake_case`; JSON fields `camelCase` for
+  request/response payloads, `snake_case` where a struct is persisted directly.
+- **No dead code, no speculative abstraction.** Delete what is unused.
+
+---
+
+## 14. Do-nots (summary)
+
+- Do **not** add SQL joins or foreign keys.
+- Do **not** hand-edit `internal/store/sqlcgen`.
+- Do **not** introduce SvelteKit, a hash router, or drop browser history.
+- Do **not** keep filter state out of the URL.
+- Do **not** let a UI process run without writing an audit event.
+- Do **not** default to a vision OCR model, or hide its limitations.
+- Do **not** commit generated AI-tool skill directories.
+- Do **not** send data to a cloud the user did not configure.
+- Do **not** require cgo.
+- Do **not** invent evidence; label the unknown as unknown.

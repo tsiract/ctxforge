@@ -219,3 +219,139 @@ func TestPreviousSingleFileSkillPreserved(t *testing.T) {
 		t.Fatal("previous skill overwritten")
 	}
 }
+
+func TestUninstallManagedRemovesTrackedOnly(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("cursor")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(SkillPath(root, a))
+	untracked := filepath.Join(dir, "user-notes.md")
+	if err := os.WriteFile(untracked, []byte("keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := UninstallManaged(root, a, "project")
+	if err != nil || status != "uninstalled" {
+		t.Fatalf("%s %v", status, err)
+	}
+	if _, err := os.Stat(SkillPath(root, a)); !os.IsNotExist(err) {
+		t.Fatal("tracked skill file survived uninstall")
+	}
+	if b, err := os.ReadFile(untracked); err != nil || string(b) != "keep me" {
+		t.Fatal("untracked user file not preserved")
+	}
+	if _, err := os.Stat(manifestPath(root, a)); !os.IsNotExist(err) {
+		t.Fatal("manifest survived uninstall")
+	}
+}
+
+func TestUninstallRefusesEditedFile(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("claude")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(SkillPath(root, a), []byte("my edits"), 0600)
+	if _, err := UninstallManaged(root, a, "project"); err == nil {
+		t.Fatal("uninstall removed an edited file")
+	}
+	if b, _ := os.ReadFile(SkillPath(root, a)); string(b) != "my edits" {
+		t.Fatal("edited file lost")
+	}
+}
+
+func TestUninstallRefusesUnmanaged(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("claude")
+	if _, err := Install(root, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UninstallManaged(root, a, "project"); err == nil {
+		t.Fatal("uninstalled an unmanaged skill")
+	}
+	if _, err := os.Stat(SkillPath(root, a)); err != nil {
+		t.Fatal("unmanaged skill removed")
+	}
+}
+
+func TestRepairRestoresMissingFile(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("codex")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(SkillPath(root, a))
+	ref := filepath.Join(dir, "references", "01-investigation-and-evidence.md")
+	if err := os.Remove(ref); err != nil {
+		t.Fatal(err)
+	}
+	status, err := RepairManaged(root, a, "project")
+	if err != nil || !strings.HasPrefix(status, "repaired 1") {
+		t.Fatalf("%s %v", status, err)
+	}
+	if err := ValidateManaged(root, a, "project"); err != nil {
+		t.Fatalf("repair did not restore a valid install: %v", err)
+	}
+}
+
+func TestRepairPreservesEditsAndReports(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("codex")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(SkillPath(root, a))
+	ref := filepath.Join(dir, "references", "02-capabilities-and-workflows.md")
+	if err := os.WriteFile(ref, []byte("edited"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := RepairManaged(root, a, "project")
+	if err != nil || !strings.Contains(status, "preserved 1") {
+		t.Fatalf("%s %v", status, err)
+	}
+	if b, _ := os.ReadFile(ref); string(b) != "edited" {
+		t.Fatal("repair overwrote a user edit")
+	}
+}
+
+func TestUpdateRefusesDirtyInstall(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("kiro")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(SkillPath(root, a), []byte("edited"), 0600)
+	if _, err := UpdateManaged(root, a, "project"); err == nil {
+		t.Fatal("update overwrote local edits")
+	}
+}
+
+func TestUpdateCleanInstallIsCurrent(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("kiro")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := UpdateManaged(root, a, "project")
+	if err != nil || status != "current" {
+		t.Fatalf("%s %v", status, err)
+	}
+	if err := ValidateManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScopeMismatchRejected(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("cursor")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UninstallManaged(root, a, "user"); err == nil {
+		t.Fatal("accepted mismatched scope")
+	}
+	if err := ValidateManaged(root, a, "project"); err != nil {
+		t.Fatal("mismatched scope damaged the install")
+	}
+}

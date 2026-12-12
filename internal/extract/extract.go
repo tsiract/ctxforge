@@ -1,6 +1,7 @@
 // Package extract collects language-neutral facts about a project from file
-// names, small text files and dependency manifests. It does not parse, compile
-// or execute source code, so the same procedure applies to any language or platform.
+// names, small text files, dependency manifests and a bounded set of source
+// files read for endpoint patterns. It does not compile or execute code, so the
+// same procedure applies to any language or platform.
 package extract
 
 import (
@@ -13,27 +14,32 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tsiract/ctxforge/internal/githistory"
 	"github.com/tsiract/ctxforge/internal/repository"
 )
 
 // Facts is a deterministic, evidence-labelled summary. Every item names the file
 // it came from so an agent can cite it. Values are observations, not proof.
 type Facts struct {
-	SchemaVersion  int         `json:"schema_version"`
-	Classification string      `json:"classification"`
-	Root           string      `json:"root"`
-	Limitations    []string    `json:"limitations"`
-	Platforms      []Platform  `json:"platforms"`
-	Languages      []Count     `json:"languages"`
-	Manifests      []Manifest  `json:"manifests"`
-	Dependencies   []Dep       `json:"dependencies"`
-	Frameworks     []Framework `json:"frameworks"`
-	Purpose        Purpose     `json:"purpose"`
-	Topics         []Topic     `json:"topics"`
-	Documents      []string    `json:"documents"`
-	ConfigFiles    []string    `json:"config_files"`
-	ExternalTools  []string    `json:"external_tools_evidence"`
-	Totals         Totals      `json:"totals"`
+	SchemaVersion  int                 `json:"schema_version"`
+	Classification string              `json:"classification"`
+	Root           string              `json:"root"`
+	Limitations    []string            `json:"limitations"`
+	Platforms      []Platform          `json:"platforms"`
+	Languages      []Count             `json:"languages"`
+	Manifests      []Manifest          `json:"manifests"`
+	Dependencies   []Dep               `json:"dependencies"`
+	Frameworks     []Framework         `json:"frameworks"`
+	Purpose        Purpose             `json:"purpose"`
+	Versions       []Version           `json:"versions"`
+	Workspaces     []Workspace         `json:"workspaces"`
+	Routes         []Route             `json:"routes"`
+	Git            *githistory.History `json:"git,omitempty"`
+	Topics         []Topic             `json:"topics"`
+	Documents      []string            `json:"documents"`
+	ConfigFiles    []string            `json:"config_files"`
+	ExternalTools  []string            `json:"external_tools_evidence"`
+	Totals         Totals              `json:"totals"`
 }
 
 // Platform is one detected application or system kind, with the files that prove it.
@@ -113,15 +119,22 @@ func Extract(root string, opts Options) (Facts, error) {
 		Dependencies:   []Dep{},
 		Frameworks:     []Framework{},
 		Purpose:        Purpose{Kind: "unknown", Confidence: "low", Reasons: []string{}},
+		Versions:       []Version{},
+		Workspaces:     []Workspace{},
+		Routes:         []Route{},
 		Topics:         []Topic{},
 		Documents:      []string{},
 		ConfigFiles:    []string{},
 		ExternalTools:  []string{},
 		Limitations: []string{
-			"File names, extension labels and manifest text only; no source parsing, compilation or execution.",
+			"File names, extension labels and manifest text; source is not compiled or executed and is read only for declared endpoint patterns.",
+			"Routes are read by common framework patterns from a bounded set of source files; they are text evidence and do not prove the route is mounted, reachable or still used.",
 			"Platform detection means evidence was found; it does not prove the product runs, is current or is complete.",
 			"Dependency groups are top-level keys of the named manifest; lockfiles and transitive resolution are not inspected.",
+			"Resolved versions come from lockfiles and pinned requirements only. They record what those files state, not what is installed, and the dependency graph and hashes are not resolved.",
+			"Workspaces come from declared globs (npm, pnpm, go.work) resolved against scanned manifests; a unit without a recognised manifest is not listed.",
 			"External tool evidence (design, tracker, wiki) is a reference file or a declared dependency. Its content is not read and is a documented claim, not observed behavior.",
+			"Git facts (file creation and last change) are read from the local repository with go-git only; no remote is fetched and renames are attributed to the current path.",
 			"Skipped directories: .git, node_modules, vendor, Pods, build, dist, .build, target, .gradle, .next, .nuxt, .venv, venv, __pycache__, DerivedData and root .ai-context.",
 		},
 	}
@@ -159,6 +172,24 @@ func Extract(root string, opts Options) (Facts, error) {
 		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err == nil {
 			f.Totals.Bytes += info.Size()
 		}
+		if lk := lockfileKind(base); lk != "" {
+			data, err := readLimited(filepath.Join(root, filepath.FromSlash(p)))
+			if err != nil {
+				f.Manifests = append(f.Manifests, Manifest{Path: p, Kind: "lockfile", Note: lk + ": unreadable: " + err.Error()})
+				continue
+			}
+			f.Manifests = append(f.Manifests, Manifest{Path: p, Kind: "lockfile", Parsed: true, Note: lk})
+			versions, truncated := parseLockfile(lk, data)
+			for i := range versions {
+				versions[i].Source = p
+				versions[i].Kind = "lockfile"
+			}
+			f.Versions = append(f.Versions, versions...)
+			if truncated {
+				f.Limitations = append(f.Limitations, fmt.Sprintf("Resolved versions truncated at %d entries in %s.", maxVersions, p))
+			}
+			continue
+		}
 		kind := manifestKind(p, base)
 		if kind == "" {
 			continue
@@ -182,9 +213,21 @@ func Extract(root string, opts Options) (Facts, error) {
 			f.Dependencies = append(f.Dependencies, d)
 		}
 		deps.seeManifest(kind, p, data, groups)
+		if kind == "requirements" {
+			for _, v := range parseRequirementPins(data) {
+				v.Source = p
+				v.Kind = "manifest-pin"
+				f.Versions = append(f.Versions, v)
+			}
+		}
 	}
 	f.Platforms = det.platforms()
 	f.Frameworks = deps.list()
+	f.Workspaces = detectWorkspaces(root, paths, f.Manifests)
+	f.Routes = extractRoutes(root, paths)
+	if gh, err := githistory.Read(root, githistory.Options{MaxCommits: 1000, MaxFiles: 2000}); err == nil && gh.Available {
+		f.Git = gh
+	}
 	for name, n := range langs {
 		f.Languages = append(f.Languages, Count{Name: name, Count: n})
 	}
@@ -614,15 +657,25 @@ func (d *detector) see(p, base, ext string) {
 		d.add("helm", "Helm chart", "deployment", "high", p)
 	case "compose.yaml", "compose.yml":
 		d.add("container", "Container build or composition", "deployment", "high", p)
+	case "firebase.json":
+		d.add("firebase", "Firebase project", "deployment", "medium", p, "Firebase configuration found; deployed state not proven")
+	case "dbt_project.yml":
+		d.add("dbt", "dbt data project", "library-or-service", "high", p, "dbt project descriptor found; models not read")
 	}
 	switch {
+	case strings.HasSuffix(lower, ".uproject") || strings.HasSuffix(lower, ".uplugin"):
+		d.add("unreal", "Unreal Engine game", "game", "high", p, "Unreal descriptor found; modules and maps not proven")
+	case ext == ".pro" || ext == ".pri" || strings.HasSuffix(lower, ".qrc"):
+		d.add("qt", "Qt application", "desktop-app", "medium", p, "qmake project or Qt resource found; widgets and targets not proven")
+	case strings.HasSuffix(lower, "prisma/schema.prisma"):
+		d.add("prisma", "Prisma data layer", "library-or-service", "high", p, "schema found; database state not proven")
 	case strings.HasSuffix(lower, ".xcodeproj/project.pbxproj") || strings.Contains(lower, ".xcodeproj/"):
 		d.add("ios", "iOS application (Xcode project)", "mobile-app", "high", p)
 	case strings.HasSuffix(lower, ".xcworkspace/contents.xcworkspacedata"):
 		d.add("ios", "iOS application (Xcode project)", "mobile-app", "high", p)
 	case strings.HasSuffix(lower, ".csproj"):
 		d.add("dotnet", ".NET project", "web-application", "high", p)
-	case strings.HasSuffix(lower, ".unity") || strings.Contains(lower, "assets/") && strings.Contains(lower, "projectsettings/"):
+	case strings.HasSuffix(lower, ".unity") || strings.HasSuffix(lower, ".unitypackage") || strings.HasSuffix(lower, "projectsettings/projectversion.txt") || strings.Contains(lower, "assets/") && strings.Contains(lower, "projectsettings/"):
 		d.add("unity", "Unity game", "game", "high", p)
 	case base == "Dockerfile" || strings.HasPrefix(base, "docker-compose"):
 		d.add("container", "Container build or composition", "deployment", "high", p)

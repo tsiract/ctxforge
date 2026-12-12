@@ -1,0 +1,389 @@
+package devserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tsiract/ctxforge/internal/extract"
+	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/store"
+)
+
+const maxUploadBytes = 32 << 20
+
+func writeErr(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]any{"error": err.Error()})
+}
+
+func splitList(csv string) []string {
+	if strings.TrimSpace(csv) == "" {
+		return nil
+	}
+	parts := strings.Split(csv, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ---- session ----
+
+func (s *Server) handleSessionGet(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"local":         s.local,
+		"host":          s.host,
+		"needsPin":      !s.local,
+		"authenticated": s.authenticated(r),
+	})
+}
+
+func (s *Server) handleSessionPost(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PIN string `json:"pin"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid request body"))
+		return
+	}
+	if s.local {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	if !s.pinMatches(strings.TrimSpace(body.PIN)) {
+		writeErr(w, http.StatusUnauthorized, errors.New("incorrect PIN"))
+		return
+	}
+	token, exp := s.issueSession()
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    token,
+		Path:     "/",
+		Expires:  exp,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		s.mu.Lock()
+		delete(s.sessions, c.Value)
+		s.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- settings ----
+
+func (s *Server) setting(key, fallback string) string {
+	v, err := s.store.GetKV(key, fallback)
+	if err != nil || v == "" {
+		return fallback
+	}
+	return v
+}
+
+func (s *Server) embeddingModel() string { return s.setting("embeddingModel", "nomic-embed-text") }
+func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava") }
+func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
+
+type settingsPayload struct {
+	OllamaURL      string `json:"ollamaUrl"`
+	EmbeddingModel string `json:"embeddingModel"`
+	ChatModel      string `json:"chatModel"`
+	OCRModel       string `json:"ocrModel"`
+	OCREngine      string `json:"ocrEngine"`
+}
+
+func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ollamaUrl":      s.setting("ollamaUrl", "http://localhost:11434"),
+		"embeddingModel": s.embeddingModel(),
+		"chatModel":      s.setting("chatModel", ""),
+		"ocrModel":       s.ocrModel(),
+		"ocrEngine":      s.ocrEngine(),
+		"plainOcrReady":  rag.OCRPlainAvailable(),
+		"plainOcrNote":   rag.PlainOCRWarning,
+	})
+}
+
+func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
+	var body settingsPayload
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid settings"))
+		return
+	}
+	body.OllamaURL = strings.TrimSpace(body.OllamaURL)
+	if body.OllamaURL == "" {
+		body.OllamaURL = "http://localhost:11434"
+	}
+	if body.OCREngine != "vision" {
+		body.OCREngine = "plain"
+	}
+	for k, v := range map[string]string{
+		"ollamaUrl":      body.OllamaURL,
+		"embeddingModel": strings.TrimSpace(body.EmbeddingModel),
+		"chatModel":      strings.TrimSpace(body.ChatModel),
+		"ocrModel":       strings.TrimSpace(body.OCRModel),
+		"ocrEngine":      body.OCREngine,
+	} {
+		if err := s.store.SetKV(k, v); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.pipeline.Ollama.BaseURL = strings.TrimRight(body.OllamaURL, "/")
+	s.record("settings.save", "save settings", "done", "models", "chat="+body.ChatModel+" ocr="+body.OCREngine)
+	s.handleSettingsGet(w, r)
+}
+
+// ---- facts ----
+
+func (s *Server) handleFacts(w http.ResponseWriter, r *http.Request) {
+	facts, err := extract.Extract(s.root, extract.Options{MaxFiles: 20000})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, facts)
+}
+
+// ---- knowledge ----
+
+func (s *Server) handleDocuments(w http.ResponseWriter, r *http.Request) {
+	docs, err := s.store.ListDocuments()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, docs)
+}
+
+func (s *Server) handleDeleteDocument(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.store.DeleteDocument(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.record("knowledge.delete", "delete document", "done", id, "")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// process builds chunks and persists a document using the configured OCR engine.
+func (s *Server) process(ctx context.Context, doc *rag.Document) (store.DocumentInfo, error) {
+	return s.processWith(ctx, doc, "")
+}
+
+// processWith is process with a per-request OCR engine override ("plain" for the
+// local image-to-text engine, "vision" for the configured vision model).
+func (s *Server) processWith(ctx context.Context, doc *rag.Document, ocrEngine string) (store.DocumentInfo, error) {
+	opts := rag.DefaultBuildOptions()
+	opts.EmbeddingModel = s.embeddingModel()
+	opts.OCRModel = s.ocrModel()
+	if ocrEngine == "" {
+		ocrEngine = s.ocrEngine()
+	}
+	if ocrEngine != "vision" {
+		ocrEngine = "plain"
+	}
+	opts.OCREngine = ocrEngine
+	return s.pipeline.Persist(ctx, s.store, doc, opts)
+}
+
+type addTextRequest struct {
+	ID      string      `json:"id"`
+	Content string      `json:"content"`
+	Scope   store.Scope `json:"scope"`
+}
+
+func (s *Server) handleAddText(w http.ResponseWriter, r *http.Request) {
+	var body addTextRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid note"))
+		return
+	}
+	if strings.TrimSpace(body.Content) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("note is empty"))
+		return
+	}
+	id := sanitizeID(body.ID)
+	if id == "" {
+		id = fmt.Sprintf("note-%d", time.Now().Unix())
+	}
+	doc := &rag.Document{
+		ID:      id,
+		Source:  "note:" + id,
+		Type:    "text",
+		Content: body.Content,
+		Scope:   rag.Scope{ID: body.Scope.ID, Roles: body.Scope.Roles},
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	info, err := s.process(ctx, doc)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	s.record("knowledge.add", "index note", "done", id, fmt.Sprintf("%d chunks", info.Chunks))
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("upload too large or malformed"))
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("missing file field"))
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(data) > maxUploadBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge, errors.New("file exceeds 32 MiB"))
+		return
+	}
+
+	docType := strings.TrimSpace(r.FormValue("type"))
+	if docType == "" || docType == "auto" {
+		docType = detectType(header.Filename)
+	}
+	scope := store.Scope{ID: strings.TrimSpace(r.FormValue("scopeId")), Roles: splitList(r.FormValue("scopeRoles"))}
+	// OCR choice for images: the local image-to-text engine or the vision model.
+	ocrEngine := strings.TrimSpace(r.FormValue("ocrEngine"))
+
+	id := sanitizeID(header.Filename)
+	doc := &rag.Document{
+		ID:     id,
+		Source: header.Filename,
+		Type:   docType,
+		Scope:  rag.Scope{ID: scope.ID, Roles: scope.Roles},
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+
+	if docType == "pdf" {
+		tmp, err := os.CreateTemp("", "ctxforge-*.pdf")
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		defer os.Remove(tmp.Name())
+		if _, err = tmp.Write(data); err != nil {
+			tmp.Close()
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		tmp.Close()
+		doc.Source = tmp.Name()
+	} else if docType == "image" {
+		doc.Content = rag.DecodeImageBase64(data)
+	} else {
+		doc.Content = string(data)
+	}
+
+	info, err := s.processWith(ctx, doc, ocrEngine)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	info.Source = header.Filename
+
+	s.record("knowledge.upload", "upload "+docType, "done", header.Filename, "ocr="+engineLabel(ocrEngine))
+	writeJSON(w, http.StatusOK, map[string]any{"document": info})
+}
+
+// engineLabel normalizes an OCR engine choice for audit detail.
+func engineLabel(engine string) string {
+	if engine == "vision" {
+		return "vision"
+	}
+	return "plain"
+}
+
+type queryRequest struct {
+	Text  string   `json:"text"`
+	Roles []string `json:"roles"`
+	Limit int      `json:"limit"`
+}
+
+func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
+	var body queryRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid query"))
+		return
+	}
+	if strings.TrimSpace(body.Text) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("query text is empty"))
+		return
+	}
+	if body.Limit <= 0 {
+		body.Limit = 8
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	vec, err := s.pipeline.Ollama.Embed(ctx, s.embeddingModel(), body.Text)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("embedding query: %w", err))
+		return
+	}
+	hits, err := s.store.Search(vec, body.Roles, body.Limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.record("knowledge.query", "query knowledge base", "done", truncate(body.Text, 80), fmt.Sprintf("%d hits", len(hits)))
+	writeJSON(w, http.StatusOK, hits)
+}
+
+func detectType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".pdf":
+		return "pdf"
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+		return "image"
+	default:
+		return "text"
+	}
+}
+
+func sanitizeID(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	if name = filepath.Base(name); name == "." || name == string(filepath.Separator) {
+		return ""
+	}
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			return r
+		case r == '.', r == '-', r == '_', r == ' ':
+			return r
+		default:
+			return '_'
+		}
+	}, name)
+	return strings.TrimSpace(name)
+}

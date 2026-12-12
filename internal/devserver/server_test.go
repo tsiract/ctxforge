@@ -1,0 +1,317 @@
+package devserver
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tsiract/ctxforge/internal/questions"
+)
+
+func newTestServer(t *testing.T, root, addr, pin string) *Server {
+	t.Helper()
+	srv, err := New(Config{
+		Root:      root,
+		Addr:      addr,
+		PIN:       pin,
+		StorePath: filepath.Join(t.TempDir(), "ctxforge.db"),
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv
+}
+
+func TestLoopbackIsOpen(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	if !srv.Local() {
+		t.Fatal("loopback host should be treated as local")
+	}
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/session", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("session status %d", rec.Code)
+	}
+	var session map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &session)
+	if session["authenticated"] != true || session["needsPin"] != false {
+		t.Fatalf("unexpected session: %v", session)
+	}
+
+	// A protected endpoint is reachable with no cookie on loopback.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/progress", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("protected endpoint status %d", rec.Code)
+	}
+}
+
+func TestNetworkRequiresPin(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "0.0.0.0:7717", "4821")
+	if srv.Local() {
+		t.Fatal("non-loopback host should require a PIN")
+	}
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/progress", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("protected endpoint without session = %d, want 401", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/session", strings.NewReader(`{"pin":"0000"}`)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong PIN = %d, want 401", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/session", strings.NewReader(`{"pin":"4821"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("correct PIN = %d, want 200", rec.Code)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("correct PIN did not set a session cookie")
+	}
+
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/progress", nil)
+	req.AddCookie(cookies[0])
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("protected endpoint with session = %d, want 200", rec.Code)
+	}
+}
+
+func TestSPAFallback(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/knowledge", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("deep link should serve the SPA shell, got %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing-asset.js", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing asset = %d, want 404", rec.Code)
+	}
+}
+
+func TestProgressCatalog(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".ai-context", "reconstruction")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "product-overview.md"), []byte("# Overview\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/progress", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("progress status %d", rec.Code)
+	}
+	var body struct {
+		Total     int `json:"total"`
+		Present   int `json:"present"`
+		Documents []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"documents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Total != len(reconstructionDocs) || len(body.Documents) != len(reconstructionDocs) {
+		t.Fatalf("total=%d docs=%d want %d", body.Total, len(body.Documents), len(reconstructionDocs))
+	}
+	if body.Present != 1 {
+		t.Fatalf("present = %d, want 1", body.Present)
+	}
+	for _, d := range body.Documents {
+		if d.Name == "product-overview.md" && d.Status != "present" {
+			t.Fatalf("product-overview should be present, got %q", d.Status)
+		}
+	}
+}
+
+func TestIsLoopback(t *testing.T) {
+	cases := map[string]bool{
+		"127.0.0.1": true,
+		"localhost": true,
+		"::1":       true,
+		"0.0.0.0":   false,
+		"10.0.0.5":  false,
+		"example":   false,
+	}
+	for host, want := range cases {
+		if got := IsLoopback(host); got != want {
+			t.Errorf("IsLoopback(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
+func TestQuestionAnswerLifecycle(t *testing.T) {
+	root := t.TempDir()
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+	h := srv.Handler()
+
+	// The analysis raises a question; the UI never authors one.
+	if _, err := questions.Add(root, questions.Question{
+		ID:       "q-auth",
+		Question: "Which auth provider?",
+		Why:      "It shapes the login flow.",
+		Priority: "required",
+	}); err != nil {
+		t.Fatalf("seed question: %v", err)
+	}
+
+	// Authoring a question from the UI is deliberately not offered.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/questions", strings.NewReader(`{"question":"x"}`)))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("UI must not author questions, got %d", rec.Code)
+	}
+
+	// The list reports the one open question.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/questions", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status %d", rec.Code)
+	}
+	var listed struct {
+		Open      int `json:"open"`
+		Questions []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if listed.Open != 1 || len(listed.Questions) != 1 || listed.Questions[0].ID != "q-auth" {
+		t.Fatalf("unexpected list: %+v", listed)
+	}
+
+	// The user answers; the answer is recorded on disk for the agent to read.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/questions/q-auth/answer",
+		strings.NewReader(`{"answer":"OIDC via Keycloak","respondent":"alice"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("answer status %d: %s", rec.Code, rec.Body.String())
+	}
+	var answered struct {
+		Status string `json:"status"`
+		Answer string `json:"answer"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answered); err != nil {
+		t.Fatal(err)
+	}
+	if answered.Status != "answered" || answered.Answer != "OIDC via Keycloak" {
+		t.Fatalf("unexpected answer: %+v", answered)
+	}
+	if stored, err := questions.Get(root, "q-auth"); err != nil || stored.Answer != "OIDC via Keycloak" {
+		t.Fatalf("answer not persisted: %+v %v", stored, err)
+	}
+
+	// An empty answer is rejected and an unknown question is not found.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/questions/q-auth/answer", strings.NewReader(`{"answer":"   "}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty answer = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/questions/nope", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown question = %d, want 404", rec.Code)
+	}
+}
+
+func TestSkillManagement(t *testing.T) {
+	root := t.TempDir()
+	// The project uses Claude Code and already ships a skill of its own.
+	projSkill := filepath.Join(root, ".claude", "skills", "my-skill", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(projSkill), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projSkill, []byte("# my skill\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+	h := srv.Handler()
+
+	// The editor browses the project's real tool directory and shows every skill.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/skills", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list skills status %d", rec.Code)
+	}
+	var list struct {
+		Tool      string `json:"tool"`
+		Directory string `json:"directory"`
+		Present   bool   `json:"present"`
+		Tree      []struct {
+			Name     string `json:"name"`
+			Dir      bool   `json:"dir"`
+			Children []struct {
+				Name string `json:"name"`
+			} `json:"children"`
+		} `json:"tree"`
+		Tools []struct {
+			ID      string `json:"id"`
+			Present bool   `json:"present"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Tool != "claude" || list.Directory != ".claude/skills" || !list.Present {
+		t.Fatalf("unexpected tool view: %+v", list)
+	}
+	if len(list.Tree) != 1 || list.Tree[0].Name != "my-skill" || !list.Tree[0].Dir {
+		t.Fatalf("expected my-skill folder in tree: %+v", list.Tree)
+	}
+
+	// Reading returns the project's own skill content.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/skills/my-skill/SKILL.md", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "my skill") {
+		t.Fatalf("read skill = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Writing edits the file in place inside the tool directory.
+	edit := `{"content":"# edited\n"}`
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/skills/my-skill/SKILL.md", strings.NewReader(edit)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save skill status %d: %s", rec.Code, rec.Body.String())
+	}
+	if data, _ := os.ReadFile(projSkill); !strings.Contains(string(data), "edited") {
+		t.Fatalf("edit not written to the tool dir: %q", string(data))
+	}
+
+	// Deleting removes it and non-markdown paths are rejected.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/skills/my-skill/SKILL.md", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete skill status %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/skills/my-skill/notes.txt", strings.NewReader(edit)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-markdown path = %d, want 400", rec.Code)
+	}
+}

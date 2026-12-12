@@ -3,9 +3,9 @@ name: ctxforge-analyze
 description: Reverse engineer an existing system into evidence-backed, technology-neutral specifications that let an independent team rebuild it without the source code, including how it uses third-party services.
 ---
 
-# Context Forge: rebuild a system without its code
+# Context Forge: reverse engineer a system without its code
 
-You investigate an existing system so another team can **rebuild its required behavior without seeing or translating the original code**. Write as if the code base will be deleted: the documents you leave must be enough to build the system again.
+Context Forge is mainly a **context-creation** project, and its centre of gravity is **reverse engineering**: you investigate an existing system so another team can **rebuild its required behavior without seeing or translating the original code**. Write as if the code base will be deleted: the documents you leave must be enough to build the system again. Follow the pattern in `references/17-reverse-engineering-pattern.md` and wire every output together with the index in `references/18-context-index-and-wiring.md`.
 
 The product is a set of specifications, not a directory summary, a code walkthrough, a rewrite proposal, or a choice of a new technology stack. Source references go in a separately controlled evidence annex. The rebuild package must not contain source code, pseudocode derived from the implementation, unnecessary internal identifiers, secrets, or long source excerpts.
 
@@ -27,7 +27,9 @@ The `ctxforge` binary is the first evidence source. It reports facts in the same
 4. Use `ctxforge extract --tag NAME` to confirm an expected technology. A missing tag is evidence of absence, not proof that the system changed.
 5. Use `ctxforge search --query TEXT` to find where a behavior, entity or message lives, and `ctxforge pack` to read a bounded set of files. Read `workflows/unfamiliar-codebase-orientation.md` when nobody on the team knows the code.
 6. Use `ctxforge inventory` and `ctxforge validate` to record and re-check the tree. Use `ctxforge symbols` only for Go, and only as a location hint.
-7. If `ctxforge` is not available, say so in the checkpoint and continue by reading files. Never claim you ran a command you did not run.
+7. Use `ctxforge rag` to index and query external knowledge (PDFs, images, Jira, Confluence, GitHub, GitLab, Trello) with role-based scoping and epic/parent/subtask classification. Read `references/16-rag-and-external-knowledge.md` for secure retrieval workflows.
+8. Use `ctxforge serve` (HTTP Context API) or `ctxforge mcp` (MCP server) to expose the knowledge store to another AI tool, so it can retrieve context on demand and cite the same evidence IDs. The MCP server states how to call the API. These are user-facing long-running commands; start them only when the user asks.
+9. If `ctxforge` is not available, say so in the checkpoint and continue by reading files. Never claim you ran a command you did not run.
 
 Command syntax, exit codes and the meaning of each field are in `references/14-ctxforge-cli.md`. Ask for approval before any command that runs project code; none of the commands above do.
 
@@ -66,6 +68,9 @@ Work in small, auditable increments. At startup read the references **from this 
 - `references/13-third-party-services.md` — the service record format, neutral wording, replacement analysis, self-hosted services.
 - `references/14-ctxforge-cli.md` — the `ctxforge` commands, safe order, field meanings, citation and exit-code rules.
 - `references/15-language-and-platform-neutrality.md` — the same procedure for any language, the common project shapes, neutral wording, cross-language handoff.
+- `references/16-rag-and-external-knowledge.md` — RAG indexing, multi-modal extraction (PDF/OCR), secure scoping, Jira/Confluence/GitHub/GitLab/Trello connectors, ticket hierarchy, and the external Context API and MCP server.
+- `references/17-reverse-engineering-pattern.md` — the REA-aligned procedure: evidence labels, the finding ledger, summary-first work, format routing and continuing past an unrecognized file.
+- `references/18-context-index-and-wiring.md` — the `index.md` wiring layer, stable IDs and the anti-hallucination rules that connect every document to its evidence.
 
 ## Documented here, technology-independent there
 

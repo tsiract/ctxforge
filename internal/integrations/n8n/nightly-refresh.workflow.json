@@ -1,0 +1,69 @@
+{
+  "name": "ctxforge: nightly index refresh",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 24 }]
+        }
+      },
+      "id": "c7f0a400-0031-4000-8000-000000000031",
+      "name": "Every 24 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Warm the local ctxforge index so later searches are fast.\n// Change the directory or the query to match the project you index.\nconst q = (v) => \"'\".concat(String(v).replace(/'/g, \"'\\\\''\"), \"'\");\nconst dir = \"/path/to/project\";\nconst query = \"context and configuration\";\nreturn [{ json: { command: [\"cd\", q(dir), \"&&\", \"ctxforge\", \"search\", \"--git\", \"--limit\", \"20\", \"--query\", q(query)].join(\" \") } }];"
+      },
+      "id": "c7f0a400-0032-4000-8000-000000000032",
+      "name": "Build command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.command }}"
+      },
+      "id": "c7f0a400-0033-4000-8000-000000000033",
+      "name": "Run ctxforge",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.invalid/ctxforge/summary",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"stdout\": $json.stdout, \"exitCode\": $json.exitCode } }}",
+        "options": {}
+      },
+      "id": "c7f0a400-0034-4000-8000-000000000034",
+      "name": "Deliver summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Every 24 hours": {
+      "main": [[{ "node": "Build command", "type": "main", "index": 0 }]]
+    },
+    "Build command": {
+      "main": [[{ "node": "Run ctxforge", "type": "main", "index": 0 }]]
+    },
+    "Run ctxforge": {
+      "main": [[{ "node": "Deliver summary", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Runs every 24 hours, warms the ctxforge index with a git-aware search, then POSTs the result to a URL you set. Change the directory and the delivery URL before activating."
+  },
+  "tags": []
+}

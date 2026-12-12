@@ -1,0 +1,266 @@
+// Package devserver serves the local Context Forge UI and its JSON API.
+//
+// Authorization model: when the server binds to loopback only it is open to the
+// local machine. When it binds to any other address it requires a temporary PIN,
+// printed by the CLI, before it issues a session cookie.
+package devserver
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"io/fs"
+	"net"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/store"
+	"github.com/tsiract/ctxforge/internal/webui"
+)
+
+const (
+	sessionCookie = "ctxforge_session"
+	sessionTTL    = 12 * time.Hour
+)
+
+// Config configures a dev server instance.
+type Config struct {
+	Root      string // project root scanned by extract
+	Addr      string // host:port to bind
+	PIN       string // required when Addr is not loopback
+	OllamaURL string // initial Ollama URL when no setting is stored
+	StorePath string // SQLite database path
+}
+
+// Server holds the runtime state for the dev UI.
+type Server struct {
+	root     string
+	addr     string
+	host     string
+	local    bool
+	pin      string
+	store    *store.Store
+	pipeline *rag.Pipeline
+	dist     fs.FS
+
+	mu       sync.Mutex
+	sessions map[string]time.Time
+
+	analyzeMu sync.Mutex
+
+	cancel context.CancelFunc
+}
+
+// New builds a server. It opens the SQLite store and prepares the embedded UI.
+func New(cfg Config) (*Server, error) {
+	dist, err := webui.FS()
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(cfg.StorePath)
+	if err != nil {
+		return nil, err
+	}
+	ollamaURL := cfg.OllamaURL
+	if ollamaURL == "" {
+		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
+			ollamaURL = v
+		}
+	}
+	host, _, err := net.SplitHostPort(cfg.Addr)
+	if err != nil {
+		host = cfg.Addr
+	}
+	s := &Server{
+		root:     cfg.Root,
+		addr:     cfg.Addr,
+		host:     host,
+		local:    IsLoopback(host),
+		pin:      cfg.PIN,
+		store:    st,
+		pipeline: rag.NewPipeline(ollamaURL),
+		dist:     dist,
+		sessions: map[string]time.Time{},
+	}
+	// The process-ledger runner drains queued UI jobs (prompt submissions)
+	// whose due time has elapsed.
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	go s.runJobs(ctx)
+	return s, nil
+}
+
+// Close releases resources and stops the deferred queue.
+func (s *Server) Close() error {
+	if s.cancel != nil {
+		s.cancel()
+	}
+	return s.store.Close()
+}
+
+// Local reports whether the server is bound to loopback only.
+func (s *Server) Local() bool { return s.local }
+
+// Host returns the bound host.
+func (s *Server) Host() string { return s.host }
+
+// Handler builds the full HTTP handler tree.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Session endpoints are always reachable.
+	mux.HandleFunc("GET /api/session", s.handleSessionGet)
+	mux.HandleFunc("POST /api/session", s.handleSessionPost)
+	mux.HandleFunc("POST /api/session/logout", s.handleLogout)
+
+	// Protected API.
+	mux.HandleFunc("GET /api/facts", s.protected(s.handleFacts))
+	mux.HandleFunc("GET /api/settings", s.protected(s.handleSettingsGet))
+	mux.HandleFunc("POST /api/settings", s.protected(s.handleSettingsPost))
+
+	mux.HandleFunc("GET /api/knowledge/documents", s.protected(s.handleDocuments))
+	mux.HandleFunc("POST /api/knowledge/text", s.protected(s.handleAddText))
+	mux.HandleFunc("POST /api/knowledge/upload", s.protected(s.handleUpload))
+	mux.HandleFunc("POST /api/knowledge/query", s.protected(s.handleQuery))
+	mux.HandleFunc("DELETE /api/knowledge/documents/{id}", s.protected(s.handleDeleteDocument))
+
+	mux.HandleFunc("GET /api/integrations", s.protected(s.handleIntegrationsGet))
+	mux.HandleFunc("POST /api/integrations", s.protected(s.handleIntegrationsPost))
+	mux.HandleFunc("POST /api/integrations/jira/verify", s.protected(s.handleJiraVerify))
+	mux.HandleFunc("POST /api/integrations/jira/import", s.protected(s.handleJiraImport))
+	mux.HandleFunc("POST /api/integrations/confluence/verify", s.protected(s.handleConfluenceVerify))
+	mux.HandleFunc("POST /api/integrations/confluence/import", s.protected(s.handleConfluenceImport))
+
+	mux.HandleFunc("GET /api/models", s.protected(s.handleModels))
+	mux.HandleFunc("GET /api/progress", s.protected(s.handleProgress))
+	mux.HandleFunc("GET /api/prompt", s.protected(s.handlePromptGet))
+	mux.HandleFunc("POST /api/prompt", s.protected(s.handlePromptPost))
+	mux.HandleFunc("GET /api/prompt/history", s.protected(s.handlePromptHistory))
+	mux.HandleFunc("DELETE /api/prompt/history/{id}", s.protected(s.handlePromptHistoryDelete))
+	mux.HandleFunc("POST /api/analyze", s.protected(s.handleAnalyze))
+
+	// Process ledger: the audit log and the deferred job queue share one table.
+	mux.HandleFunc("GET /api/events", s.protected(s.handleEventsList))
+	mux.HandleFunc("POST /api/events", s.protected(s.handleEventEnqueue))
+	mux.HandleFunc("POST /api/events/{id}/send", s.protected(s.handleEventSend))
+	mux.HandleFunc("DELETE /api/events", s.protected(s.handleEventsClear))
+	mux.HandleFunc("DELETE /api/events/{id}", s.protected(s.handleEventDelete))
+
+	// Questions: the analysis raises them under .ai-context/questions/; the UI
+	// lists them and records the user's answer. It never authors a question.
+	mux.HandleFunc("GET /api/questions", s.protected(s.handleQuestionsList))
+	mux.HandleFunc("GET /api/questions/{id}", s.protected(s.handleQuestionGet))
+	mux.HandleFunc("POST /api/questions/{id}/answer", s.protected(s.handleQuestionAnswer))
+
+	// Skill management: browse and edit the skills in the project's AI tool dir.
+	mux.HandleFunc("GET /api/skills", s.protected(s.handleSkillsList))
+	mux.HandleFunc("GET /api/skills/{path...}", s.protected(s.handleSkillGet))
+	mux.HandleFunc("PUT /api/skills/{path...}", s.protected(s.handleSkillPut))
+	mux.HandleFunc("DELETE /api/skills/{path...}", s.protected(s.handleSkillDelete))
+
+	// Everything else is the SPA.
+	mux.HandleFunc("/", s.serveUI)
+	return mux
+}
+
+// protected wraps a handler with the session check.
+func (s *Server) protected(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.authenticated(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "locked"})
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) authenticated(r *http.Request) bool {
+	if s.local {
+		return true
+	}
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, ok := s.sessions[c.Value]
+	if !ok || time.Now().After(exp) {
+		delete(s.sessions, c.Value)
+		return false
+	}
+	return true
+}
+
+func (s *Server) issueSession() (string, time.Time) {
+	buf := make([]byte, 32)
+	_, _ = rand.Read(buf)
+	token := hex.EncodeToString(buf)
+	exp := time.Now().Add(sessionTTL)
+	s.mu.Lock()
+	s.sessions[token] = exp
+	s.mu.Unlock()
+	return token, exp
+}
+
+// IsLoopback reports whether a bind host is loopback-only, which lets the
+// server stay open to the local machine without a PIN.
+func IsLoopback(host string) bool {
+	if host == "" || host == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	// A hostname other than localhost is treated as exposed.
+	return false
+}
+
+// serveUI serves embedded assets, falling back to index.html for SPA routes.
+func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	upath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if upath == "" || upath == "." {
+		upath = "index.html"
+	}
+	if f, err := s.dist.Open(upath); err == nil {
+		f.Close()
+		http.FileServer(http.FS(s.dist)).ServeHTTP(w, r)
+		return
+	}
+	// Unknown path: serve the SPA shell for extension-less routes.
+	if path.Ext(upath) != "" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(s.dist, "index.html")
+	if err != nil {
+		http.Error(w, "ui not built", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+// PINMatches compares a candidate PIN in constant time.
+func (s *Server) pinMatches(candidate string) bool {
+	if s.pin == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(candidate), []byte(s.pin)) == 1
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

@@ -21,6 +21,9 @@ Ask the user before you run any command if it reads a path outside the approved 
 | `ctxforge inventory [--output FILE] [DIRECTORY]` | Every file with a SHA-256 hash and extension label | To compare two scans and to record what you saw. |
 | `ctxforge validate --inventory FILE [DIRECTORY]` | Changed, added and deleted files since the saved inventory; exit 1 when it differs | At the end of a session, to state whether the tree changed under you. |
 | `ctxforge symbols [DIRECTORY]` | Go package-level declarations and imports | Only for Go code, only as a location hint. Never as a behavior claim. |
+| `ctxforge rag upload\|jira\|confluence\|github\|gitlab\|trello\|query` | External knowledge indexing and secure retrieval, with ticket hierarchy classification | To add design docs, wikis and tracker issues to the store, then query them. See `references/16-rag-and-external-knowledge.md`. |
+| `ctxforge serve [--host HOST] [--port N] [--key KEY]` | The HTTP Context API (`/v1`) over the knowledge store | When another AI tool must retrieve context over HTTP. A non-loopback host requires `--key`. |
+| `ctxforge mcp` | An MCP server (stdio JSON-RPC) over the knowledge store | When the user registers Context Forge as an MCP server in their AI client. |
 | `ctxforge agents detect` | Offline executable and configuration evidence for supported agents | To record which agent client the team uses. |
 | `ctxforge agents list` / `inspect NAME` | Documented skill locations and limitations per client | To write the client-specific part of the handoff. |
 | `ctxforge agents install --agent NAMES --dry-run` | Planned skill paths, no writes | Before installing; show the plan to the user. |
@@ -29,6 +32,9 @@ Ask the user before you run any command if it reads a path outside the approved 
 | `ctxforge skill export --output FILE.zip` | Deterministic ZIP of the skill and its checksum | When the user wants the skill outside a project. |
 | `ctxforge init --agent NAME` | Installs the skill in the project | Only when the user asks to install. |
 | `ctxforge analyze --agent NAME --yes` | Launches the agent with the skill prompt | Only by the user, with consent. Do not launch an agent from inside an agent session. |
+| `ctxforge dev [--host HOST] [--port N] [--pin PIN] [--ollama URL]` | Serves the local web UI for uploads, connectors, models, prompts and analysis progress | Only when the user asks for the UI. It is a user-facing command; do not start it from inside an agent session. |
+
+`ctxforge dev` is local-only. It binds to `127.0.0.1` by default with no authentication; a non-loopback bind requires `--pin`, which the browser then asks for. Record the exact command line and URL in the checkpoint if the user runs it.
 
 ## Safe order of use
 

@@ -1,0 +1,151 @@
+<script>
+  import { router, matchPath } from './lib/router.svelte.js'
+  import { app } from './lib/app.svelte.js'
+  import { theme } from './lib/theme.svelte.js'
+  import { api } from './lib/api.js'
+  import Link from './components/Link.svelte'
+  import Toasts from './components/Toasts.svelte'
+  import Lock from './components/Lock.svelte'
+
+  import Dashboard from './routes/Dashboard.svelte'
+  import Knowledge from './routes/Knowledge.svelte'
+  import Questions from './routes/Questions.svelte'
+  import Integrations from './routes/Integrations.svelte'
+  import Progress from './routes/Progress.svelte'
+  import Prompt from './routes/Prompt.svelte'
+  import Analyze from './routes/Analyze.svelte'
+  import Skills from './routes/Skills.svelte'
+  import Audit from './routes/Audit.svelte'
+  import Settings from './routes/Settings.svelte'
+
+  const nav = [
+    { href: '/', label: 'Dashboard', icon: '◎' },
+    { href: '/knowledge', label: 'Knowledge', icon: '❐' },
+    { href: '/questions', label: 'Questions', icon: '❓' },
+    { href: '/integrations', label: 'Integrations', icon: '⇄' },
+    { href: '/progress', label: 'Progress', icon: '▤' },
+    { href: '/prompt', label: 'Prompt', icon: '✎' },
+    { href: '/analyze', label: 'Analyze', icon: '⚡' },
+    { href: '/skills', label: 'Skills', icon: '✦' },
+    { href: '/audit', label: 'Audit', icon: '▦' },
+    { href: '/settings', label: 'Settings', icon: '⚙' }
+  ]
+
+  const routes = [
+    { pattern: '/', component: Dashboard },
+    { pattern: '/knowledge', component: Knowledge },
+    { pattern: '/questions', component: Questions },
+    { pattern: '/integrations', component: Integrations },
+    { pattern: '/progress', component: Progress },
+    { pattern: '/prompt', component: Prompt },
+    { pattern: '/analyze', component: Analyze },
+    { pattern: '/skills', component: Skills },
+    { pattern: '/audit', component: Audit },
+    { pattern: '/settings', component: Settings }
+  ]
+
+  const themeModes = [
+    { value: 'system', label: 'System' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' }
+  ]
+
+  let menuOpen = $state(false)
+  let resolved = $derived.by(() => {
+    for (const r of routes) {
+      const params = matchPath(router.path, r.pattern)
+      if (params) return { component: r.component, pattern: r.pattern, params }
+    }
+    return { component: Dashboard, pattern: '/', params: {} }
+  })
+  let Page = $derived(resolved.component)
+
+  async function bootstrap() {
+    try {
+      const session = await api.session()
+      app.local = session.local
+      app.host = session.host
+      app.needsPin = session.needsPin
+      app.authenticated = session.authenticated
+      if (session.authenticated) {
+        app.settings = await api.settings()
+      }
+    } catch (e) {
+      app.toast(e.message, 'error')
+    } finally {
+      app.ready = true
+    }
+  }
+
+  bootstrap()
+</script>
+
+{#if !app.ready}
+  <div class="grid min-h-full place-items-center">
+    <div class="animate-pulse text-slate-400">Starting Context Forge…</div>
+  </div>
+{:else if app.needsPin && !app.authenticated}
+  <Lock />
+{:else}
+  <div class="mx-auto flex min-h-full w-full max-w-[1400px] gap-6 p-4 lg:p-6">
+    <!-- Sidebar -->
+    <aside
+      class="card fixed inset-y-4 left-4 z-40 flex w-64 flex-col gap-6 p-5 transition-transform lg:static lg:translate-x-0 {menuOpen
+        ? 'translate-x-0'
+        : '-translate-x-[120%]'}"
+    >
+      <div class="flex items-center gap-3">
+        <img src="/logo.svg" alt="" class="h-10 w-10" />
+        <div>
+          <div class="font-semibold leading-tight">Context Forge</div>
+          <div class="text-xs text-slate-400">local dev studio</div>
+        </div>
+      </div>
+
+      <nav class="flex flex-1 flex-col gap-1">
+        {#each nav as item (item.href)}
+          {@const active = item.href === '/' ? router.path === '/' : matchPath(router.path, item.href) !== null}
+          <Link href={item.href} class="nav-link" aria-current={active ? 'page' : undefined} onclick={() => (menuOpen = false)}>
+            <span class="w-5 text-center">{item.icon}</span>
+            <span>{item.label}</span>
+          </Link>
+        {/each}
+      </nav>
+
+      <div class="space-y-3 border-t border-slate-700/40 pt-4 text-xs text-slate-400">
+        <div class="flex items-center gap-2">
+          <span class="h-2 w-2 rounded-full {app.local ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
+          {app.local ? 'Localhost only' : `Network: ${app.host}`}
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span>Theme</span>
+          <div class="seg" role="group" aria-label="Theme">
+            {#each themeModes as m (m.value)}
+              <button type="button" aria-pressed={theme.mode === m.value} onclick={() => theme.set(m.value)} title={m.label}>
+                {m.label}
+              </button>
+            {/each}
+          </div>
+        </div>
+        <button class="btn btn-ghost w-full justify-center text-xs" onclick={() => api.logout().then(() => location.reload())}>
+          Lock session
+        </button>
+      </div>
+    </aside>
+
+    {#if menuOpen}
+      <div class="fixed inset-0 z-30 bg-black/50 lg:hidden" onclick={() => (menuOpen = false)} role="presentation"></div>
+    {/if}
+
+    <!-- Main -->
+    <main class="min-w-0 flex-1">
+      <header class="mb-5 flex items-center gap-3 lg:hidden">
+        <button class="btn btn-ghost" onclick={() => (menuOpen = true)} aria-label="Open menu">☰</button>
+        <span class="font-semibold">Context Forge</span>
+      </header>
+      <Page params={resolved.params} />
+    </main>
+  </div>
+{/if}
+
+<Toasts />

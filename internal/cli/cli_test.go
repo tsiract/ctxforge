@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -216,5 +217,197 @@ func TestExtractCommand(t *testing.T) {
 	}
 	if code := Run([]string{"extract", "--output", dest, root}, &out, &errout); code != 1 {
 		t.Fatalf("expected exclusive create conflict, got %d", code)
+	}
+}
+
+func TestHistoryCommandOnGitRepo(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+root)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	run("config", "user.email", "t@example.com")
+	run("config", "user.name", "Tester")
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "first")
+	var out, errout bytes.Buffer
+	if code := Run([]string{"history", "--no-cache", root}, &out, &errout); code != 0 {
+		t.Fatalf("%d: %s", code, errout.String())
+	}
+	var h struct {
+		Available bool `json:"available"`
+		Commits   int  `json:"commits"`
+		Files     []struct {
+			Path   string `json:"path"`
+			Status string `json:"status"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &h); err != nil {
+		t.Fatal(err)
+	}
+	if !h.Available || h.Commits != 1 || len(h.Files) != 1 || h.Files[0].Status != "tracked" {
+		t.Fatalf("unexpected history: %s", out.String())
+	}
+}
+
+func TestSearchGitAwareFlag(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+root, "GIT_AUTHOR_DATE=2020-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2020-01-01T00:00:00Z")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	run("config", "user.email", "t@example.com")
+	run("config", "user.name", "Tester")
+	run("config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(root, "token.go"), []byte("package auth\n\nfunc RefreshToken() {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes.md"), []byte("# Notes\n\nunrelated prose\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "first")
+	var out, errout bytes.Buffer
+	if code := Run([]string{"search", "--query", "refresh token", "--git", "--no-cache", root}, &out, &errout); code != 0 {
+		t.Fatalf("search --git: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"git":`) || !strings.Contains(out.String(), "token.go") {
+		t.Fatalf("expected a git note and the token file: %s", out.String())
+	}
+}
+
+func TestAgentsLifecycle(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if c := Run([]string{"agents", "install", "--agent", "claude", root}, &out, &errout); c != 0 {
+		t.Fatal(errout.String())
+	}
+	out.Reset()
+	ref := filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "references", "01-investigation-and-evidence.md")
+	if err := os.Remove(ref); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "repair", "--agent", "claude", root}, &out, &errout); c != 0 || !strings.Contains(out.String(), "repaired 1") {
+		t.Fatalf("%d %s", c, out.String())
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "update", "--agent", "claude", root}, &out, &errout); c != 0 || !strings.Contains(out.String(), `"status": "current"`) {
+		t.Fatalf("%d %s", c, out.String())
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "uninstall", "--agent", "claude", root}, &out, &errout); c != 0 || !strings.Contains(out.String(), "uninstalled") {
+		t.Fatalf("%d %s", c, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatal("uninstall left the skill file")
+	}
+	out.Reset()
+	if c := Run([]string{"agents", "uninstall", "--agent", "claude", root}, &out, &errout); c != 1 {
+		t.Fatal("second uninstall should refuse an unmanaged target")
+	}
+}
+
+func TestSubagentsInstallAndInspect(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if code := Run([]string{"subagents", "install", "--agent", "claude", root}, &out, &errout); code != 0 {
+		t.Fatalf("install failed: %d: %s", code, errout.String())
+	}
+	coder := filepath.Join(root, ".claude", "agents", "coder.md")
+	if data, err := os.ReadFile(coder); err != nil || !strings.Contains(string(data), `model: "haiku"`) {
+		t.Fatalf("coder file missing or wrong model: %v", err)
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"subagents", "inspect", "codex"}, &out, &errout); code != 0 {
+		t.Fatalf("inspect failed: %d: %s", code, errout.String())
+	}
+	var sup struct {
+		Native bool `json:"native"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &sup); err != nil {
+		t.Fatal(err)
+	}
+	if sup.Native {
+		t.Fatal("codex should not report a native subagent format")
+	}
+}
+
+func TestIntegrationsInstallAndList(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if code := Run([]string{"integrations", "install", root}, &out, &errout); code != 0 {
+		t.Fatalf("install failed: %d: %s", code, errout.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, ".ai-context", "integrations", "n8n", "search.workflow.json")); err != nil {
+		t.Fatalf("template not written: %v", err)
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"integrations", "list"}, &out, &errout); code != 0 {
+		t.Fatalf("list failed: %d: %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "nightly-refresh") {
+		t.Fatalf("list output missing templates: %s", out.String())
+	}
+}
+
+func TestSetupIsIdempotentAndInstallsIntegrations(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if code := Run([]string{"setup", "--agent", "claude", root}, &out, &errout); code != 0 {
+		t.Fatalf("setup: %d %s", code, errout.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, ".ai-context", "setup.json")); err != nil {
+		t.Fatalf("setup state missing: %v", err)
+	}
+	wf := filepath.Join(root, ".ai-context", "integrations", "n8n", "extract.workflow.json")
+	first, err := os.ReadFile(wf)
+	if err != nil {
+		t.Fatalf("workflow template missing: %v", err)
+	}
+	// A re-run must reuse the recorded agent and preserve an edited file.
+	if err := os.WriteFile(wf, append(first, []byte("\n// edited\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"setup", root}, &out, &errout); code != 0 {
+		t.Fatalf("setup rerun: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "Reusing agent claude") {
+		t.Fatalf("did not reuse the recorded agent: %s", out.String())
+	}
+	second, err := os.ReadFile(wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(second, []byte("// edited")) {
+		t.Fatal("setup overwrote an edited workflow")
+	}
+	// init runs the same steps.
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"init", "--agent", "claude", root}, &out, &errout); code != 0 {
+		t.Fatalf("init: %d %s", code, errout.String())
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tsiract/ctxforge/internal/repository"
 	"github.com/tsiract/ctxforge/internal/similar"
 )
 
@@ -47,7 +48,8 @@ func Build(root string, opts Options) (Result, error) {
 	if opts.Budget <= 0 {
 		opts.Budget = 200000
 	}
-	paths, err := similar.Files(root, opts.MaxFiles)
+	scanOpts := repository.ScanOptions{MaxFiles: opts.MaxFiles, SkipHash: true}
+	inv, err := repository.ScanWith(root, scanOpts)
 	if err != nil {
 		return Result{}, err
 	}
@@ -57,8 +59,10 @@ func Build(root string, opts Options) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		for _, hit := range ix.Query(opts.Query, len(ix.Files)) {
-			relevance[hit.Path] = hit.Score
+		for _, hit := range ix.Query(opts.Query, len(ix.Files)*10) {
+			if hit.Score > relevance[hit.Path] {
+				relevance[hit.Path] = hit.Score
+			}
 		}
 	}
 	type candidate struct {
@@ -68,12 +72,16 @@ func Build(root string, opts Options) (Result, error) {
 		why   string
 	}
 	cands := []candidate{}
-	for _, p := range paths {
-		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 1<<20 {
+	for _, f := range inv.Files {
+		if f.Kind != "file" {
 			continue
 		}
-		if !textLike(p) {
+		p := f.Path
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil || info.Size() == 0 || info.Size() > 1<<20 {
+			continue
+		}
+		if !repository.IsTextual(p) {
 			continue
 		}
 		score, why := structuralScore(p)
@@ -137,20 +145,6 @@ func structuralScore(p string) (float64, string) {
 		score -= 6
 	}
 	return score, why
-}
-
-func textLike(p string) bool {
-	base := path.Base(p)
-	if base == "Dockerfile" || base == "Makefile" || base == "Gemfile" || base == "Procfile" {
-		return true
-	}
-	switch strings.ToLower(path.Ext(p)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".tar", ".jar",
-		".so", ".dylib", ".dll", ".exe", ".bin", ".woff", ".woff2", ".ttf", ".mp3", ".mp4",
-		".lock", ".lockb", ".sum", ".snap", ".fig", ".sketch", ".psd":
-		return false
-	}
-	return !strings.HasPrefix(base, ".")
 }
 
 // Write renders the selection as one Markdown document. File contents come from

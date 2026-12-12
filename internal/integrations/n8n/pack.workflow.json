@@ -1,0 +1,67 @@
+{
+  "name": "ctxforge: context pack",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ctxforge/pack",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c7f0a300-0021-4000-8000-000000000021",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "ctxforge-pack"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Build one safe shell command from the webhook body.\nconst q = (v) => \"'\".concat(String(v).replace(/'/g, \"'\\\\''\"), \"'\");\nconst input = $input.first().json;\nconst dir = input.directory || \"/path/to/project\";\nconst budget = Number.isInteger(input.budget) ? input.budget : 200000;\nconst query = input.query ? [\"--query\", q(input.query)] : [];\nreturn [{ json: { command: [\"cd\", q(dir), \"&&\", \"ctxforge\", \"pack\", \"--budget\", String(budget)].concat(query).join(\" \") } }];"
+      },
+      "id": "c7f0a300-0022-4000-8000-000000000022",
+      "name": "Build command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.command }}"
+      },
+      "id": "c7f0a300-0023-4000-8000-000000000023",
+      "name": "Run ctxforge",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.stdout }}"
+      },
+      "id": "c7f0a300-0024-4000-8000-000000000024",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Build command", "type": "main", "index": 0 }]]
+    },
+    "Build command": {
+      "main": [[{ "node": "Run ctxforge", "type": "main", "index": 0 }]]
+    },
+    "Run ctxforge": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "POST { directory?, query?, budget? } and receive one bounded ctxforge context document. Read-only: it never runs project code."
+  },
+  "tags": []
+}

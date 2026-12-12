@@ -1,0 +1,67 @@
+name: Build binaries
+
+# Manual only. This workflow has NO automatic triggers: no push, pull_request,
+# tag, or schedule. It runs solely when started by hand from the Actions tab
+# (or `gh workflow run build.yml`). It builds the binaries and nothing else.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOFLAGS: -trimpath
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64, suffix: "" }
+          - { goos: linux, goarch: arm64, suffix: "" }
+          - { goos: darwin, goarch: amd64, suffix: "" }
+          - { goos: darwin, goarch: arm64, suffix: "" }
+          - { goos: windows, goarch: amd64, suffix: ".exe" }
+          - { goos: windows, goarch: arm64, suffix: ".exe" }
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web UI
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          mkdir -p dist
+          go build -o "dist/ctxforge-${GOOS}-${GOARCH}${SUFFIX}" ./cmd/ctxforge
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctxforge-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
