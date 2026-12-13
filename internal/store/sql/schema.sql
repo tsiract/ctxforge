@@ -3,14 +3,19 @@
 -- retrieval is a straight scan of one table. See sqlc.yaml and queries.sql.
 
 CREATE TABLE IF NOT EXISTS documents (
-  id          TEXT PRIMARY KEY,
-  source      TEXT NOT NULL DEFAULT '',
-  type        TEXT NOT NULL DEFAULT '',
-  scope_id    TEXT NOT NULL DEFAULT '',
-  scope_roles TEXT NOT NULL DEFAULT '[]',
-  chunks      INTEGER NOT NULL DEFAULT 0,
-  created_at  TEXT NOT NULL DEFAULT '',
-  metadata    TEXT NOT NULL DEFAULT '{}'
+  id            TEXT PRIMARY KEY,
+  source        TEXT NOT NULL DEFAULT '',
+  type          TEXT NOT NULL DEFAULT '',
+  scope_id      TEXT NOT NULL DEFAULT '',
+  scope_roles   TEXT NOT NULL DEFAULT '[]',
+  chunks        INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL DEFAULT '',
+  metadata      TEXT NOT NULL DEFAULT '{}',
+  -- vector_status tracks whether this document's chunks are in the vector
+  -- index: 'pending' (never synced), 'synced', or 'error' (a failed upsert the
+  -- retry pass must pick up). vector_at is the RFC3339 time of the last sync.
+  vector_status TEXT NOT NULL DEFAULT 'pending',
+  vector_at     TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS chunks (

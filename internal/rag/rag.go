@@ -6,15 +6,24 @@ package rag
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/tsiract/ctxforge/internal/store"
 )
+
+// EmbeddingVersion identifies the embedding payload/index layout. It is
+// recorded alongside the model and dimension so a layout change is detectable.
+// Bump it only when the meaning of a stored embedding or its payload changes.
+const EmbeddingVersion = 1
 
 // Scope controls who may retrieve a document or chunk. An empty role list means
 // the content is public within the project.
@@ -34,7 +43,9 @@ type Document struct {
 	CreatedAt time.Time         `json:"created_at"`
 }
 
-// Chunk is one embedded slice of a document.
+// Chunk is one embedded slice of a document. Metadata is optional per-chunk
+// provenance (e.g. a Go symbol's package, kind and line range); it is merged
+// onto the document metadata when the chunk is stored.
 type Chunk struct {
 	ID         string
 	DocumentID string
@@ -42,6 +53,7 @@ type Chunk struct {
 	Embedding  []float32
 	Scope      Scope
 	Ord        int
+	Metadata   map[string]string
 }
 
 // Pipeline turns documents into embedded chunks using a local Ollama server.
@@ -61,6 +73,13 @@ type BuildOptions struct {
 	OCRModel       string
 	ChunkSize      int
 	Overlap        int
+	// EmbedConcurrency bounds how many embedding requests run at once. It
+	// keeps a large document from firing one request per chunk serially while
+	// never spawning an unbounded number of goroutines.
+	EmbedConcurrency int
+	// EmbedBatchSize is how many chunks are embedded in one /api/embed request
+	// when the server supports it. One falls back to a per-chunk request.
+	EmbedBatchSize int
 }
 
 // DefaultBuildOptions returns sensible defaults for code and prose. The default
@@ -68,11 +87,13 @@ type BuildOptions struct {
 // model; switch to a vision model only when a description is required.
 func DefaultBuildOptions() BuildOptions {
 	return BuildOptions{
-		EmbeddingModel: "nomic-embed-text",
-		OCREngine:      "plain",
-		OCRModel:       "llava",
-		ChunkSize:      1200,
-		Overlap:        200,
+		EmbeddingModel:   "nomic-embed-text",
+		OCREngine:        "plain",
+		OCRModel:         "llava",
+		ChunkSize:        1200,
+		Overlap:          200,
+		EmbedConcurrency: 4,
+		EmbedBatchSize:   16,
 	}
 }
 
@@ -80,7 +101,7 @@ func DefaultBuildOptions() BuildOptions {
 // images via the local image-to-text engine or a vision model.
 func (p *Pipeline) ExtractText(ctx context.Context, doc *Document, opts BuildOptions) error {
 	switch doc.Type {
-	case "text", "jira", "confluence", "github", "gitlab", "trello":
+	case "text", "go", "jira", "confluence", "github", "gitlab", "trello":
 		if doc.Content == "" {
 			return fmt.Errorf("%s document has no content", doc.Type)
 		}
@@ -210,6 +231,9 @@ func boundary(runes []rune, start, end int) int {
 }
 
 // Build extracts, splits and embeds a document into ready-to-store chunks.
+// Extraction and chunking are deterministic; only the embedding step talks to
+// the model. Chunks are embedded with a bounded pool of workers, batched when
+// the server supports it, and returned in input order.
 func (p *Pipeline) Build(ctx context.Context, doc *Document, opts BuildOptions) ([]Chunk, error) {
 	if err := p.ExtractText(ctx, doc, opts); err != nil {
 		return nil, err
@@ -217,23 +241,158 @@ func (p *Pipeline) Build(ctx context.Context, doc *Document, opts BuildOptions) 
 	if strings.TrimSpace(doc.Content) == "" {
 		return nil, fmt.Errorf("document %q produced no extractable text", doc.ID)
 	}
-	pieces := Split(doc.Content, opts.ChunkSize, opts.Overlap)
+	pieces := p.pieces(doc, opts)
+	embeddings, err := p.embedPieces(ctx, opts.EmbeddingModel, pieces, opts.EmbedConcurrency, opts.EmbedBatchSize)
+	if err != nil {
+		return nil, fmt.Errorf("embed document %q: %w", doc.ID, err)
+	}
 	chunks := make([]Chunk, 0, len(pieces))
 	for i, piece := range pieces {
-		vec, err := p.Ollama.Embed(ctx, opts.EmbeddingModel, piece)
-		if err != nil {
-			return nil, fmt.Errorf("embedding chunk %d: %w", i, err)
-		}
 		chunks = append(chunks, Chunk{
 			ID:         fmt.Sprintf("%s#%d", doc.ID, i),
 			DocumentID: doc.ID,
-			Content:    piece,
-			Embedding:  vec,
+			Content:    piece.text,
+			Embedding:  embeddings[i],
 			Scope:      doc.Scope,
 			Ord:        i,
+			Metadata:   piece.meta,
 		})
 	}
 	return chunks, nil
+}
+
+// piece is one unit to embed: its text and any per-chunk metadata. A Go
+// document yields one piece per declaration; everything else is text chunked.
+type piece struct {
+	text string
+	meta map[string]string
+}
+
+// pieces splits a document into embeddable units. A Go source document is
+// split on its declarations so each chunk is a whole symbol with its package,
+// kind and line range preserved; any other document keeps the plain overlap
+// chunking. Only Go has a structural parser today, so no other language is
+// claimed to.
+func (p *Pipeline) pieces(doc *Document, opts BuildOptions) []piece {
+	if doc.Type == "go" || strings.HasSuffix(strings.ToLower(doc.Source), ".go") {
+		if syms, err := GoSymbols(doc.Source, doc.Content); err == nil && len(syms) > 0 {
+			out := make([]piece, 0, len(syms))
+			for _, s := range syms {
+				out = append(out, piece{text: s.Content, meta: s.Metadata()})
+			}
+			return out
+		}
+		// A file that does not parse cleanly falls back to text chunking so a
+		// malformed source never blocks indexing.
+	}
+	texts := Split(doc.Content, opts.ChunkSize, opts.Overlap)
+	out := make([]piece, len(texts))
+	for i, t := range texts {
+		out[i] = piece{text: t}
+	}
+	return out
+}
+
+// embedPieces embeds the pieces with a bounded pool of workers, using one
+// batched request per range when the server supports /api/embed and falling
+// back to one request per piece when it does not. It preserves input order,
+// honours context cancellation, and returns the first failure.
+func (p *Pipeline) embedPieces(ctx context.Context, model string, pieces []piece, concurrency, batch int) ([][]float32, error) {
+	out := make([][]float32, len(pieces))
+	if len(pieces) == 0 {
+		return out, nil
+	}
+	if concurrency <= 0 {
+		concurrency = 1
+	}
+	if batch <= 0 {
+		batch = 1
+	}
+	var useBatch atomic.Bool
+	useBatch.Store(batch > 1)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
+	fail := func(err error) {
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		mu.Unlock()
+		cancel()
+	}
+	// Each range is disjoint, so writing its slice of out is race-free.
+	embedRange := func(start, end int) error {
+		if useBatch.Load() {
+			inputs := make([]string, 0, end-start)
+			for i := start; i < end; i++ {
+				inputs = append(inputs, pieces[i].text)
+			}
+			vecs, err := p.Ollama.EmbedBatch(ctx, model, inputs)
+			if err == nil {
+				copy(out[start:end], vecs)
+				return nil
+			}
+			if !errors.Is(err, errEmbedBatchUnsupported) {
+				return err
+			}
+			// The server has no batch endpoint: stop trying it for the rest.
+			useBatch.Store(false)
+		}
+		for i := start; i < end; i++ {
+			v, err := p.Ollama.Embed(ctx, model, pieces[i].text)
+			if err != nil {
+				return err
+			}
+			out[i] = v
+		}
+		return nil
+	}
+
+	workers := concurrency
+	if workers > len(pieces) {
+		workers = len(pieces)
+	}
+	jobs := make(chan [2]int)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for span := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				if err := embedRange(span[0], span[1]); err != nil {
+					fail(err)
+					return
+				}
+			}
+		}()
+	}
+	for start := 0; start < len(pieces); start += batch {
+		end := start + batch
+		if end > len(pieces) {
+			end = len(pieces)
+		}
+		select {
+		case jobs <- [2]int{start, end}:
+		case <-ctx.Done():
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Persist builds a document and writes its chunks through the given store. It is
@@ -253,6 +412,7 @@ func (p *Pipeline) Persist(ctx context.Context, st *store.Store, doc *Document, 
 			Embedding:  c.Embedding,
 			Scope:      scope,
 			Ord:        c.Ord,
+			Metadata:   c.Metadata,
 		}
 	}
 	info := store.DocumentInfo{
@@ -267,5 +427,29 @@ func (p *Pipeline) Persist(ctx context.Context, st *store.Store, doc *Document, 
 	if err := st.SaveDocument(info, stored); err != nil {
 		return store.DocumentInfo{}, err
 	}
+	// Record the embedding identity so retrieval knows which collection this
+	// data belongs to and can detect a model or dimension change.
+	recordEmbeddingIdentity(st, opts.EmbeddingModel, stored)
 	return info, nil
+}
+
+// recordEmbeddingIdentity stores the model, vector dimension and payload
+// version the freshly embedded chunks were produced with. The value is only
+// written when the chunks carry a usable embedding, so a failed embedding can
+// never record a bogus dimension. Writes are best-effort: the authoritative
+// copy still lives on the chunks themselves.
+func recordEmbeddingIdentity(st *store.Store, model string, chunks []store.Chunk) {
+	dim := 0
+	for _, c := range chunks {
+		if len(c.Embedding) > 0 {
+			dim = len(c.Embedding)
+			break
+		}
+	}
+	if dim <= 0 || model == "" {
+		return
+	}
+	_ = st.SetKV("embeddingModel", model)
+	_ = st.SetKV("embeddingDim", strconv.Itoa(dim))
+	_ = st.SetKV("embeddingVersion", strconv.Itoa(EmbeddingVersion))
 }

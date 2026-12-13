@@ -183,6 +183,11 @@ func receiverName(e ast.Expr) string {
 	return ""
 }
 
+// ReceiverName renders a method receiver type as a stable string (for example
+// "*Worker[T]"). It is exported so the RAG symbol index shares exactly the same
+// receiver naming as the structure report instead of diverging.
+func ReceiverName(e ast.Expr) string { return receiverName(e) }
+
 // Do not surface URL credentials, control characters, or arbitrary string literals as imports.
 func safeImport(s string) bool {
 	if s == "" || len(s) > 512 || strings.HasPrefix(s, "/") || strings.Contains(s, "..") {

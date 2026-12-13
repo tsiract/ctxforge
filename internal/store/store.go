@@ -45,7 +45,9 @@ type DocumentInfo struct {
 	Metadata  map[string]string `json:"metadata,omitempty"`
 }
 
-// Chunk is one embedded piece of a document.
+// Chunk is one embedded piece of a document. Metadata, when set, is merged
+// over the document metadata for that chunk row only, so a chunk can carry its
+// own provenance (e.g. a Go symbol's kind and line range) without a join.
 type Chunk struct {
 	ID         string
 	DocumentID string
@@ -53,6 +55,22 @@ type Chunk struct {
 	Embedding  []float32
 	Scope      Scope
 	Ord        int
+	Metadata   map[string]string
+}
+
+// ChunkRecord is a chunk read back from the store, with its decoded embedding,
+// scope and the provenance denormalized onto the row. It is what retrieval
+// hydrates a vector hit into.
+type ChunkRecord struct {
+	ID         string
+	DocumentID string
+	Content    string
+	Embedding  []float32
+	Scope      Scope
+	Ord        int
+	Source     string
+	Type       string
+	Metadata   map[string]string
 }
 
 // Hit is a scored search result. Source and Type are read from the chunk row
@@ -101,6 +119,8 @@ func Open(path string) (*Store, error) {
 	// Migrate databases created before newer columns existed.
 	for _, m := range []struct{ table, column, ddl string }{
 		{"documents", "metadata", "metadata TEXT NOT NULL DEFAULT '{}'"},
+		{"documents", "vector_status", "vector_status TEXT NOT NULL DEFAULT 'pending'"},
+		{"documents", "vector_at", "vector_at TEXT NOT NULL DEFAULT ''"},
 		{"chunks", "source", "source TEXT NOT NULL DEFAULT ''"},
 		{"chunks", "type", "type TEXT NOT NULL DEFAULT ''"},
 		{"chunks", "metadata", "metadata TEXT NOT NULL DEFAULT '{}'"},
@@ -237,12 +257,29 @@ func (s *Store) SaveDocument(doc DocumentInfo, chunks []Chunk) error {
 			Ord:        int64(i),
 			Source:     doc.Source,
 			Type:       doc.Type,
-			Metadata:   encodeMetadata(doc.Metadata),
+			Metadata:   encodeMetadata(mergeMetadata(doc.Metadata, c.Metadata)),
 		}); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+// mergeMetadata copies the document metadata and overlays the chunk's own
+// entries, returning the document map unchanged when there is nothing to merge
+// (so the common case allocates nothing).
+func mergeMetadata(doc, chunk map[string]string) map[string]string {
+	if len(chunk) == 0 {
+		return doc
+	}
+	out := make(map[string]string, len(doc)+len(chunk))
+	for k, v := range doc {
+		out[k] = v
+	}
+	for k, v := range chunk {
+		out[k] = v
+	}
+	return out
 }
 
 // ListDocuments returns every indexed document, newest first.
@@ -290,6 +327,104 @@ func (s *Store) CountChunks() (int, error) {
 	return int(n), err
 }
 
+// EmbeddingDim returns the dimension of a stored embedding, or 0 when no chunk
+// carries one. It lets the vector index learn the dimension from existing data
+// instead of embedding a probe.
+func (s *Store) EmbeddingDim() (int, error) {
+	buf, err := s.q.FirstEmbedding(context.Background())
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return len(buf) / 4, nil
+}
+
+// AllChunks returns every chunk with its decoded embedding and provenance. It
+// is the source for lexical scoring and for the vector-index sync.
+func (s *Store) AllChunks() ([]ChunkRecord, error) {
+	rows, err := s.q.ListChunks(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return chunkRecords(rows), nil
+}
+
+// ChunksByIDs returns the chunks with the given ids, so a vector hit can be
+// hydrated with its authoritative content and scope. An empty list returns
+// nothing without querying.
+func (s *Store) ChunksByIDs(ids []string) ([]ChunkRecord, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.q.ChunksByIDs(context.Background(), ids)
+	if err != nil {
+		return nil, err
+	}
+	return chunkRecords(rows), nil
+}
+
+// ChunksByDocument returns a document's chunks in reading order, so the sync
+// and context expansion can walk a document without a join.
+func (s *Store) ChunksByDocument(documentID string) ([]ChunkRecord, error) {
+	rows, err := s.q.ChunksByDocument(context.Background(), documentID)
+	if err != nil {
+		return nil, err
+	}
+	return chunkRecords(rows), nil
+}
+
+func chunkRecords(rows []sqlcgen.Chunk) []ChunkRecord {
+	out := make([]ChunkRecord, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, ChunkRecord{
+			ID:         c.ID,
+			DocumentID: c.DocumentID,
+			Content:    c.Content,
+			Embedding:  decodeEmbedding(c.Embedding),
+			Scope:      Scope{ID: c.ScopeID, Roles: decodeRoles(c.ScopeRoles)},
+			Ord:        int(c.Ord),
+			Source:     c.Source,
+			Type:       c.Type,
+			Metadata:   decodeMetadata(c.Metadata),
+		})
+	}
+	return out
+}
+
+// SetDocumentVectorStatus records whether a document's chunks are in the vector
+// index, so a sync pass can resume and a failed upsert can be retried.
+func (s *Store) SetDocumentVectorStatus(id, status, at string) error {
+	return s.q.SetDocumentVectorStatus(context.Background(), sqlcgen.SetDocumentVectorStatusParams{
+		VectorStatus: status,
+		VectorAt:     at,
+		ID:           id,
+	})
+}
+
+// DocumentsByVectorStatus returns the documents whose vector-sync state equals
+// status, oldest id first. The sync pass reads "pending" and "error" documents.
+func (s *Store) DocumentsByVectorStatus(status string) ([]DocumentInfo, error) {
+	rows, err := s.q.ListDocumentsByVectorStatus(context.Background(), status)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DocumentInfo, 0, len(rows))
+	for _, d := range rows {
+		out = append(out, DocumentInfo{
+			ID:        d.ID,
+			Source:    d.Source,
+			Type:      d.Type,
+			Scope:     Scope{ID: d.ScopeID, Roles: decodeRoles(d.ScopeRoles)},
+			Chunks:    int(d.Chunks),
+			CreatedAt: d.CreatedAt,
+			Metadata:  decodeMetadata(d.Metadata),
+		})
+	}
+	return out, nil
+}
+
 // Search ranks chunks by cosine similarity, honoring scope roles. Each hit
 // carries its denormalized source, type and metadata. It reads a single table
 // with no join, so retrieval cost is linear in chunk count.
@@ -300,7 +435,7 @@ func (s *Store) Search(query []float32, roles []string, limit int) ([]Hit, error
 	}
 	hits := []Hit{}
 	for _, c := range rows {
-		if !authorized(roles, decodeRoles(c.ScopeRoles)) {
+		if !Authorized(roles, decodeRoles(c.ScopeRoles)) {
 			continue
 		}
 		score := cosine(query, decodeEmbedding(c.Embedding))
@@ -324,9 +459,12 @@ func (s *Store) Search(query []float32, roles []string, limit int) ([]Hit, error
 	return hits, nil
 }
 
-// authorized reports whether any of the user's roles grants access to a scope.
-// An empty scope role list means the content is public.
-func authorized(userRoles, scopeRoles []string) bool {
+// Authorized reports whether any of the user's roles grants access to a scope.
+// An empty scope role list means the content is public. An empty user role list
+// grants access only to public content. The vector store applies the same rule
+// as a coarse filter, but it is never trusted alone: retrieval revalidates the
+// authoritative SQLite scope with this function before returning content.
+func Authorized(userRoles, scopeRoles []string) bool {
 	if len(scopeRoles) == 0 {
 		return true
 	}

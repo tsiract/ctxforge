@@ -77,11 +77,49 @@ trackers — into a local knowledge store and serves it back with citations.
 ctxforge rag upload --file design.pdf --scope "internal:admin"
 ctxforge rag upload --file diagram.png --type image --ollama http://127.0.0.1:11434
 ctxforge rag query --text "how to deploy" --roles "admin,ops"
+ctxforge rag sync                                              # migrate existing SQLite embeddings into Qdrant
 ```
 
 Retrieval is always role-scoped: an empty scope role list means public. Each hit
 returns `DocumentID`, `source`, `type`, `metadata` and `Score` so it can be
 cited. Plain image→text OCR is the default; the vision model is opt-in.
+
+Retrieval is **hybrid**: a dense vector ranking and a chunk-level lexical BM25
+ranking are fused with Reciprocal Rank Fusion, then filtered by scope,
+deduplicated and expanded with neighbouring chunks (bounded by a context
+budget). Exact identifier matches get a deterministic nudge so a symbol lookup
+such as `DeleteDocument` beats a fuzzy one. No LLM runs during retrieval.
+
+### Vector index: Qdrant (optional)
+
+Dense vectors live in a local **Qdrant** instance when it is enabled; the
+authoritative documents, chunks, metadata, scope and provenance always stay in
+SQLite, and Qdrant payloads hold only the identifiers and the fields needed to
+filter. Enable it in `ctxforge.config.json`:
+
+```json
+{
+  "qdrant": { "enabled": true, "host": "127.0.0.1", "port": 6334, "tls": false }
+}
+```
+
+```sh
+make qdrant-up     # start Qdrant via docker-compose (persistent storage under .qdrant/, gitignored)
+make qdrant-down   # stop it
+ctxforge rag sync  # migrate existing SQLite embeddings into Qdrant without regenerating them
+```
+
+`rag sync` is resumable and idempotent: it reads the existing embedding BLOBs,
+validates their dimension against the collection, keeps the same chunk
+identities (deterministic point IDs), and upserts without re-embedding. It never
+silently skips a record — failures are reported and retried on the next run.
+SQLite embeddings are kept during the migration and rollback period.
+
+Every collection is keyed by embedding model, dimension and index version
+(`ctxforge_<model>_<dim>_v<version>`), so changing the model or dimension opens a
+separate collection instead of mixing incompatible vectors. When Qdrant is not
+reachable, `serve` answers from SQLite and records a `vector.unavailable`
+degraded event rather than pretending retrieval succeeded.
 
 ### Tracker connectors
 
@@ -167,10 +205,19 @@ a file that already exists is left untouched. A **real environment variable
 always wins** over a line in `ctxforge.env`.
 
 `ctxforge.config.json` holds the shared shape — `{"host","port","webPort","e2ePort"}`
-(host `127.0.0.1`, port `7717`, web `5173`, e2e `7718`). `ctxforge.env` starts as
-a commented template — `OLLAMA_URL` and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_
-tokens, plus a commented `CTXFORGE_PIN` and `CTXFORGE_API_KEY` you can uncomment
-to bypass the serve prompt.
+(host `127.0.0.1`, port `7717`, web `5173`, e2e `7718`), plus two optional
+blocks a fresh scaffold leaves at their off/neutral defaults:
+
+- `"qdrant"` — `{"enabled":false,"host":"127.0.0.1","port":6334,"tls":false}`.
+  Turn it on to index vectors in a local Qdrant; leave it off to stay on SQLite.
+- `"retrieval"` — the hybrid knobs (`topK`, `denseLimit`, `lexicalLimit`,
+  `denseWeight`, `lexicalWeight`, `rrfK`, `expand`, `neighborRadius`,
+  `contextBudget`). Omitted fields keep their built-in defaults.
+
+`ctxforge.env` starts as a commented template — `OLLAMA_URL`, the
+JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens, a `QDRANT_API_KEY` for an
+authenticated Qdrant, plus a commented `CTXFORGE_PIN` and `CTXFORGE_API_KEY` you
+can uncomment to bypass the serve prompt.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |

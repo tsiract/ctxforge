@@ -378,7 +378,7 @@ func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, body 
 	if err != nil {
 		return err
 	}
-	hits, err := s.store.Search(vec, body.Roles, 5)
+	hits, err := s.searchKnowledge(ctx, truncate(query, 4000), vec, body.Roles, "", 5)
 	if err != nil {
 		return err
 	}

@@ -41,6 +41,19 @@ if ! command -v air >/dev/null 2>&1; then
 	exit 1
 fi
 
+# Start the local Qdrant when the served project enables it. It is optional: a
+# disabled vector index keeps the SQLite brute-force path, so this stays a
+# no-op (and no Docker is required) unless the project opts in.
+qdrant_enabled=$(CTXFORGE_CFG="$project/ctxforge.config.json" node -e 'const fs=require("fs");let e=false;try{e=!!(JSON.parse(fs.readFileSync(process.env.CTXFORGE_CFG,"utf8")).qdrant||{}).enabled}catch{};process.stdout.write(e?"1":"0")' 2>/dev/null || echo 0)
+if [ "$qdrant_enabled" = "1" ]; then
+	if command -v docker >/dev/null 2>&1; then
+		echo "Starting Qdrant (docker compose up -d qdrant)..."
+		docker compose up -d qdrant >/dev/null 2>&1 || echo "warning: could not start Qdrant; the server will degrade to SQLite" >&2
+	else
+		echo "warning: qdrant.enabled is set but docker is not installed; the server will degrade to SQLite" >&2
+	fi
+fi
+
 # Backend: air rebuilds and restarts the server; the extra args after `--` are
 # passed straight to the binary, so the port and the served project are honoured.
 mkdir -p build

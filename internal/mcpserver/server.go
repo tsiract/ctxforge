@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/retrieval"
 	"github.com/tsiract/ctxforge/internal/store"
 )
 
@@ -36,6 +37,11 @@ type Config struct {
 	EmbeddingModel string
 	APIBase        string // external Context API base URL, surfaced by the context_api tool
 	Root           string
+	// Searcher is the shared retrieval pipeline. When set (serve reuses one
+	// searcher for the UI, /api, /v1 and MCP), search_context routes through it;
+	// when nil the MCP server falls back to the SQLite brute-force path, which
+	// keeps a standalone `ctxforge mcp` and direct-construction tests working.
+	Searcher *retrieval.Searcher
 }
 
 // Server answers MCP requests against the local knowledge store.
@@ -45,6 +51,7 @@ type Server struct {
 	embedModel string
 	apiBase    string
 	root       string
+	searcher   *retrieval.Searcher
 	ownsStore  bool
 }
 
@@ -90,6 +97,7 @@ func newServer(st *store.Store, cfg Config) *Server {
 		embedModel: model,
 		apiBase:    strings.TrimRight(base, "/"),
 		root:       cfg.Root,
+		searcher:   cfg.Searcher,
 	}
 }
 
@@ -308,6 +316,20 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 	vec, err := s.pipeline.Ollama.Embed(ctx, s.embedModel, args.Query)
 	if err != nil {
 		return toolError("embedding query failed: " + err.Error())
+	}
+	// Prefer the shared hybrid pipeline; fall back to the SQLite brute-force
+	// path when this server was constructed without a searcher.
+	if s.searcher != nil {
+		hits, _, serr := s.searcher.Search(ctx, retrieval.Request{
+			Vector: vec,
+			Text:   args.Query,
+			Roles:  args.Roles,
+			Limit:  args.Limit,
+		})
+		if serr != nil {
+			return toolError(serr.Error())
+		}
+		return textResult(formatHits(hits))
 	}
 	hits, err := s.store.Search(vec, args.Roles, args.Limit)
 	if err != nil {

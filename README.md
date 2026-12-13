@@ -34,7 +34,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 
 - **Reverse-engineering pattern (REA-aligned).** Every claim is labeled observed, inferred or unknown, and traced through a finding ledger and an index/wiring layer. It covers a source repository or a **shipped build with no source** — executables, libraries, installers and game archives — including bringing an **Xbox Series title to PC** through a compatibility layer such as LarpCity.
 - **Deterministic facts.** `extract` reports languages, frameworks, manifests, platforms and source-less artifacts without ever running project code; `search` and `pack` turn that into a bounded, citeable reading set.
-- **RAG with citations.** Index files, PDFs, images (plain OCR by default, vision opt-in) and Jira/Confluence/GitHub/GitLab/Trello tickets into one local store, retrieved **role-scoped** with provenance on every hit.
+- **Hybrid code RAG with citations.** Index files, PDFs, images (plain OCR by default, vision opt-in), Go symbols and Jira/Confluence/GitHub/GitLab/Trello tickets into one local store. Retrieval fuses dense vectors with lexical BM25 (Reciprocal Rank Fusion), is **role-scoped**, expands with surrounding context, and carries provenance on every hit. Vectors use an optional local **Qdrant**; SQLite stays authoritative, so a query still answers — visibly degraded — when Qdrant is down.
 - **One server, three faces.** `ctxforge serve` serves the web UI (`/api` + SPA), the machine Context API (`/v1`) and **MCP over HTTP (`/mcp`)** from one process and one SQLite connection; `ctxforge mcp` serves the same MCP dispatcher over stdio for a client that launches the process itself.
 - **External skills, not more skills.** Context Forge ships one skill and recommends the rest. `ctxforge skills suggest` detects when a project needs a source-less reverse (**REA**), a **Rust port** (**Rust Anything**), a **Figma** read, live **Jira/Confluence/GitHub** access, or an editor bridge for a **Unity**, **Unreal**, **Godot** or **Qt** app, and points you at the third-party skill or MCP server to install. It installs and runs none of them.
 - **Upgrade-only "re-write to" planner.** A four-column board (Evaluate → Todo → In Progress → Done) that only offers a migration to a more optimized stack and never a downgrade. It plans, and rewrites no code.
@@ -113,6 +113,9 @@ Context Forge builds on the work of others.
 **Built with**
 
 - [Ollama](https://github.com/ollama/ollama) — local embeddings, chat and vision.
+- [Qdrant](https://qdrant.tech/) (optional, self-hosted via
+  [go-client](https://github.com/qdrant/go-client)) — the local vector index for
+  hybrid retrieval. Keep SQLite as the authoritative store; no cloud vectors.
 - [sqlc](https://github.com/sqlc-dev/sqlc) and
   [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) — type-safe SQL over
   pure-Go SQLite, no cgo.

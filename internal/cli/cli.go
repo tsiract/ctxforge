@@ -46,6 +46,8 @@ import (
 	"github.com/tsiract/ctxforge/internal/gostructure"
 	"github.com/tsiract/ctxforge/internal/rag"
 	"github.com/tsiract/ctxforge/internal/repository"
+	"github.com/tsiract/ctxforge/internal/retrieval"
+	"github.com/tsiract/ctxforge/internal/vector"
 )
 
 const (
@@ -2139,6 +2141,28 @@ func defaultStorePath(root string) string {
 	return filepath.Join(root, ".ai-context", "ctxforge.db")
 }
 
+// qdrantAPIKey reads the optional Qdrant API key from the environment. It is a
+// secret, so it lives in ctxforge.env (loaded earlier) rather than in
+// ctxforge.config.json.
+func qdrantAPIKey() string {
+	return strings.TrimSpace(os.Getenv("CTXFORGE_QDRANT_API_KEY"))
+}
+
+// openVectorStore builds the optional Qdrant-backed vector store from the
+// project configuration. It returns nil when Qdrant is disabled, so the caller
+// keeps the built-in SQLite brute-force path.
+func openVectorStore(qc config.Qdrant) (vector.Store, error) {
+	if !qc.Enabled {
+		return nil, nil
+	}
+	return vector.NewQdrant(vector.QdrantConfig{
+		Host:   qc.Host,
+		Port:   qc.Port,
+		APIKey: qdrantAPIKey(),
+		UseTLS: qc.TLS,
+	})
+}
+
 // openRAG resolves the shared store and a pipeline for the local RAG commands.
 func openRAG(storePath, ollamaURL string) (*store.Store, *rag.Pipeline, error) {
 	if storePath == "" {
@@ -2159,7 +2183,7 @@ func openRAG(storePath, ollamaURL string) (*store.Store, *rag.Pipeline, error) {
 
 func ragCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query ...")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync ...")
 		return 2
 	}
 	switch args[0] {
@@ -2177,6 +2201,8 @@ func ragCommand(args []string, out, errOut io.Writer) int {
 		return ragTicket(args[1:], out, errOut, "trello")
 	case "query":
 		return ragQuery(args[1:], out, errOut)
+	case "sync":
+		return ragSync(args[1:], out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unsupported rag command %q\n", args[0])
 		return 2
@@ -2459,6 +2485,118 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// ragSync migrates the embeddings already stored in SQLite into the local
+// Qdrant collection. It never regenerates an embedding: it copies the existing
+// vector, keeps the chunk id, and reuses the deterministic point id, so reruns
+// are idempotent and a rerun after an interruption resumes where it stopped.
+// The SQLite embeddings are left untouched, so this is safe to roll back.
+func ragSync(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag sync", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	model := flags.String("model", "", "embedding model (default: the stored setting, then nomic-embed-text)")
+	batch := flags.Int("batch", 256, "vectors per Qdrant upsert batch")
+	maxDocs := flags.Int("max", 0, "stop after N documents; 0 syncs all (resumable)")
+	verify := flags.Bool("verify", true, "verify point counts and a sample retrieval afterwards")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag sync [--store FILE] [--model NAME] [--batch N] [--max N] [--verify=false] [--root DIR]")
+		fmt.Fprintln(errOut, "Copies existing SQLite embeddings into the local Qdrant collection; requires qdrant.enabled in ctxforge.config.json.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	if !cfg.Qdrant.Enabled {
+		fmt.Fprintln(errOut, "Qdrant is disabled: set \"qdrant\": {\"enabled\": true} in ctxforge.config.json")
+		return 2
+	}
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	vec, err := openVectorStore(cfg.Qdrant)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer vec.Close()
+
+	modelName := *model
+	if modelName == "" {
+		if v, kerr := st.GetKV("embeddingModel", ""); kerr == nil && v != "" {
+			modelName = v
+		}
+	}
+	if modelName == "" {
+		modelName = "nomic-embed-text"
+	}
+	// Reuse the searcher's collection resolution so the CLI and the server
+	// always address the same collection for a given model and dimension.
+	searcher := retrieval.NewSearcher(st, vec, cfg.Retrieval.Pipeline(), func() string { return modelName })
+	coll, ok := searcher.Collection()
+	if !ok {
+		fmt.Fprintln(errOut, "No SQLite embeddings found to migrate. Index a document first.")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	sy := rag.NewSync(st, vec, coll)
+	if err := sy.Ensure(ctx); err != nil {
+		fmt.Fprintln(errOut, "reach Qdrant: ", err)
+		return 1
+	}
+	report, err := sy.Migrate(ctx, rag.SyncOptions{BatchSize: *batch, MaxDocuments: *maxDocs})
+	if report.DurationSecs != "" || report.Scanned > 0 {
+		fmt.Fprintf(out, "Synced %d/%d documents, %d points upserted, %d chunks skipped\n",
+			report.DocumentsSynced, report.Scanned, report.PointsUpserted, report.SkippedChunks)
+		fmt.Fprintf(out, "Collection: %s (dim=%d, model=%s)\n", coll.Name, coll.Dim, coll.Model)
+		fmt.Fprintf(out, "SQLite chunks: %d, Qdrant points: %d, duration: %s\n",
+			report.SQLiteChunks, report.VectorCount, report.DurationSecs)
+	}
+	if len(report.Failures) > 0 {
+		for _, f := range report.Failures {
+			fmt.Fprintln(errOut, "  failed:", f)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if len(report.Failures) > 0 {
+		return 1
+	}
+	if *verify {
+		res, verr := sy.Verify(ctx, 5)
+		if verr != nil {
+			fmt.Fprintln(errOut, "verify: ", verr)
+			return 1
+		}
+		if !res.Match {
+			fmt.Fprintf(errOut, "Verification failed: SQLite has %d chunks but Qdrant has %d points (missed: %v)\n",
+				res.SQLiteChunks, res.VectorCount, res.SampleMissed)
+			return 1
+		}
+		fmt.Fprintf(out, "Verified: %d chunks match, sample retrieval ok\n", res.SQLiteChunks)
+	}
+	return 0
+}
+
 // detectDocType guesses a document type from a file extension.
 func detectDocType(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -2466,6 +2604,10 @@ func detectDocType(name string) string {
 		return "pdf"
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
 		return "image"
+	case ".go":
+		// The pipeline indexes a Go file by symbol (function, method, type,
+		// interface, constant, variable) instead of plain text chunks.
+		return "go"
 	default:
 		return "text"
 	}
@@ -2557,6 +2699,8 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	// given, its host and port become the defaults (unless a flag set them
 	// explicitly) and its ctxforge.env is loaded too, so the config travels with
 	// the project rather than the working directory.
+	qCfg := cfg.Qdrant
+	rCfg := cfg.Retrieval
 	if root != "." {
 		projCfg, perr := config.Load(root)
 		if perr != nil {
@@ -2569,6 +2713,8 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		if !flagSet(flags, "port") {
 			*port = projCfg.Port
 		}
+		qCfg = projCfg.Qdrant
+		rCfg = projCfg.Retrieval
 		config.LoadEnvFile(root)
 	}
 	// The API key may come from the project's ctxforge.env, loaded just above, so
@@ -2612,12 +2758,18 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	srv, err := server.New(server.Config{
-		Root:      root,
-		Addr:      addr,
-		PIN:       pin,
-		APIKey:    strings.TrimSpace(*key),
-		OllamaURL: *ollama,
-		StorePath: storePath,
+		Root:          root,
+		Addr:          addr,
+		PIN:           pin,
+		APIKey:        strings.TrimSpace(*key),
+		OllamaURL:     *ollama,
+		StorePath:     storePath,
+		QdrantEnabled: qCfg.Enabled,
+		QdrantHost:    qCfg.Host,
+		QdrantPort:    qCfg.Port,
+		QdrantTLS:     qCfg.TLS,
+		QdrantAPIKey:  qdrantAPIKey(),
+		Retrieval:     rCfg.Pipeline(),
 	})
 	if err != nil {
 		fmt.Fprintln(errOut, err)

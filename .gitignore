@@ -11,6 +11,10 @@
 # air hot-reload working directory for `make dev`.
 /.air/
 
+# Local Qdrant persistent storage (docker-compose.yml). The vector index is a
+# rebuildable cache, so its on-disk data is never committed.
+/.qdrant/
+
 # Frontend dependencies and caches. The built UI in internal/webui/dist is
 # committed so `go build` and `go embed` work without a Node toolchain.
 web/node_modules/

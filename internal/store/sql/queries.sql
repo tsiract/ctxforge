@@ -6,9 +6,20 @@ SELECT id, source, type, scope_id, scope_roles, chunks, created_at, metadata
 FROM documents
 ORDER BY created_at DESC, id ASC;
 
+-- name: ListDocumentsByVectorStatus :many
+SELECT id, source, type, scope_id, scope_roles, chunks, created_at, metadata, vector_status, vector_at
+FROM documents
+WHERE vector_status = ?
+ORDER BY id ASC;
+
+-- name: SetDocumentVectorStatus :exec
+UPDATE documents SET vector_status = ?, vector_at = ? WHERE id = ?;
+
 -- name: UpsertDocument :exec
-INSERT INTO documents (id, source, type, scope_id, scope_roles, chunks, created_at, metadata)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+-- Any write invalidates the document's vector-sync state: it is marked pending
+-- so the next sync pass re-indexes it, and a stale point can never be trusted.
+INSERT INTO documents (id, source, type, scope_id, scope_roles, chunks, created_at, metadata, vector_status, vector_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '')
 ON CONFLICT(id) DO UPDATE SET
   source = excluded.source,
   type = excluded.type,
@@ -16,7 +27,9 @@ ON CONFLICT(id) DO UPDATE SET
   scope_roles = excluded.scope_roles,
   chunks = excluded.chunks,
   created_at = excluded.created_at,
-  metadata = excluded.metadata;
+  metadata = excluded.metadata,
+  vector_status = 'pending',
+  vector_at = '';
 
 -- name: DeleteDocument :exec
 DELETE FROM documents WHERE id = ?;
@@ -32,8 +45,24 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 SELECT id, document_id, content, embedding, scope_id, scope_roles, ord, source, type, metadata
 FROM chunks;
 
+-- name: ChunksByIDs :many
+SELECT id, document_id, content, embedding, scope_id, scope_roles, ord, source, type, metadata
+FROM chunks
+WHERE id IN (sqlc.slice('ids'));
+
+-- name: ChunksByDocument :many
+SELECT id, document_id, content, embedding, scope_id, scope_roles, ord, source, type, metadata
+FROM chunks
+WHERE document_id = ?
+ORDER BY ord ASC;
+
 -- name: CountChunks :one
 SELECT COUNT(*) FROM chunks;
+
+-- name: FirstEmbedding :one
+-- The embedding of one already-embedded chunk, so the vector index can learn
+-- the vector dimension without embedding a probe.
+SELECT embedding FROM chunks WHERE length(embedding) > 0 LIMIT 1;
 
 -- name: GetKV :one
 SELECT value FROM kv WHERE key = ?;

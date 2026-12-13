@@ -14,6 +14,7 @@ import (
 
 	"github.com/tsiract/ctxforge/internal/extract"
 	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/retrieval"
 	"github.com/tsiract/ctxforge/internal/store"
 )
 
@@ -181,12 +182,35 @@ func (s *Server) handleDocuments(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteDocument(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if err := s.searcher.DropDocument(r.Context(), id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	if err := s.store.DeleteDocument(id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.searcher.Invalidate()
 	s.record("knowledge.delete", "delete document", "done", id, "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// syncDocumentVectors pushes a freshly indexed document into the vector store
+// when it is enabled, so a new document is searchable without waiting for a
+// full migration. A failure is recorded, not fatal: the document stays
+// pending/error and a later `ctxforge rag sync` retries it.
+func (s *Server) syncDocumentVectors(ctx context.Context, docID string) {
+	if !s.searcher.VectorEnabled() {
+		return
+	}
+	coll, ok := s.searcher.Collection()
+	if !ok {
+		return
+	}
+	sy := rag.NewSync(s.store, s.searcher.Vector(), coll)
+	if _, err := sy.Document(ctx, docID, 0); err != nil {
+		s.record("vector.sync", "vector sync failed", "error", docID, err.Error())
+	}
 }
 
 // process builds chunks and persists a document using the configured OCR engine.
@@ -207,7 +231,15 @@ func (s *Server) processWith(ctx context.Context, doc *rag.Document, ocrEngine s
 		ocrEngine = "plain"
 	}
 	opts.OCREngine = ocrEngine
-	return s.pipeline.Persist(ctx, s.store, doc, opts)
+	info, err := s.pipeline.Persist(ctx, s.store, doc, opts)
+	if err != nil {
+		return info, err
+	}
+	// Push the new chunks into the vector index so the document is searchable
+	// immediately; a failure is recorded and left pending for `rag sync`.
+	s.syncDocumentVectors(ctx, doc.ID)
+	s.searcher.Invalidate()
+	return info, nil
 }
 
 type addTextRequest struct {
@@ -330,9 +362,32 @@ func engineLabel(engine string) string {
 }
 
 type queryRequest struct {
-	Text  string   `json:"text"`
-	Roles []string `json:"roles"`
-	Limit int      `json:"limit"`
+	Text    string   `json:"text"`
+	Roles   []string `json:"roles"`
+	ScopeID string   `json:"scopeId,omitempty"`
+	Limit   int      `json:"limit"`
+}
+
+// searchKnowledge runs the unified retrieval pipeline: the Qdrant-backed
+// hybrid index when it is enabled and reachable, and the SQLite brute-force
+// path otherwise. A degraded answer (the vector store was configured but
+// unreachable) is recorded as an event rather than being hidden, so retrieval
+// never silently pretends the vector index answered.
+func (s *Server) searchKnowledge(ctx context.Context, text string, vec []float32, roles []string, scopeID string, limit int) ([]store.Hit, error) {
+	hits, degraded, err := s.searcher.Search(ctx, retrieval.Request{
+		Vector:  vec,
+		Text:    text,
+		Roles:   roles,
+		ScopeID: scopeID,
+		Limit:   limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if degraded {
+		s.record("vector.unavailable", "vector search degraded to SQLite", "error", truncate(text, 80), "qdrant unreachable")
+	}
+	return hits, nil
 }
 
 func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
@@ -355,7 +410,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, fmt.Errorf("embedding query: %w", err))
 		return
 	}
-	hits, err := s.store.Search(vec, body.Roles, body.Limit)
+	hits, err := s.searchKnowledge(ctx, body.Text, vec, body.Roles, body.ScopeID, body.Limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

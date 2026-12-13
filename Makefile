@@ -1,4 +1,4 @@
-.PHONY: dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean
+.PHONY: dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
 GO ?= go
 NPM ?= npm
 GOLANGCI_LINT ?= golangci-lint
@@ -27,7 +27,12 @@ TOOLS := \
 # ctxforge.config.json owns the port); it defaults to this repository:
 #   make dev                       # backend + live-reload UI for ctxforge itself
 #   make dev PROJECT=/path/to/app  # develop the UI against another project
-dev:
+#
+# `dev` always stops a previously interrupted run first (`make kill`), then
+# starts the services the served project needs: when its ctxforge.config.json
+# enables qdrant, docker compose brings Qdrant up; otherwise only the backend
+# and the Vite UI start.
+dev: kill
 	@sh scripts/dev.sh $(PROJECT)
 
 # Run a ctxforge command straight from source, exactly like the built binary:
@@ -36,9 +41,21 @@ dev:
 ctxforge:
 	$(GO) run ./cmd/ctxforge $(ARGS)
 
-# The current workflow starts no background processes.
+# Stop only the processes this development workflow started: the air watcher,
+# the ctxforge dev binary, the Vite dev server and the project's Qdrant
+# container. It never touches an unrelated process on a similar port.
 kill:
-	@echo 'No Context Forge development processes to stop.'
+	@sh scripts/kill.sh
+
+# Start / stop the local Qdrant from docker-compose.yml (persistent storage
+# under .qdrant/, gitignored). Qdrant is optional: with "qdrant": {"enabled":
+# true} in ctxforge.config.json the server uses it, otherwise it uses SQLite.
+qdrant-up:
+	docker compose up -d qdrant
+	@echo 'Qdrant gRPC on 127.0.0.1:6334; set "qdrant": {"enabled": true} in ctxforge.config.json'
+
+qdrant-down:
+	docker compose down
 
 # Everyday gate: static checks (Go + TypeScript) + Go tests + frontend unit tests.
 check: lint lint-web test web-test

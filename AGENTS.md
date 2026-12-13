@@ -84,12 +84,14 @@ internal/
   mcpserver/             MCP server: stdio (`ctxforge mcp`) and HTTP (`/mcp` under serve)
   pack/                  bounded context document builder
   prompt/                tool-aware analysis prompt generation
-  rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors
+  rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors; SQLite->Qdrant sync; Go symbol indexing
   registry/              documented AI tool targets and their capabilities
   repository/            inventory
+  retrieval/             query side of RAG: hybrid dense+lexical (RRF) retrieval, scope revalidation, context expansion
   rewrite/               upgrade-only migration planner (curated catalog + Kanban board)
   server/                the one server: web UI + /api and machine Context API /v1 (ctxforge serve)
   similar/               lexical similarity search + concept lexicon
+  vector/                the vector-store abstraction, the Qdrant adapter and the in-memory store
   skillbundle/           skill packaging/export
   store/                 SQLite persistence (flat schema + sqlc)
     sql/                 schema.sql and queries.sql (source of truth)
@@ -198,12 +200,44 @@ tool directory (see §9 and §11).
 
 ---
 
-## 7. RAG & OCR rules
+## 7. RAG, the vector index & OCR rules
 
-- The vector system is **RAG**: extract → chunk → embed (Ollama) → store → cosine
-  search. Retrieval is always **role-scoped**.
-- **Authorization scoping** is enforced at the **chunk** level. An empty scope
-  role list means public. The same scope model is used by the API and MCP.
+- The vector system is **RAG**: extract → chunk → embed (Ollama) → store →
+  hybrid search. Retrieval is always **role-scoped**.
+- **Two stores, clear responsibilities.** SQLite is authoritative: documents,
+  chunks and their source text, metadata, scope/role permissions, source
+  provenance and index-synchronization state. **Qdrant** (optional, self-hosted,
+  official Go client over gRPC, **no cgo**) holds only the dense vectors and the
+  payload needed to filter — never a copy of the application database. A
+  retrieved point is resolved back to its authoritative chunk in SQLite.
+- **Retrieval is hybrid and deterministic.** Dense (Qdrant HNSW, cosine) and
+  lexical (chunk-level Okapi BM25, reusing `internal/similar` tokenization) are
+  fused with **Reciprocal Rank Fusion**, then filtered by scope, deduplicated and
+  expanded with neighbouring chunks under a context budget. No LLM call runs
+  during retrieval. The knobs live in the `retrieval` config block.
+- **Authorization scoping** is enforced at the **chunk** level, with an empty
+  scope role list meaning public. Qdrant payload filters cut candidates but are
+  **never** the security boundary: every hit is revalidated against the
+  authoritative SQLite scope, and neighbour expansion may not cross document,
+  repository or scope boundaries. The same scope model is used by the API and MCP.
+- **Embeddings are versioned.** A collection is keyed by embedding model,
+  dimension and index version (`ctxforge_<model>_<dim>_v<version>`); vectors from
+  incompatible models or dimensions are never mixed. Point IDs are a deterministic
+  function of the chunk id, so re-indexing a chunk updates its point in place. An
+  embedding change therefore lands in a separate collection — never a silent
+  overwrite.
+- **SQLite and Qdrant must not drift.** Each document carries a vector status;
+  pending/errored documents are retried (`ctxforge rag sync`, resumable and
+  idempotent) and SQLite embeddings are kept during the migration window. An
+  unavailable Qdrant degrades to SQLite and records a `vector.unavailable`
+  event — it never pretends retrieval succeeded.
+- **Code intelligence is Go-only for now.** Go AST indexing (no tree-sitter, no
+  cgo) records functions, methods, types, interfaces, constants and variables
+  with their package, receiver, symbol name, file path and line range, and
+  attaches the file's imports; `internal/githistory` supplies recency. A file
+  that does not parse falls back to text chunking rather than inventing
+  structure. Languages without a real parser keep conventional text chunking
+  until their support is implemented and tested.
 - **OCR has two engines:**
   - `plain` (default) — a local **image → text** engine (Tesseract via
     `internal/rag/ocr.go`). It extracts visible characters only.

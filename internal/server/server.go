@@ -21,6 +21,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -31,7 +32,9 @@ import (
 
 	"github.com/tsiract/ctxforge/internal/mcpserver"
 	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/retrieval"
 	"github.com/tsiract/ctxforge/internal/store"
+	"github.com/tsiract/ctxforge/internal/vector"
 	"github.com/tsiract/ctxforge/internal/webui"
 )
 
@@ -48,6 +51,19 @@ type Config struct {
 	APIKey    string // required for /v1 when Addr is not loopback
 	OllamaURL string // initial Ollama URL when no setting is stored
 	StorePath string // SQLite database path
+
+	// Qdrant* configure the optional local vector index. When QdrantEnabled is
+	// false (the default) retrieval uses the SQLite brute-force path, so a
+	// clean checkout and CI behave exactly as before.
+	QdrantEnabled bool
+	QdrantHost    string
+	QdrantPort    int
+	QdrantTLS     bool
+	QdrantAPIKey  string
+
+	// Retrieval tunes the hybrid pipeline (candidate limits, fusion weights,
+	// context budget). The zero value uses the package defaults.
+	Retrieval retrieval.Config
 }
 
 // Server holds the runtime state for both faces of the application.
@@ -60,6 +76,8 @@ type Server struct {
 	apiKey   string
 	store    *store.Store
 	pipeline *rag.Pipeline
+	searcher *retrieval.Searcher
+	vec      vector.Store
 	mcp      *mcpserver.Server
 	dist     fs.FS
 
@@ -100,6 +118,22 @@ func New(cfg Config) (*Server, error) {
 	if port != "" {
 		mcpBase += ":" + port
 	}
+	// The vector index is optional. When enabled, the connection is lazy, so an
+	// unreachable Qdrant does not stop startup; the searcher degrades to the
+	// SQLite brute-force path and reports that it did.
+	var vec vector.Store
+	if cfg.QdrantEnabled {
+		q, qerr := vector.NewQdrant(vector.QdrantConfig{
+			Host:   cfg.QdrantHost,
+			Port:   cfg.QdrantPort,
+			APIKey: cfg.QdrantAPIKey,
+			UseTLS: cfg.QdrantTLS,
+		})
+		if qerr != nil {
+			return nil, fmt.Errorf("configure qdrant: %w", qerr)
+		}
+		vec = q
+	}
 	s := &Server{
 		root:     cfg.Root,
 		addr:     cfg.Addr,
@@ -109,14 +143,17 @@ func New(cfg Config) (*Server, error) {
 		apiKey:   cfg.APIKey,
 		store:    st,
 		pipeline: rag.NewPipeline(ollamaURL),
-		mcp: mcpserver.NewWithStore(st, mcpserver.Config{
-			OllamaURL: ollamaURL,
-			APIBase:   mcpBase,
-			Root:      cfg.Root,
-		}),
+		vec:      vec,
 		dist:     dist,
 		sessions: map[string]time.Time{},
 	}
+	s.searcher = retrieval.NewSearcher(st, vec, cfg.Retrieval, s.embeddingModel)
+	s.mcp = mcpserver.NewWithStore(st, mcpserver.Config{
+		OllamaURL: ollamaURL,
+		APIBase:   mcpBase,
+		Root:      cfg.Root,
+		Searcher:  s.searcher,
+	})
 	// The process-ledger runner drains queued UI jobs (prompt submissions)
 	// whose due time has elapsed; the rewrite scheduler drives the tickets a
 	// user moved to Todo. Both share the server context.
@@ -131,6 +168,9 @@ func New(cfg Config) (*Server, error) {
 func (s *Server) Close() error {
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.vec != nil {
+		_ = s.vec.Close()
 	}
 	return s.store.Close()
 }
