@@ -8,6 +8,13 @@ Run `ctxforge extract --tag desktop-app [DIRECTORY]`. Record the markers: the Ta
 
 A Tauri or Electron application has two halves. Write both. The user sees the window. The operating system sees native file access, processes and permissions.
 
+## Variants: Qt and .NET
+
+The reading order above holds; only the evidence set changes.
+
+- **Qt** — read the qmake `.pro`/`.pri` project or the CMake target that calls `find_package(Qt…)`, the `*.qrc` resource files, the `*.ui` forms and the `qml/` modules. The project names the modules and targets; it does not prove which target ships or how a widget or QML binding behaves.
+- **.NET** — read the `.sln` and each `*.csproj`/`*.fsproj` for `TargetFramework` and `PackageReference`, and treat a managed PE (`*.dll`/`*.exe`) as metadata and CIL. A framework reference such as `Microsoft.WindowsDesktop.App.WPF` says which desktop stack is intended, not that every window is reachable.
+
 ## Where the behavior lives
 
 1. **Window and shell.** Windows, menus, tray, keyboard shortcuts, single-instance behavior, startup arguments, auto-start.

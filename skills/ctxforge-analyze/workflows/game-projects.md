@@ -6,6 +6,11 @@ Use this workflow when `ctxforge extract` reports a `game` kind, or when the use
 
 Run `ctxforge extract --tag game [DIRECTORY]`. Record the engine marker and its version when it is in configuration. Then list the scenes, levels, assets and data tables. A large asset folder is not a behavior: it is input to behavior.
 
+## Engine variants: Unity and Unreal
+
+- **Unity** — the engine version is in `ProjectSettings/ProjectVersion.txt`, scenes are `*.unity`, and package dependencies are in `Packages/manifest.json`. In a shipped build, a Mono `Assembly-CSharp.dll` still carries managed metadata; an IL2CPP build keeps `global-metadata.dat` and native `libil2cpp`. Read scene wiring, not the scene bytes.
+- **Unreal** — the engine association is in the `*.uproject`; modules are under `Source/`, settings under `Config/`, and assets under `Content/` (packaged as `.pak` in a build). Blueprints store logic as data: name the rule first, then read the graph as behavior, and mark anything you cannot read as unknown.
+
 ## Where the behavior lives
 
 1. **Game states.** Main menu, loading, playing, paused, failed, completed, and every transition with its trigger.

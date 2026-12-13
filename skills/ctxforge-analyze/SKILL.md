@@ -19,10 +19,10 @@ Three rules decide the quality of the work:
 
 ## Start with the Context Forge CLI
 
-The `ctxforge` binary is the first evidence source. It reports facts in the same way for every language: detected platforms, file languages, manifests, dependency groups, topic signals, documents and config files. It never parses, compiles or executes the project.
+The `ctxforge` binary is the first evidence source. It reports facts in the same way for every language: detected platforms, file languages, manifests, dependency groups, topic signals, documents and config files. It never compiles or executes the project.
 
 1. Run `ctxforge extract` on the approved root. Save the JSON output only when the user approves the path; the output file must not already exist.
-2. Use the result to pick workflows: `laravel` → `laravel-and-php-apps`, `mobile-app` → `mobile-apps`, `desktop-app` or `tauri` → `desktop-apps`, `game` → `game-projects`, `nodejs-backend` or `bun-project` or `aws-lambda` or a serverless marker → `nodejs-bun-and-serverless`, `react` or `svelte` or `vue` or `front-end` → `web-front-ends`, design or tracker evidence → `design-trackers-and-knowledge-tools`, `system` → `references/12-rebuild-blueprint.md`, deployment signals → `cicd-and-deployment`. A project can need several workflows; run the one per detected shape.
+2. Use the result to pick workflows: `laravel` → `laravel-and-php-apps`, `mobile-app` → `mobile-apps`, `desktop-app` or `tauri` or `qt` or `dotnet` → `desktop-apps`, `game` or `unity` or `unreal` → `game-projects`, `nodejs-backend` or `bun-project` or `aws-lambda` or a serverless marker → `nodejs-bun-and-serverless`, `react` or `svelte` or `vue` or `front-end` → `web-front-ends`, design or tracker evidence → `design-trackers-and-knowledge-tools`, `system` → `references/12-rebuild-blueprint.md`, deployment signals → `cicd-and-deployment`. A project can need several workflows; run the one per detected shape.
 3. Read `purpose` and `frameworks` before you open a source file. Both are inferences or declarations, not proof. Test them, then correct them in `product-overview.md`.
 4. Use `ctxforge extract --tag NAME` to confirm an expected technology. A missing tag is evidence of absence, not proof that the system changed.
 5. Use `ctxforge search --query TEXT` to find where a behavior, entity or message lives, and `ctxforge pack` to read a bounded set of files. Read `workflows/unfamiliar-codebase-orientation.md` when nobody on the team knows the code.

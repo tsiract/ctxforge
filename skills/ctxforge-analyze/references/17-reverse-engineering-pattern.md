@@ -47,6 +47,27 @@ Recognize the artifact's shape before choosing a tool, because the route changes
 | Apple bundle / Android APK | bundle/APK inventory and static references | declarations, resources |
 | Archive / packaged (`--compile`, `compile`) | archive extraction | member inventory, entry points |
 
+### Framework and runtime routes (Qt, Unity, Unreal, .NET)
+
+Four shapes recur in real repositories and shipped builds. They route the same
+way REA routes a target format: **read the marker, cite the evidence, then state
+what the marker does not prove.** `ctxforge extract` labels each with a platform
+`id` (`qt`, `unity`, `unreal`, `dotnet`) and the note it returns; the routes below
+add what to inspect and what stays unknown.
+
+| Shape | Route | Evidence you can cite | What it does not prove |
+| --- | --- | --- | --- |
+| Qt desktop application | Qt project, resource and form inspection | `*.pro` / `*.pri` (qmake) or a CMake target with `find_package(Qt…)`; `*.qrc` resources; `*.ui` forms; `qml/` modules; translation files | widget or QML behavior, which targets are actually built, or the installed Qt version |
+| Unity project or build | IL2CPP / Mono and asset inspection | `ProjectSettings/ProjectVersion.txt`, `Assets/`, `Packages/manifest.json`, `*.unity` scenes; for a build, `Assembly-CSharp.dll` (Mono) or `global-metadata.dat` (IL2CPP) read as bytes | gameplay rules, scene wiring or serialized values without reading the assets |
+| Unreal project or build | descriptor, module and asset inspection | `*.uproject` / `*.uplugin`, the engine association, `Source/` modules, `Config/`, and the `Content/` asset or `.pak` inventory | Blueprint or gameplay logic, map layout, or cooked asset contents |
+| .NET project, solution or assembly | managed-assembly inspection | `*.sln`, `*.csproj` / `*.fsproj` / `*.vbproj` with `TargetFramework` and `PackageReference`; from a managed PE, type and method metadata, CIL and embedded resources | runtime behavior, whether a declared package is used, or which build shape (web, desktop, service) ships |
+
+Newer runtime variants route through the same marker: `global-metadata.dat`
+alone is an IL2CPP Unity build; `.pak`, `.umap` and `.uasset` are Unreal; `qml/`,
+`*.ui` and `*.qrc` are Qt; a `*.deps.json` or single-file host beside a managed
+assembly is still .NET. All four are **static** routes: reading a descriptor,
+manifest or assembly never executes the target.
+
 **Continue when no route recognizes the file.** A format refusal means *no route read the file*, not that it is unanalysable:
 
 1. Start from the file bytes and the leading bytes; identify the magic from published specifications where you can.

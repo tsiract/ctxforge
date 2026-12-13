@@ -34,8 +34,8 @@ Everything else stays the same: actors, rules, state, contracts, failures, accep
 | Shopware, WordPress, Drupal or another platform product | product core folders, plugin folder | plugin or theme entry, product bootstrap | extensions, hooks, templates, stored data |
 | Data-only or analysis project (notebooks, queries, models) | notebook, query and model files, environment files | the query or notebook entry | inputs, transforms, outputs, reproducibility, data ownership |
 | Mobile application | Xcode project, Gradle project, Flutter manifest | app delegate, scene, activity, main widget | screens, navigation, permissions, local storage, sync, notifications |
-| Desktop application | Tauri config, Electron manifest, .NET or Qt build | native shell plus web or UI layer | windows, local files, system integration, updates |
-| Game | engine project file, scene files | main scene or game loop | game states, rules, input, assets, save data, networking |
+| Desktop application (Tauri, Electron, .NET, Qt) | Tauri config, Electron or ASAR manifest, `*.csproj` / `*.sln`, `*.pro` / `*.qrc` | native shell plus web or UI layer | windows, local files, system integration, updates |
+| Game (Unity, Unreal, Godot, custom) | engine project file, scene and asset files | main scene or game loop (Unity `MonoBehaviour`, Unreal `GameMode`, Godot `Node`) | game states, rules, input, assets, save data, networking |
 | Service or daemon | service build, unit file, main loop | process start | message handling, timers, state, retries, health |
 | System or kernel | kernel config, module build, device tree | module init, kernel entry | syscalls, device contract, interrupts, memory ownership, concurrency |
 | Data or batch pipeline | job definitions, scheduler config | schedule trigger | inputs, transforms, outputs, failure and replay |
@@ -52,6 +52,10 @@ Rewrite the technology into a responsibility. Keep the technology in the record.
 | "The app uses `@FetchRequest` and SwiftUI views." | "The list screen shows stored records, updates after a change, and shows an empty state when no record exists." |
 | "Tauri `invoke('read_file')` reads the config." | "The desktop shell reads a local configuration file and reports a missing file as a user-visible error." |
 | "Godot `Area2D` triggers `queue_free()`." | "When the player touches a hazard, the player object is removed and the level ends in a failure state." |
+| "Unity `MonoBehaviour.Update` applies `Input.GetAxis('Horizontal')` to the camera." | "Holding a movement control moves the camera at a steady rate; releasing it stops the camera." |
+| "Unreal `GameMode::RestartPlayer` respawns the pawn." | "After a player is defeated, the system places a new player character at the level start after a short delay." |
+| "A Qt `QFileDialog::getSaveFileName` path is passed to `QFile::write`." | "The user chooses a destination file; the document is written there, and an unwritable destination is reported as an error." |
+| ".NET `[Authorize]` rejects the request before the action body runs." | "A request without a valid session is refused before any data is read or changed." |
 | "The kernel module calls `kfree_skb()`." | "On this path, the system releases the buffer once, and no other code uses it afterwards." |
 | "The `Booking` component calls `useMutation` from React Query and revalidates on focus." | "After a member saves a booking, the booking list shows the new entry without a page reload, and a returning tab shows current data." |
 | "The Lambda handler reads `event.Records` and writes it to DynamoDB." | "Each accepted upload produces one stored processing record within the documented delay; a repeated delivery does not create a second record." |

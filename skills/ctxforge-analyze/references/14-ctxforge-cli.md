@@ -1,6 +1,6 @@
 # Use the Context Forge CLI
 
-The `ctxforge` binary gives you **facts**, not conclusions. It reads file names, small text files and dependency manifests. It never parses, compiles or executes project code. Use its output as evidence. Do not treat its output as the analysis result.
+The `ctxforge` binary gives you **facts**, not conclusions. It reads file names, small text files, dependency manifests and a bounded set of source files for declared endpoint patterns. It never compiles or executes project code. Use its output as evidence. Do not treat its output as the analysis result.
 
 At startup, find which Context Forge command is available:
 
@@ -40,7 +40,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 1. `ctxforge version` — record the tool version.
 2. `ctxforge extract` — capture facts to `.ai-context/evidence/ctxforge-extract.json` when the user approves writing there. The output file must not already exist.
-3. Read the facts. For each detected platform, choose the matching workflow. For example `laravel` → `laravel-and-php-apps`; `ios` → `mobile-apps`; a `game` kind → `game-projects`; `tauri`/`desktop-app` → `desktop-apps`; `nodejs-backend`/`bun-project`/`aws-lambda`/`serverless` → `nodejs-bun-and-serverless`; `react`/`svelte`/`vue`/`front-end` → `web-front-ends`; `external_tools_evidence` not empty → `design-trackers-and-knowledge-tools`.
+3. Read the facts. For each detected platform, choose the matching workflow. For example `laravel` → `laravel-and-php-apps`; `ios` → `mobile-apps`; a `game` kind or `unity`/`unreal` → `game-projects`; `tauri`/`desktop-app`/`qt`/`dotnet` → `desktop-apps`; `nodejs-backend`/`bun-project`/`aws-lambda`/`serverless` → `nodejs-bun-and-serverless`; `react`/`svelte`/`vue`/`front-end` → `web-front-ends`; `external_tools_evidence` not empty → `design-trackers-and-knowledge-tools`.
 4. Use `ctxforge search` to locate the files for one capability, then `ctxforge pack` or plain reading to study them. Read `workflows/unfamiliar-codebase-orientation.md` when nobody on the team knows the code.
 5. Investigate behavior by reading code and configuration. The extract cannot see behavior.
 6. `ctxforge extract --tag <expected>` to confirm or refute a hypothesis. A missing tag is evidence of absence, not proof of a change.
@@ -50,7 +50,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 `classification: observed` means the tool saw these files. It does not mean the claim is verified behavior. Every `Platform` entry has:
 
-- `id` — short name, for example `laravel`, `ios`, `tauri`, `godot`.
+- `id` — short name, for example `laravel`, `ios`, `tauri`, `godot`, plus `unity`, `unreal`, `qt`, `dotnet`.
 - `kind` — `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `deployment`, `library-or-service`.
 - `confidence` — `high` (marker file that exists only for that product), `medium` (a manifest that needs another signal), `low` (a generic manifest or file name).
 - `evidence` — the files that caused the detection, with paths from the project root.
@@ -73,10 +73,10 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 ## Limits you must state
 
-- The extract does not read source syntax, so it cannot find routes, rules, permissions or data meaning.
+- The extract reads a bounded set of source files for declared endpoint patterns and can list some routes, but it does not read full source syntax. It cannot find rules, permissions, data meaning or reachability; treat a route as text evidence, not proof that it is mounted.
 - A framework, tool or service declared in a manifest is intent. The extract does not prove it is imported, configured, deployed or correct. Read the import sites and the configuration before you write a capability.
 - Design files, tickets and wiki pages are documented claims. Their content is outside the extract and outside the repository; ask before any external access.
-- `require`/`dependencies` groups give declared names only. Lockfiles, versions and transitive dependencies are not resolved.
+- `require`/`dependencies` groups give declared names only. Supported lockfiles are read for pinned versions, but resolution is bounded and transitive dependencies are best-effort.
 - Branch, tag, environment and feature-flag differences are not visible.
 - Generated and vendored trees are skipped, so code that only exists there is not counted.
 - Windows, Linux and macOS give the same facts. Paths are reported with `/` separators.

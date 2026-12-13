@@ -200,11 +200,11 @@ This is the migration case. The work starts with orientation, not documents.
 
 ### Game
 
-**Detected.** `project.godot` gives `godot` with kind `game`. A Unity `ProjectSettings/` folder gives `unity`. A game folder with scenes and assets but no engine marker gives no `game` kind; the AI must confirm the engine from documentation.
+**Detected.** `project.godot` gives `godot` with kind `game`. `ProjectSettings/ProjectVersion.txt` or a `*.unity` scene gives `unity`. A `*.uproject` or `*.uplugin` gives `unreal`. A game folder with scenes and assets but no engine marker gives no `game` kind; the AI must confirm the engine from documentation.
 
 **Workflow.** `game-projects`.
 
-**AI steps.** Write game states and transitions, rules for win and loss, score and progression, input behavior, save format and versioning, and the authority model for online play. Acceptance scenarios must cover one full session from start to failure.
+**AI steps.** Write game states and transitions, rules for win and loss, score and progression, input behavior, save format and versioning, and the authority model for online play. For Unity, record the engine version and whether the shipped build is Mono or IL2CPP. For Unreal, record the engine association, the module list and where assets live. Acceptance scenarios must cover one full session from start to failure.
 
 **Not done by the tool.** The tool does not open scenes, run the engine or measure frame rate.
 
@@ -217,6 +217,16 @@ This is the migration case. The work starts with orientation, not documents.
 **AI steps.** Write both halves. List every command the UI sends to the native side, with input, output and error. List every permission and the check that enforces it. Record file system reach, update source, signature check and rollback. Record per-platform differences for Windows, macOS and Linux.
 
 **Not done by the tool.** The tool does not run the app or test a signed update.
+
+## What it does: a Qt or .NET desktop app
+
+**Detected.** A `.pro`/`.pri` file or a `.qrc` resource gives `qt` with kind `desktop-app`. A `.csproj` or `.fsproj` gives `dotnet`, plus a declared framework when present (`wpf`, `winforms`, `maui`, `aspnet`). A `.sln` lists the projects.
+
+**Workflow.** `desktop-apps`.
+
+**AI steps.** For Qt, read the qmake project or the CMake target that calls `find_package(Qt…)`, the `.qrc` resources, the `.ui` forms and the `qml/` modules; record which target ships and how each screen behaves. For .NET, read the solution and each project's `TargetFramework` and `PackageReference`; a managed assembly gives type, method and resource metadata, not runtime behavior. Record local files, settings, migrations and update behavior either way.
+
+**Not done by the tool.** The tool does not run the app, resolve the full dependency graph or read a decompiled method body.
 
 ## What it does: a Node.js or Bun backend, an AWS Lambda function
 
@@ -271,6 +281,8 @@ These tools are **not** repository folders. The tool has no way to read them, an
 | Node.js, Bun, Lambda, serverless | Yes | `nodejs-bun-and-serverless`, plus markers in `extract` |
 | React, Svelte, Vue, Angular | Yes | `web-front-ends`, plus markers in `extract` |
 | Mobile and desktop apps, games | Yes | `mobile-apps`, `desktop-apps`, `game-projects` |
+| Qt and .NET desktop apps | Yes | `desktop-apps`; `extract` reports the `qt` and `dotnet` markers |
+| Unity and Unreal games | Yes | `game-projects`; `extract` reports the `unity` and `unreal` markers |
 | Figma, Jira, Trello, Confluence | Partly | `design-trackers-and-knowledge-tools`; the AI needs access that you give it |
 | A project nobody on the team knows | Yes | `unfamiliar-codebase-orientation`, plus `search` and `pack` |
 | A project with no code, only documents | Yes | `onboarding` and `clarification-interview`; all claims stay documented |
