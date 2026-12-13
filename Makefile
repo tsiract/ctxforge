@@ -1,4 +1,4 @@
-.PHONY: dev ctxforge kill check build build-go web web-dev contributor test lint fmt deadcode vuln tools release clean
+.PHONY: dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint fmt deadcode vuln tools release clean
 GO ?= go
 NPM ?= npm
 GOLANGCI_LINT ?= golangci-lint
@@ -31,11 +31,12 @@ ctxforge:
 kill:
 	@echo 'No Context Forge development processes to stop.'
 
-# Everyday gate: static checks + tests.
-check: lint test
+# Everyday gate: static checks + Go tests + frontend unit tests.
+check: lint test web-test
 
-# Full quality gate: static checks, dead code, vulnerabilities and tests.
-gate: lint deadcode vuln test
+# Full quality gate: static checks, dead code, vulnerabilities, Go tests and
+# frontend unit tests.
+gate: lint deadcode vuln test web-test
 
 # The Go binary embeds internal/webui/dist, so the UI is built first.
 build: web build-go
@@ -66,6 +67,23 @@ tools:
 
 test:
 	$(GO) test ./...
+
+# Run frontend unit tests (Vitest + jsdom + @testing-library/svelte).
+web-test:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run test
+
+# Run frontend unit tests with coverage report.
+web-coverage:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run test:coverage
+
+# Run Playwright e2e tests against the embedded SPA + real API. Builds the Go
+# binary and starts `ctxforge serve` on port 7718 (set CTXFORGE_E2E_PORT to
+# override). Requires `npx playwright install` once for the browser binary.
+e2e:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run e2e
 
 # Format the Go tree in place (gofmt + gofumpt + goimports, per .golangci.yml).
 fmt:
