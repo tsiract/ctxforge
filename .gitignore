@@ -2,6 +2,11 @@
 /dist/
 .ai-context/
 
+# Local configuration shared by the Go server and the Svelte dev tooling.
+# Committed templates live in config.json.example and .env.example.
+/config.json
+/.env
+
 # air hot-reload working directory for `make dev`.
 /.air/
 

@@ -17,7 +17,12 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
-port="${CTXFORGE_API_PORT:-7717}"
+# The API port is owned by the shared root config.json (gitignored; copy
+# config.json.example to create it). CTXFORGE_API_PORT overrides it for one run.
+port="${CTXFORGE_API_PORT:-}"
+if [ -z "$port" ]; then
+	port=$(node -e 'const fs=require("fs");let p;try{p=JSON.parse(fs.readFileSync("./config.json","utf8")).port}catch{};process.stdout.write(String(p||7717))' 2>/dev/null || echo 7717)
+fi
 
 if ! command -v air >/dev/null 2>&1; then
 	echo "air is not installed. Run 'make tools' first." >&2

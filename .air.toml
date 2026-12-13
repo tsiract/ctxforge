@@ -6,8 +6,9 @@
 # process reloads them too. The Vite dev server handles frontend HMR separately
 # (see scripts/dev.sh); the built UI is not needed in development.
 #
-# `make dev` runs:  air -- serve --port <CTXFORGE_API_PORT>
-# so the port is passed straight through to the binary.
+# `make dev` runs:  air -- serve --port <port>
+# where <port> comes from the shared root config.json (or CTXFORGE_API_PORT), so
+# the port is passed straight through to the binary.
 root = "."
 tmp_dir = ".air"
 

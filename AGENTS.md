@@ -26,10 +26,11 @@ Two product faces share one engine:
    other trackers) so an AI can retrieve grounded context instead of guessing.
 
 The same knowledge store is exposed two ways: one HTTP **server** that serves
-both the local web UI (`/api` + SPA) and the machine **Context API** (`/v1`),
-run by `ctxforge serve` — and an **MCP** server (`ctxforge mcp`). Development
-(build, live-reload UI) lives in the Makefile; the `ctxforge` binary is the
-distribution artifact and carries no `dev`/`build` commands.
+the local web UI (`/api` + SPA), the machine **Context API** (`/v1`) and **MCP
+over HTTP** (`/mcp`), run by `ctxforge serve` — and an **MCP** server over
+**stdio** (`ctxforge mcp`) for a client that launches the process itself.
+Development (build, live-reload UI) lives in the Makefile; the `ctxforge` binary
+is the distribution artifact and carries no `dev`/`build` commands.
 
 ---
 
@@ -73,13 +74,14 @@ cmd/ctxforge/            CLI entry point
 internal/
   agent/                 skill install/uninstall for each AI tool target
   cli/                   command parsing and the user-facing commands
+  config/                shared root config loader (config.json + .env), mirrored by the web tooling
   detection/             offline detection of installed AI tools
   extract/               deterministic project facts
   freshness/             staleness checks for generated context
   githistory/            read-only Git history via go-git (when/where files changed)
   gostructure/           Go-specific structure analysis
   integrations/          embedded n8n automation templates (ctxforge integrations)
-  mcpserver/             MCP stdio server (ctxforge mcp)
+  mcpserver/             MCP server: stdio (`ctxforge mcp`) and HTTP (`/mcp` under serve)
   pack/                  bounded context document builder
   prompt/                tool-aware analysis prompt generation
   rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors
@@ -109,9 +111,17 @@ rebuilds `web/` first, so the binary works without a Node toolchain.
 
 - **One engine, three faces.** `internal/store` + `internal/rag` are the engine.
   `internal/server` and `mcpserver` are thin adapters over it. The human UI
-  (`/api` + SPA) and the machine Context API (`/v1`) share one server, run by
-  `ctxforge serve`; `make dev` runs that same server for development with a
-  live-reload UI.
+  (`/api` + SPA), the machine Context API (`/v1`) and MCP over HTTP (`/mcp`)
+  share one server and one store, run by `ctxforge serve`; `ctxforge mcp` serves
+  the same MCP dispatcher over stdio for a client that launches the process.
+  `make dev` runs that same server for development with a live-reload UI.
+- **One local config.** Settings the Go server and the Svelte tooling must agree
+  on (host, API port, Vite dev port, e2e port) come from a gitignored root
+  `config.json`, loaded by `internal/config` (committed template:
+  `config.json.example`) and read by Vite/Playwright through `web/ctxconfig.ts`.
+  Secrets and per-machine overrides come from a gitignored root `.env` (template:
+  `.env.example`); a real environment variable wins over the file. Both are
+  optional, so a clean checkout and CI use the built-in defaults.
 - **Extract is deterministic.** `internal/extract` never runs project code; it
   reports facts (languages, frameworks, manifests) that the skill cites.
 - **Skill is data.** The reverse-engineering procedure is Markdown in
@@ -286,9 +296,9 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 
 - `ctxforge serve` binds to **loopback only** by default (no auth). Binding to
   any other address **requires** `--pin <password>` (UI session cookie) and
-  `--key <secret>` (machine `/v1` bearer key), compared in constant time
-  (`subtle.ConstantTimeCompare`); the browser then asks for the PIN and holds a
-  short-lived session cookie.
+  `--key <secret>` (machine `/v1` and MCP `/mcp` bearer key), compared in
+  constant time (`subtle.ConstantTimeCompare`); the browser then asks for the PIN
+  and holds a short-lived session cookie.
 - Skill file writes are restricted to the detected tool's `skills/` directory
   and to safe relative `.md` paths (`safeSkillPath`, `safeRelPath`); reject
   traversal. The tool directory must already exist in the project.
@@ -325,7 +335,7 @@ make dev            # run the backend + live-reload UI together (development)
 make ctxforge ARGS="..."  # run the CLI from source, exactly like the built binary
 make build          # build UI then the Go binary into build/ctxforge
 make web            # build the Svelte UI into internal/webui/dist
-make web-dev        # Vite dev server alone (proxies /api and /v1 to serve on :7717)
+make web-dev        # Vite dev server alone (proxies /api and /v1 to the serve port from config.json)
 make web-test       # frontend unit tests (Vitest + jsdom)
 make web-coverage   # frontend unit tests with a coverage report
 make e2e            # Playwright end-to-end tests against the real server

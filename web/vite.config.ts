@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
+import { apiTarget, webPort } from './ctxconfig'
 
 // The build output is embedded into the Go binary. Routes use the History API,
-// so the dev server must fall back to index.html for deep links. The /api and
-// /v1 proxy targets are set by `make dev` through CTXFORGE_API_PORT.
-const apiPort = process.env.CTXFORGE_API_PORT || '7717'
-const apiTarget = `http://127.0.0.1:${apiPort}`
+// so the dev server must fall back to index.html for deep links. The host,
+// ports and the /api and /v1 proxy target all come from the shared root
+// config.json (see ctxconfig.ts), so `serve` and Vite agree on one port.
 
 export default defineConfig({
   plugins: [svelte(), tailwindcss()],
@@ -18,7 +18,7 @@ export default defineConfig({
     sourcemap: false
   },
   server: {
-    port: 5173,
+    port: webPort,
     proxy: {
       '/api': apiTarget,
       '/v1': apiTarget

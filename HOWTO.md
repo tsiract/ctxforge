@@ -109,15 +109,16 @@ kind to place each ticket at the right level when you rebuild.
 
 ### One server: build and serve
 
-The web UI + human API (`/api`) and the machine Context API (`/v1`) are one
-server, run by `serve`. Development — building and a live-reload UI — lives in
-the Makefile, not in the `ctxforge` binary.
+The web UI + human API (`/api`), the machine Context API (`/v1`) and MCP over
+HTTP (`/mcp`) are one server, run by `serve`, over one knowledge store and one
+SQLite connection. Development — building and a live-reload UI — lives in the
+Makefile, not in the `ctxforge` binary.
 
 ```sh
 make build                                       # compile the UI + Go binary into build/ctxforge
-ctxforge serve                                   # production server on 127.0.0.1:7717
+ctxforge serve                                   # one server: UI + /api + /v1 + /mcp on 127.0.0.1:7717
 ctxforge serve --host 0.0.0.0 --pin P --key K    # network bind needs both a UI PIN and an API key
-ctxforge mcp                                     # MCP server (stdio)
+ctxforge mcp                                     # MCP over stdio, for a client that launches the process
 ctxforge mcp --api http://127.0.0.1:7717
 ```
 
@@ -126,8 +127,11 @@ starts fast with no Node toolchain. Context API endpoints under `/v1`:
 `GET /v1/health`, `GET /v1`, `GET /v1/documents`, `GET /v1/documents/{id}`,
 `GET /v1/tickets`, `POST /v1/search`, `POST /v1/index`. When a key is set, send
 it as `Authorization: Bearer <KEY>` or `X-API-Key: <KEY>`; `/v1/health` stays
-open. The MCP server exposes tools `search_context`, `list_documents`,
-`get_document`, `ticket_index` and `context_api`.
+open. `serve` also answers **MCP over HTTP** at `POST /mcp` (the Streamable HTTP
+transport), sharing the store and the same bearer key, so an AI client can dial
+`http://127.0.0.1:7717/mcp` instead of launching `ctxforge mcp`. The MCP server
+exposes tools `search_context`, `list_documents`, `get_document`,
+`ticket_index` and `context_api`.
 
 ### Local web UI development (`make dev`)
 
@@ -139,25 +143,39 @@ carries no `dev`/`build` commands; those are Makefile targets.
 
 ```sh
 make dev                                  # backend + live-reload UI (loopback only)
-CTXFORGE_API_PORT=8080 make dev           # use another backend port
+CTXFORGE_API_PORT=8080 make dev           # use another backend port for one run
 make ctxforge ARGS="serve --port 8080"    # run the CLI from source, like the binary
+```
+
+### One local config: `config.json` and `.env`
+
+The host and the ports live in one gitignored file at the repository root,
+`config.json`, read by both the Go server and the Svelte tooling (Vite and
+Playwright) so they cannot drift apart. Secrets and per-machine overrides — the
+Ollama URL and tracker tokens — live in a gitignored root `.env`. Both files are
+optional (a clean checkout uses the built-in defaults) and both have a committed
+`.example`. A **real environment variable always wins** over a line in `.env`.
+
+```sh
+cp config.json.example config.json    # {"host","port","webPort","e2ePort"}
+cp .env.example .env                  # OLLAMA_URL and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens
 ```
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--host` | `127.0.0.1` | Bind address. Non-loopback requires `--pin` and `--key`. |
-| `--port` | `7717` | HTTP port. |
+| `--host` | `config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires `--pin` and `--key`. |
+| `--port` | `config.json` `port` (`7717`) | HTTP port. |
 | `--pin` | _(empty)_ | Temporary UI password. Ignored on loopback; required for network binds. |
-| `--key` | _(empty)_ | Machine API bearer key for `/v1`. Required for network binds. |
-| `--ollama` | `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
+| `--key` | _(empty)_ | Machine API bearer key for `/v1` and `/mcp`. Required for network binds. |
+| `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
 | `--store` | `<root>/.ai-context/ctxforge.db` | SQLite knowledge store path. |
 
 The UI covers a dashboard/progress view, a knowledge view (text, PDF and image
 upload plus Jira/Confluence import), integrations sign-in, model selection (chat,
 embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated on
 loopback only; bound to a network address, the UI requires a session unlocked
-with `--pin` and `/v1` requires `--key`. URLs use the History API, so every page
-is bookmarkable and browser back/forward works.
+with `--pin`, and `/v1` and `/mcp` require `--key`. URLs use the History API, so
+every page is bookmarkable and browser back/forward works.
 
 ## What it does: a project nobody on the team knows
 

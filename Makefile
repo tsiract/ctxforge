@@ -55,9 +55,9 @@ web:
 	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
 	cd web && $(NPM) run build
 
-# Run the Vite dev server alone (the backend is `ctxforge serve` on :7717).
-# `make dev` runs both this and the backend together; use this only when the
-# backend already runs in another terminal.
+# Run the Vite dev server alone (the backend is `ctxforge serve`, which reads
+# its host/port from the shared root config.json). `make dev` runs both this and
+# the backend together; use this only when the backend already runs elsewhere.
 web-dev:
 	cd web && $(NPM) run dev
 
@@ -84,8 +84,8 @@ web-coverage:
 	cd web && $(NPM) run test:coverage
 
 # Run Playwright e2e tests against the embedded SPA + real API. Builds the Go
-# binary and starts `ctxforge serve` on port 7718 (set CTXFORGE_E2E_PORT to
-# override). Requires `npx playwright install` once for the browser binary.
+# binary and starts `ctxforge serve` on the shared config.json e2ePort (set
+# CTXFORGE_E2E_PORT to override). Requires `npx playwright install` once.
 e2e:
 	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
 	cd web && $(NPM) run e2e

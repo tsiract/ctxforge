@@ -353,3 +353,127 @@ func TestMethodMismatchIs405(t *testing.T) {
 		t.Fatalf("PUT /api/settings = %d, want 405", rec.Code)
 	}
 }
+
+// newKeyedTestServer builds a loopback server whose machine API (and therefore
+// /mcp, which shares the key) requires the given bearer key.
+func newKeyedTestServer(t *testing.T, key string) *Server {
+	t.Helper()
+	srv, err := New(Config{
+		Root:      t.TempDir(),
+		Addr:      "127.0.0.1:7717",
+		APIKey:    key,
+		StorePath: filepath.Join(t.TempDir(), "ctxforge.db"),
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv
+}
+
+func postMCP(t *testing.T, srv *Server, body, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+// TestMCPHTTPInitialize proves `ctxforge serve` answers MCP over the Streamable
+// HTTP transport at POST /mcp from the same process as the UI and /v1.
+func TestMCPHTTPInitialize(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	rec := postMCP(t, srv, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initialize status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("content type = %q, want application/json", ct)
+	}
+	var resp struct {
+		Result struct {
+			ServerInfo map[string]any `json:"serverInfo"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Result.ServerInfo["name"] != "ctxforge" {
+		t.Fatalf("serverInfo = %v, want name ctxforge", resp.Result.ServerInfo)
+	}
+}
+
+// TestMCPHTTPToolsList checks the tool surface is reachable over HTTP, i.e. the
+// HTTP transport reuses the same dispatcher as stdio.
+func TestMCPHTTPToolsList(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	rec := postMCP(t, srv, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, "")
+	var resp struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	found := false
+	for _, tool := range resp.Result.Tools {
+		if tool.Name == "search_context" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("search_context missing from tools/list: %+v", resp.Result.Tools)
+	}
+}
+
+// TestMCPHTTPNotificationAccepted: a request without an id is a notification, so
+// it is applied and answered with 202 and no body, per the MCP HTTP transport.
+func TestMCPHTTPNotificationAccepted(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	rec := postMCP(t, srv, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("notification status = %d, want 202", rec.Code)
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != "" {
+		t.Fatalf("notification body = %q, want empty", body)
+	}
+}
+
+// TestMCPHTTPParseError: malformed JSON is reported as a JSON-RPC parse error
+// with HTTP 200, so a client can always read a JSON-RPC reply.
+func TestMCPHTTPParseError(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	rec := postMCP(t, srv, `{not json`, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("parse-error status = %d, want 200", rec.Code)
+	}
+	var resp struct {
+		Error *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Error == nil || resp.Error.Code != -32700 {
+		t.Fatalf("error = %+v, want -32700", resp.Error)
+	}
+}
+
+// TestMCPHTTPRequiresBearer: /mcp shares the machine API's bearer key, so a
+// server configured with a key rejects an unauthenticated MCP call.
+func TestMCPHTTPRequiresBearer(t *testing.T) {
+	srv := newKeyedTestServer(t, "secret")
+	if rec := postMCP(t, srv, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("missing key status = %d, want 401", rec.Code)
+	}
+	if rec := postMCP(t, srv, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, "secret"); rec.Code != http.StatusOK {
+		t.Fatalf("valid key status = %d, want 200", rec.Code)
+	}
+}

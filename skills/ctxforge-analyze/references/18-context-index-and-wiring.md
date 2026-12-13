@@ -74,7 +74,7 @@ The index is built as you investigate, in the same small increments as `SKILL.md
 The vector store and the Context API/MCP server (see `references/16-rag-and-external-knowledge.md`) are the machine-readable half of the wiring:
 
 - `ctxforge rag query` returns hits with `DocumentID`, `source`, `type`, `metadata` and a `Score` — use these as the `EV-*` citations for external knowledge, including ticket hierarchy (`kind: epic|parent|subtask|task`).
-- `ctxforge serve` and `ctxforge mcp` expose the same store so another AI can pull context on demand and cite the same IDs.
+- `ctxforge serve` (MCP over HTTP at `/mcp`) and `ctxforge mcp` (MCP over stdio) expose the same store so another AI can pull context on demand and cite the same IDs.
 - When a document is rewritten from the store, cite the source document ID so the rewrite stays traceable.
 
 An agent that follows this pattern can move from a question, to an ID, to a document, to evidence, and back — without inventing any of it.

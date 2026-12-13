@@ -90,9 +90,6 @@ func (c Config) normalized() Config {
 
 func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
-// Addr is the host:port the HTTP server binds.
-func (c Config) Addr() string { return net.JoinHostPort(c.Host, strconv.Itoa(c.Port)) }
-
 // BaseURL is the URL clients use to reach the HTTP server. A wildcard bind
 // address is rewritten to loopback, which is what a local client can dial.
 func (c Config) BaseURL() string {

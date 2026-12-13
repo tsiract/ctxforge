@@ -62,7 +62,8 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
 - **Re-write to (upgrade-only)**: a four-column board (Evaluate → Todo → In Progress → Done) that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade. You move a ticket Evaluate → Todo; the scheduler drives it through analysis → implement → verification → e2e → Done, recreating the project into a new folder. A front-end ticket gets a deterministic e2e stage with a screenshot list; a Done ticket is reopened into In Progress with a reason. It plans, and rewrites no code.
-- **Use it from your own AI**: one HTTP server (`ctxforge serve`) serves the web UI, the human API and the machine Context API (`/v1`) over the same knowledge store; `ctxforge mcp` adds an MCP server.
+- **Use it from your own AI**: one HTTP server (`ctxforge serve`) serves the web UI, the human API, the machine Context API (`/v1`) **and MCP over HTTP (`/mcp`)** over the same knowledge store and the same SQLite connection. Clients that launch the process themselves still use `ctxforge mcp` (stdio).
+- **One local config**: host and ports come from a gitignored root `config.json` (`config.json.example` documents it) that the Go server and the Svelte tooling share; secrets and per-machine overrides come from a gitignored root `.env` (`.env.example` documents it). A clean checkout needs neither.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 
 ## Getting Started
@@ -87,22 +88,47 @@ ctxforge rag query --text "architecture" --roles "admin"
 
 # Build the distribution binary (compiles the Svelte UI + Go binary), then serve
 make build        # -> build/ctxforge
-ctxforge serve    # web UI + human API + Context API (/v1) on 127.0.0.1:7717
+ctxforge serve    # web UI + human API + Context API (/v1) + MCP (/mcp) on 127.0.0.1:7717
 
-# Expose the knowledge store to your own AI
+# For a client that launches the process itself, serve the store over stdio
 ctxforge mcp      # MCP server (stdio)
+
+# Point the host or ports somewhere else (optional, gitignored)
+cp config.json.example config.json    # shared by the Go server and the Svelte tooling
+cp .env.example .env                  # secrets + per-machine overrides
 
 # Develop ctxforge itself: backend + live-reload UI (loopback-only)
 make dev
 ```
 
-`serve` runs one server for everything: the web UI, its JSON API and the machine
-Context API (`/v1`). It binds to `127.0.0.1` by default; to expose it on a
+`serve` runs one server for everything: the web UI, its JSON API, the machine
+Context API (`/v1`) and **MCP over HTTP at `/mcp`**, all from one process over
+one SQLite connection. It binds to `127.0.0.1` by default; to expose it on a
 network address you must pass `--pin <password>` (for the UI) and `--key
-<secret>` (for `/v1`). The `ctxforge` binary is the distribution artifact;
-development lives in the Makefile — `make dev` runs the backend and a
+<secret>` (for `/v1` and `/mcp`). The `ctxforge` binary is the distribution
+artifact; development lives in the Makefile — `make dev` runs the backend and a
 live-reload UI together, `make build` compiles both from source, and `make
 ctxforge ARGS="..."` runs the CLI from source.
+
+### Configuration
+
+Two optional, gitignored files at the repository root hold everything that
+varies per machine; committed templates document their shape.
+
+| File | Holds | Shared by |
+| --- | --- | --- |
+| `config.json` | host, API port, Vite dev port, e2e port | `ctxforge serve`, Vite, Playwright, `make dev` |
+| `.env` | Ollama URL, tracker tokens | every `ctxforge` command |
+
+`config.json` is the one place the shared ports live, so the Go server and the
+Svelte tooling cannot drift. `.env` holds secrets and overrides; a **real
+environment variable always wins** over a line in the file. Both files are
+optional — a clean checkout and CI use the built-in defaults.
+
+```sh
+cp config.json.example config.json   # then edit host/port
+cp .env.example .env                 # then add tokens
+```
 
 ## Subagents and automation
 
@@ -127,6 +153,37 @@ automation host such as n8n owns triggers and delivery; `integrations install`
 writes editable templates to `.ai-context/integrations/n8n/` that are never
 overwritten once edited. See
 [integration design and limitations](INTEGRATIONS.md).
+
+## Credits and showcase
+
+Context Forge stands on the work of others, and two projects deserve explicit
+thanks.
+
+- **[REA — "Reverse Engineer Anything"](https://github.com/morluto/rea)**
+  ([rea.tools](https://rea.tools), npm
+  [`rea-agents`](https://www.npmjs.com/package/rea-agents)) is a companion skill
+  and MCP server for **shipped artifacts with no source**: native binaries and
+  libraries, managed .NET, mobile and Apple bundles, JavaScript/Electron and game
+  archives, analyzed by disassembly, metadata and runtime observation. Context
+  Forge adopts REA's evidence method — every claim labeled **observed**,
+  **inferred** or **unknown** and traced through a finding ledger and an
+  index/wiring layer (see
+  [references/17-reverse-engineering-pattern.md](skills/ctxforge-analyze/references/17-reverse-engineering-pattern.md))
+  — and, rather than reimplement it, recommends installing REA itself through
+  `ctxforge skills suggest`. Context Forge vendors nothing from REA and does not
+  require it for source-repository work. Thank you, REA.
+
+- **[LarpCity](https://github.com/larpcity/larp)** (a modified **VIctory** build,
+  GPL-3.0-or-later) is the compatibility layer that brings an **Xbox Series title
+  to PC** by translating the console's runtime calls. Context Forge does not ship
+  or replace it: when `extract` sees an Xbox Series build it records the LarpCity
+  route and the layer as an external tool record, so the reconstruction documents
+  stay honest about what is the title's own behavior and what the layer provides.
+  Thank you, LarpCity.
+
+Both repositories, in one place:
+[github.com/morluto/rea](https://github.com/morluto/rea) and
+[github.com/larpcity/larp](https://github.com/larpcity/larp).
 
 Detailed documentation and examples are available in [HOWTO.md](HOWTO.md).
 
