@@ -74,6 +74,14 @@ export const api = {
   answerQuestion: (id, payload) =>
     request(`/api/questions/${encodeURIComponent(id)}/answer`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(payload) }),
 
+  // Re-write to: a Kanban of curated optimized targets. ctxforge only offers
+  // upgrades over the detected stack, so a downgrade can never be placed.
+  rewrite: () => request('/api/rewrite'),
+  addRewriteCard: (payload) => request('/api/rewrite/cards', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(payload) }),
+  moveRewriteCard: (target, column) =>
+    request(`/api/rewrite/cards/${encodeURIComponent(target)}/move`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ column }) }),
+  removeRewriteCard: (target) => request(`/api/rewrite/cards/${encodeURIComponent(target)}`, { method: 'DELETE' }),
+
   // The skills editor browses the detected tool's real skills directory (e.g.
   // .claude/skills) so the user sees every skill the project has, not just the
   // ctxforge-analyze bundle. Nothing is stored inside ctxforge.

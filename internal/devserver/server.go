@@ -158,6 +158,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/questions/{id}", s.protected(s.handleQuestionGet))
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.protected(s.handleQuestionAnswer))
 
+	// Rewrite: a Kanban of curated migration targets. ctxforge only offers
+	// upgrades over the detected stack and never proposes a downgrade.
+	mux.HandleFunc("GET /api/rewrite", s.protected(s.handleRewriteGet))
+	mux.HandleFunc("POST /api/rewrite/cards", s.protected(s.handleRewriteAdd))
+	mux.HandleFunc("POST /api/rewrite/cards/{target}/move", s.protected(s.handleRewriteMove))
+	mux.HandleFunc("DELETE /api/rewrite/cards/{target}", s.protected(s.handleRewriteRemove))
+
 	// Skill management: browse and edit the skills in the project's AI tool dir.
 	mux.HandleFunc("GET /api/skills", s.protected(s.handleSkillsList))
 	mux.HandleFunc("GET /api/skills/{path...}", s.protected(s.handleSkillGet))

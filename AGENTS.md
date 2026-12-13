@@ -84,6 +84,7 @@ internal/
   rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors
   registry/              documented AI tool targets and their capabilities
   repository/            inventory
+  rewrite/               upgrade-only migration planner (curated catalog + Kanban board)
   similar/               lexical similarity search + concept lexicon
   skillbundle/           skill packaging/export
   store/                 SQLite persistence (flat schema + sqlc)
@@ -235,6 +236,13 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 - **Prompt history is the audit log.** Prompts are generated per tool (see
   below); submitting one writes a `prompt.submit` **event**, and that event *is*
   the history. No prompt table, no saved-template store.
+- **Re-write to is an upgrade-only planner.** The `/rewrite` board (and
+  `ctxforge rewrite`) plans a migration to a curated optimized stack; it only
+  offers a target whose optimization tier is above the project's detected tier
+  in the same area and lists everything else as blocked with a reason, so a
+  downgrade is never proposed. It rewrites and executes no code. Board state is a
+  project file under `.ai-context/rewrite/` and every move writes a `rewrite.*`
+  audit event; the same rule is enforced in the package, the CLI and the API.
 - **Tool-aware prompts.** The prompt studio adapts to the selected CLI/IDE:
   it emits that tool's idiom (e.g. Claude `/`-commands and prompt caching;
   Copilot prompt files) and lets the user toggle which of *their activated*

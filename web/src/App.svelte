@@ -10,6 +10,7 @@
   import Dashboard from './routes/Dashboard.svelte'
   import Knowledge from './routes/Knowledge.svelte'
   import Questions from './routes/Questions.svelte'
+  import Rewrite from './routes/Rewrite.svelte'
   import Integrations from './routes/Integrations.svelte'
   import Progress from './routes/Progress.svelte'
   import Prompt from './routes/Prompt.svelte'
@@ -22,6 +23,7 @@
     { href: '/', label: 'Dashboard', icon: '◎' },
     { href: '/knowledge', label: 'Knowledge', icon: '❐' },
     { href: '/questions', label: 'Questions', icon: '❓' },
+    { href: '/rewrite', label: 'Re-write to', icon: '⇄' },
     { href: '/integrations', label: 'Integrations', icon: '⇄' },
     { href: '/progress', label: 'Progress', icon: '▤' },
     { href: '/prompt', label: 'Prompt', icon: '✎' },
@@ -35,6 +37,7 @@
     { pattern: '/', component: Dashboard },
     { pattern: '/knowledge', component: Knowledge },
     { pattern: '/questions', component: Questions },
+    { pattern: '/rewrite', component: Rewrite },
     { pattern: '/integrations', component: Integrations },
     { pattern: '/progress', component: Progress },
     { pattern: '/prompt', component: Prompt },

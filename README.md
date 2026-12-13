@@ -25,6 +25,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Subagents**: portable role contracts (researcher, documenter, coder, reviewer, operator) written as native files for the targets whose format is documented.
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
+- **Re-write to (upgrade-only)**: a Kanban board that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade; it plans, and rewrites no code.
 - **Use it from your own AI**: an HTTP Context API (`ctxforge serve`) and an MCP server (`ctxforge mcp`) over the same knowledge store.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 
@@ -36,6 +37,9 @@ ctxforge init --agent trae
 
 # Extract project context
 ctxforge extract --output facts.json
+
+# Plan a migration to a more optimized stack (upgrades only, no code rewritten)
+ctxforge rewrite suggest
 
 # Index external knowledge (docs, wikis, tickets) and query it
 ctxforge rag upload --file design.pdf --scope "internal:admin"
