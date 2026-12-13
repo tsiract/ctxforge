@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -311,5 +312,213 @@ func TestExtractOutputFile(t *testing.T) {
 	errout.Reset()
 	if code := Run([]string{"extract", "--output", dest, root}, &out, &errout); code != 1 {
 		t.Fatalf("second extract --output should be 1, got %d", code)
+	}
+}
+
+func TestRewriteCardLifecycle(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+
+	// Rust is offered as an upgrade over a Go backend, so the card is accepted.
+	if code := Run([]string{"rewrite", "add", "--target", "rust", root}, &out, &errout); code != 0 {
+		t.Fatalf("add: %d %s", code, errout.String())
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "board", root}, &out, &errout); code != 0 {
+		t.Fatalf("board: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "rust") {
+		t.Fatalf("board missing the added card: %s", out.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "move", "--target", "rust", "--column", "planned", root}, &out, &errout); code != 0 {
+		t.Fatalf("move: %d %s", code, errout.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "handoff", "--target", "rust", "--agent", "claude", root}, &out, &errout); code != 0 {
+		t.Fatalf("handoff: %d %s", code, errout.String())
+	}
+
+	// A state change is only allowed on a handed-off card.
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "state", "--target", "rust", "--state", "done", root}, &out, &errout); code != 0 {
+		t.Fatalf("state: %d %s", code, errout.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "remove", "--target", "rust", root}, &out, &errout); code != 0 {
+		t.Fatalf("remove: %d %s", code, errout.String())
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "board", root}, &out, &errout); code != 0 {
+		t.Fatalf("board after remove: %d %s", code, errout.String())
+	}
+	if strings.Contains(out.String(), "rust") {
+		t.Fatalf("card still present after remove: %s", out.String())
+	}
+}
+
+func TestRewriteAddMissingTarget(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if code := Run([]string{"rewrite", "add", root}, &out, &errout); code != 2 {
+		t.Fatalf("add without --target should be 2, got %d %s", code, errout.String())
+	}
+}
+
+func TestSkillList(t *testing.T) {
+	var out, errout bytes.Buffer
+	if code := Run([]string{"skill", "list"}, &out, &errout); code != 0 {
+		t.Fatalf("skill list: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "ctxforge-analyze") {
+		t.Fatalf("skill list missing the bundle slug: %s", out.String())
+	}
+}
+
+func TestAgentsListDetectInspect(t *testing.T) {
+	var out, errout bytes.Buffer
+
+	if code := Run([]string{"agents", "list"}, &out, &errout); code != 0 {
+		t.Fatalf("agents list: %d %s", code, errout.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"agents", "detect"}, &out, &errout); code != 0 {
+		t.Fatalf("agents detect: %d %s", code, errout.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"agents", "inspect", "claude"}, &out, &errout); code != 0 {
+		t.Fatalf("agents inspect claude: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"id": "claude"`) {
+		t.Fatalf("agents inspect output missing the id: %s", out.String())
+	}
+}
+
+func TestSubagentsList(t *testing.T) {
+	var out, errout bytes.Buffer
+	if code := Run([]string{"subagents", "list"}, &out, &errout); code != 0 {
+		t.Fatalf("subagents list: %d %s", code, errout.String())
+	}
+	if strings.TrimSpace(out.String()) == "" {
+		t.Fatal("subagents list output is empty")
+	}
+}
+
+func TestIntegrationsListAndInspect(t *testing.T) {
+	var out, errout bytes.Buffer
+	if code := Run([]string{"integrations", "list"}, &out, &errout); code != 0 {
+		t.Fatalf("integrations list: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "search") {
+		t.Fatalf("integrations list missing templates: %s", out.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"integrations", "inspect", "search"}, &out, &errout); code != 0 {
+		t.Fatalf("integrations inspect search: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "workflow") {
+		t.Fatalf("integrations inspect output missing the workflow: %s", out.String())
+	}
+}
+
+func TestHistoryTextFormat(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+root)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	run("config", "user.email", "t@example.com")
+	run("config", "user.name", "Tester")
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "first")
+
+	var out, errout bytes.Buffer
+	if code := Run([]string{"history", "--format", "text", "--no-cache", root}, &out, &errout); code != 0 {
+		t.Fatalf("history --format text: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "Git history") {
+		t.Fatalf("history text output missing the heading: %s", out.String())
+	}
+}
+
+func TestSearchNoCache(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "auth.go"), []byte("package auth\n\nfunc Login() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+	if code := Run([]string{"search", "--query", "test", "--no-cache", root}, &out, &errout); code != 0 {
+		t.Fatalf("search --no-cache: %d %s", code, errout.String())
+	}
+	var res struct {
+		Query string `json:"query"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("search output is not valid JSON: %v\n%s", err, out.String())
+	}
+	if res.Query != "test" {
+		t.Fatalf("search echoed %q, want %q", res.Query, "test")
+	}
+}
+
+func TestInventoryOutputFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.py"), []byte("print('hi')\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "inventory.json")
+	var out, errout bytes.Buffer
+	if code := Run([]string{"inventory", "--output", dest, root}, &out, &errout); code != 0 {
+		t.Fatalf("inventory --output: %d %s", code, errout.String())
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("inventory artifact not written: %v", err)
+	}
+	var inv map[string]any
+	if err := json.Unmarshal(data, &inv); err != nil {
+		t.Fatalf("inventory artifact is not valid JSON: %v", err)
+	}
+}
+
+func TestSymbolsOnGoCode(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+	if code := Run([]string{"symbols", root}, &out, &errout); code != 0 {
+		t.Fatalf("symbols: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"name": "main"`) {
+		t.Fatalf("symbols output missing the function: %s", out.String())
 	}
 }

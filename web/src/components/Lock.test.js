@@ -1,17 +1,21 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, cleanup, fireEvent } from '@testing-library/svelte'
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte'
 import Lock from './Lock.svelte'
 
-// Stub the api module so Lock.svelte can import it without a real server.
+// The api mock can be overridden per-test via vi.mocked().
 vi.mock('../lib/api.js', () => ({
   api: {
-    unlock: vi.fn((pin) => Promise.resolve({ ok: true }))
+    unlock: vi.fn()
   }
 }))
+
+import { api } from '../lib/api.js'
 
 beforeEach(() => {
   cleanup()
   vi.clearAllMocks()
+  // Default: successful unlock.
+  vi.mocked(api.unlock).mockResolvedValue({ ok: true })
 })
 
 describe('Lock', () => {
@@ -32,14 +36,53 @@ describe('Lock', () => {
     expect(input.getAttribute('placeholder')).toBe('••••••')
   })
 
-  it('shows checking state when unlock is clicked', async () => {
+  it('unlock button is disabled when pin is empty', () => {
+    const { getByRole } = render(Lock)
+    const btn = getByRole('button', { name: 'Unlock' })
+    expect(btn.disabled).toBe(true)
+  })
+
+  it('unlock button is enabled when pin is entered', async () => {
     const { getByRole, container } = render(Lock)
     const input = container.querySelector('input')
     await fireEvent.input(input, { target: { value: '1234' } })
     const btn = getByRole('button', { name: 'Unlock' })
+    expect(btn.disabled).toBe(false)
+  })
+
+  it('shows error message when unlock fails', async () => {
+    vi.mocked(api.unlock).mockRejectedValue(new Error('Wrong PIN'))
+    const { getByRole, container, getByText } = render(Lock)
+    const input = container.querySelector('input')
+    await fireEvent.input(input, { target: { value: 'wrong' } })
+    const btn = getByRole('button', { name: 'Unlock' })
     await fireEvent.click(btn)
-    // The button text changes to Checking… during the request.
-    // After the promise resolves, it should reload — but in jsdom the reload
-    // is a no-op. We just verify the click doesn't throw.
+    await waitFor(() => {
+      expect(getByText('Wrong PIN')).toBeTruthy()
+    })
+  })
+
+  it('clears error on retry', async () => {
+    vi.mocked(api.unlock)
+      .mockRejectedValueOnce(new Error('Wrong PIN'))
+      .mockResolvedValueOnce({ ok: true })
+    const { getByRole, container, queryByText } = render(Lock)
+    const input = container.querySelector('input')
+    await fireEvent.input(input, { target: { value: 'wrong' } })
+    const btn = getByRole('button', { name: 'Unlock' })
+    await fireEvent.click(btn)
+    await waitFor(() => expect(queryByText('Wrong PIN')).toBeTruthy())
+    // Retry with correct pin.
+    await fireEvent.click(btn)
+    await waitFor(() => expect(queryByText('Wrong PIN')).toBeNull())
+  })
+
+  it('does not submit when pin is empty', async () => {
+    const { getByRole } = render(Lock)
+    const form = getByRole('button', { name: 'Unlock' }).closest('form')
+    expect(form).toBeTruthy()
+    // Submitting the form with empty pin should not call api.unlock.
+    await fireEvent.submit(form)
+    expect(api.unlock).not.toHaveBeenCalled()
   })
 })

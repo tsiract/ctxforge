@@ -97,10 +97,18 @@ Detailed documentation and examples are available in [HOWTO.md](HOWTO.md).
 
 ```sh
 make tools   # install the pinned quality-gate tools
-make check   # static analysis + tests
+make check   # static analysis + Go tests + frontend unit tests
 make gate    # full quality gate: lint, dead code, vulnerabilities, tests
 make dev     # run the backend + live-reload UI together
 make build   # compile the Svelte UI + the distribution binary
+make web-test     # frontend unit tests (Vitest + jsdom)
+make web-coverage # frontend unit tests with a coverage report
+make e2e          # Playwright end-to-end tests against the real server
 ```
+
+The test suite has three tiers: Go unit/functional tests (`go test ./...`),
+Vitest unit tests for the Svelte UI (`make web-test`), and Playwright
+end-to-end tests that drive the embedded SPA plus the real `/api` and `/v1`
+endpoints (`make e2e`, one-time `npx playwright install chromium` required).
 
 See [TASKS.md](TASKS.md) for roadmap and status.

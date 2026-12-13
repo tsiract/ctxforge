@@ -413,3 +413,136 @@ describe('error handling', () => {
     expect(res).toBeNull()
   })
 })
+
+describe('api.upload (XHR)', () => {
+  // Helper: stub XMLHttpRequest with a controllable instance.
+  // Must be a constructor function since api.js uses `new XMLHttpRequest()`.
+  function stubXHR(instance) {
+    function MockXHR() { return instance }
+    vi.stubGlobal('XMLHttpRequest', MockXHR)
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('POSTs to /api/knowledge/upload and resolves with parsed JSON', async () => {
+    const instance = {
+      open: vi.fn(),
+      withCredentials: false,
+      upload: { onprogress: null },
+      onload: null,
+      onerror: null,
+      status: 200,
+      responseText: JSON.stringify({ document: { id: 'doc-1' } }),
+      send: vi.fn(() => {
+        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+      })
+    }
+    stubXHR(instance)
+
+    const formData = new FormData()
+    formData.append('file', new Blob(['test']), 'test.txt')
+    const result = await api.upload(formData)
+    expect(instance.open).toHaveBeenCalledWith('POST', '/api/knowledge/upload')
+    expect(instance.withCredentials).toBe(true)
+    expect(instance.send).toHaveBeenCalledWith(formData)
+    expect(result.document.id).toBe('doc-1')
+  })
+
+  it('calls onProgress during upload', async () => {
+    const instance = {
+      open: vi.fn(),
+      withCredentials: false,
+      upload: { onprogress: null },
+      onload: null,
+      onerror: null,
+      status: 200,
+      responseText: '{}',
+      send: vi.fn(() => {
+        if (instance.upload.onprogress) {
+          instance.upload.onprogress({ lengthComputable: true, loaded: 50, total: 100 })
+        }
+        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+      })
+    }
+    stubXHR(instance)
+
+    const progressCalls = []
+    await api.upload(new FormData(), (pct) => progressCalls.push(pct))
+    expect(progressCalls).toContain(50)
+  })
+
+  it('rejects on error status', async () => {
+    const instance = {
+      open: vi.fn(),
+      withCredentials: false,
+      upload: { onprogress: null },
+      onload: null,
+      onerror: null,
+      status: 413,
+      responseText: JSON.stringify({ error: 'File too large' }),
+      send: vi.fn(() => {
+        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+      })
+    }
+    stubXHR(instance)
+
+    await expect(api.upload(new FormData())).rejects.toThrow('File too large')
+  })
+
+  it('rejects with generic message when no error field', async () => {
+    const instance = {
+      open: vi.fn(),
+      withCredentials: false,
+      upload: { onprogress: null },
+      onload: null,
+      onerror: null,
+      status: 500,
+      responseText: 'server error',
+      send: vi.fn(() => {
+        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+      })
+    }
+    stubXHR(instance)
+
+    await expect(api.upload(new FormData())).rejects.toThrow('Upload failed (500)')
+  })
+
+  it('rejects on network error', async () => {
+    const instance = {
+      open: vi.fn(),
+      withCredentials: false,
+      upload: { onprogress: null },
+      onload: null,
+      onerror: null,
+      status: 0,
+      responseText: '',
+      send: vi.fn(() => {
+        setTimeout(() => { if (instance.onerror) instance.onerror() }, 0)
+      })
+    }
+    stubXHR(instance)
+
+    await expect(api.upload(new FormData())).rejects.toThrow('Network error during upload')
+  })
+
+  it('returns raw text when response is not JSON', async () => {
+    const instance = {
+      open: vi.fn(),
+      withCredentials: false,
+      upload: { onprogress: null },
+      onload: null,
+      onerror: null,
+      status: 200,
+      responseText: 'plain text response',
+      send: vi.fn(() => {
+        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+      })
+    }
+    stubXHR(instance)
+
+    const result = await api.upload(new FormData())
+    expect(result).toBe('plain text response')
+  })
+})

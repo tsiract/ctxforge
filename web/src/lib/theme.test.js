@@ -78,17 +78,15 @@ describe('Theme', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true)
   })
 
-  it('system mode responds to matchMedia change', async () => {
-    // Override matchMedia to simulate dark system.
+  it('system mode responds to matchMedia change to dark', async () => {
+    // Override matchMedia to start with light system, then switch to dark.
+    let changeCb = null
     vi.stubGlobal('matchMedia', (query) => ({
-      matches: true,
+      matches: false,
       media: query,
       onchange: null,
       addEventListener: (event, cb) => {
-        if (event === 'change') {
-          // Store callback so we can invoke it.
-          window.__themeChangeCb = cb
-        }
+        if (event === 'change') changeCb = cb
       },
       removeEventListener: () => {},
       addListener: () => {},
@@ -96,6 +94,63 @@ describe('Theme', () => {
       dispatchEvent: () => false
     }))
     const theme = await importTheme()
+    // Initially light.
+    expect(theme.resolved).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    // Simulate system switching to dark.
+    changeCb({ matches: true })
+    expect(theme.systemDark).toBe(true)
+    expect(theme.resolved).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    vi.unstubAllGlobals()
+  })
+
+  it('system mode responds to matchMedia change to light', async () => {
+    let changeCb = null
+    vi.stubGlobal('matchMedia', (query) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: (event, cb) => {
+        if (event === 'change') changeCb = cb
+      },
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false
+    }))
+    const theme = await importTheme()
+    // Initially dark.
+    expect(theme.resolved).toBe('dark')
+
+    // Simulate system switching to light.
+    changeCb({ matches: false })
+    expect(theme.systemDark).toBe(false)
+    expect(theme.resolved).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('non-system mode does not change on matchMedia event', async () => {
+    let changeCb = null
+    vi.stubGlobal('matchMedia', (query) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: (event, cb) => {
+        if (event === 'change') changeCb = cb
+      },
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false
+    }))
+    const theme = await importTheme()
+    theme.set('dark') // explicit dark, not system
+    changeCb({ matches: false })
+    // Still dark because mode is not system.
     expect(theme.resolved).toBe('dark')
     vi.unstubAllGlobals()
   })

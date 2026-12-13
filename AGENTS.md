@@ -302,13 +302,16 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 
 ```sh
 make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
-make check          # golangci-lint + go test ./...
+make check          # golangci-lint + go test ./... + frontend unit tests
 make gate           # lint + deadcode + govulncheck + tests (full quality gate)
 make dev            # run the backend + live-reload UI together (development)
 make ctxforge ARGS="..."  # run the CLI from source, exactly like the built binary
 make build          # build UI then the Go binary into build/ctxforge
 make web            # build the Svelte UI into internal/webui/dist
 make web-dev        # Vite dev server alone (proxies /api and /v1 to serve on :7717)
+make web-test       # frontend unit tests (Vitest + jsdom)
+make web-coverage   # frontend unit tests with a coverage report
+make e2e            # Playwright end-to-end tests against the real server
 make contributor    # install the skill for your AI tool + gitignore its dir
 make release        # cross-compile release binaries
 ```
