@@ -117,7 +117,7 @@ Makefile, not in the `ctxforge` binary.
 ```sh
 make build                                       # compile the UI + Go binary into build/ctxforge
 ctxforge serve                                   # one server: UI + /api + /v1 + /mcp on 127.0.0.1:7717
-ctxforge serve --host 0.0.0.0 --pin P --key K    # network bind needs both a UI PIN and an API key
+ctxforge serve --host 0.0.0.0 --key K            # network bind: prompts for the UI PIN (hidden), needs the API key
 ctxforge mcp                                     # MCP over stdio, for a client that launches the process
 ctxforge mcp --api http://127.0.0.1:7717
 ```
@@ -171,18 +171,22 @@ cp ctxforge.env.example ctxforge.env                    # OLLAMA_URL and the JIR
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--host` | `ctxforge.config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires `--pin` and `--key`. |
+| `--host` | `ctxforge.config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires a UI PIN and `--key`. |
 | `--port` | `ctxforge.config.json` `port` (`7717`) | HTTP port. |
-| `--pin` | _(empty)_ | Temporary UI password. Ignored on loopback; required for network binds. |
-| `--key` | _(empty)_ | Machine API bearer key for `/v1` and `/mcp`. Required for network binds. |
+| `--key` | `$CTXFORGE_API_KEY` | Machine API bearer key for `/v1` and `/mcp`. Required for network binds. |
 | `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
 | `--store` | `<root>/.ai-context/ctxforge.db` | SQLite knowledge store path. |
+
+The non-loopback UI PIN is deliberately **not** a flag: a flag would leak through
+the process list (`ps`) and shell history. Set `CTXFORGE_PIN` in `ctxforge.env` to
+skip the prompt, or run interactively and type it when asked (the input is
+hidden).
 
 The UI covers a dashboard/progress view, a knowledge view (text, PDF and image
 upload plus Jira/Confluence import), integrations sign-in, model selection (chat,
 embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated on
 loopback only; bound to a network address, the UI requires a session unlocked
-with `--pin`, and `/v1` and `/mcp` require `--key`. URLs use the History API, so
+with the PIN, and `/v1` and `/mcp` require `--key`. URLs use the History API, so
 every page is bookmarkable and browser back/forward works.
 
 ## What it does: a project nobody on the team knows

@@ -106,8 +106,11 @@ make dev PROJECT=/path/to/app
 `serve` runs one server for everything: the web UI, its JSON API, the machine
 Context API (`/v1`) and **MCP over HTTP at `/mcp`**, all from one process over
 one SQLite connection. It binds to `127.0.0.1` by default; to expose it on a
-network address you must pass `--pin <password>` (for the UI) and `--key
-<secret>` (for `/v1` and `/mcp`). The `ctxforge` binary is the distribution
+network address you provide a UI PIN and an API key. Neither secret is a flag —
+the PIN is read from `CTXFORGE_PIN` (in `ctxforge.env`) or prompted for, hidden,
+at startup, and the API key comes from `--key` or `CTXFORGE_API_KEY`; the browser
+asks for the PIN to unlock the UI, and `/v1` and `/mcp` require the key as
+`Authorization: Bearer <key>`. The `ctxforge` binary is the distribution
 artifact; development lives in the Makefile — `make dev` runs the backend and a
 live-reload UI together, `make build` compiles both from source, and `make
 ctxforge ARGS="..."` runs the CLI from source.

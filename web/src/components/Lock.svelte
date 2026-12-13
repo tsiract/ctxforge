@@ -29,8 +29,9 @@
       <div class="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand-500/20 text-2xl">🔒</div>
       <h1 class="text-xl font-semibold">Session locked</h1>
       <p class="text-sm text-slate-400">
-        You exposed this server beyond localhost. Enter the temporary PIN printed by
-        <code class="text-brand-400">ctxforge serve</code>.
+        You exposed this server beyond localhost. Enter the UI PIN you set in
+        <code class="text-brand-400">ctxforge.env</code> or typed when
+        <code class="text-brand-400">ctxforge serve</code> started.
       </p>
     </div>
     <!-- svelte-ignore a11y_autofocus -->

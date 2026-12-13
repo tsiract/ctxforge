@@ -63,21 +63,24 @@ func TestServeUsageAndLoopbackValidation(t *testing.T) {
 		t.Fatalf("serve with two dirs should be 2, got %d", code)
 	}
 
-	// A non-loopback host without --pin is refused.
+	// A non-loopback host without a PIN is refused. The PIN is not a flag; with
+	// non-interactive stdin there is nothing to prompt, so it must come from
+	// CTXFORGE_PIN (ctxforge.env).
 	out.Reset()
 	errout.Reset()
 	if code := Run([]string{"serve", "--host", "0.0.0.0", root}, &out, &errout); code != 2 {
-		t.Fatalf("non-loopback without --pin should be 2, got %d %s", code, errout.String())
+		t.Fatalf("non-loopback without a PIN should be 2, got %d %s", code, errout.String())
 	}
-	if !strings.Contains(errout.String(), "--pin") {
-		t.Fatalf("expected a --pin hint: %s", errout.String())
+	if !strings.Contains(errout.String(), "CTXFORGE_PIN") {
+		t.Fatalf("expected a CTXFORGE_PIN hint: %s", errout.String())
 	}
 
-	// A non-loopback host with --pin but no --key is refused.
+	// A non-loopback host with a PIN but no API key is refused.
+	t.Setenv("CTXFORGE_PIN", "p")
 	out.Reset()
 	errout.Reset()
-	if code := Run([]string{"serve", "--host", "0.0.0.0", "--pin", "p", root}, &out, &errout); code != 2 {
-		t.Fatalf("non-loopback without --key should be 2, got %d %s", code, errout.String())
+	if code := Run([]string{"serve", "--host", "0.0.0.0", root}, &out, &errout); code != 2 {
+		t.Fatalf("non-loopback without an API key should be 2, got %d %s", code, errout.String())
 	}
 	if !strings.Contains(errout.String(), "--key") {
 		t.Fatalf("expected a --key hint: %s", errout.String())

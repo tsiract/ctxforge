@@ -299,10 +299,13 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 ## 10. Security & authorization
 
 - `ctxforge serve` binds to **loopback only** by default (no auth). Binding to
-  any other address **requires** `--pin <password>` (UI session cookie) and
-  `--key <secret>` (machine `/v1` and MCP `/mcp` bearer key), compared in
-  constant time (`subtle.ConstantTimeCompare`); the browser then asks for the PIN
-  and holds a short-lived session cookie.
+  any other address **requires** a UI PIN (a session cookie) and an API key
+  (machine `/v1` and MCP `/mcp` bearer key), compared in constant time
+  (`subtle.ConstantTimeCompare`); the browser then asks for the PIN and holds a
+  short-lived session cookie. The PIN is **never a flag** (a flag leaks through
+  the process list and shell history): it is read from `CTXFORGE_PIN`
+  (`ctxforge.env`) or prompted for with the echo off, and it is never echoed to
+  stdout. The API key comes from `--key` or `CTXFORGE_API_KEY`.
 - Skill file writes are restricted to the detected tool's `skills/` directory
   and to safe relative `.md` paths (`safeSkillPath`, `safeRelPath`); reject
   traversal. The tool directory must already exist in the project.

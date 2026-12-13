@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/config"
 	"github.com/tsiract/ctxforge/internal/detection"
@@ -77,7 +79,7 @@ Usage:
   ctxforge rag gitlab --ref GROUP/PROJECT#IID [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag query --text TEXT [--roles ROLE,...] [--ollama URL]
-  ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--store FILE] [DIRECTORY]
+  ctxforge serve [--host HOST] [--port N] [--key KEY] [--store FILE] [DIRECTORY]
   ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]
 
 Init installs the bundled skill in the current project. Analyze launches an agent.
@@ -176,7 +178,7 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 	case "rag":
 		return ragCommand(args[1:], out, errOut)
 	case "serve":
-		return serve(args[1:], out, errOut)
+		return serve(args[1:], in, out, errOut)
 	case "mcp":
 		return mcp(args[1:], in, out, errOut)
 	default:
@@ -631,6 +633,29 @@ func question(in io.Reader, out io.Writer, prompt string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("response too long")
+}
+
+// isInteractive reports whether in is a terminal, so a command that needs a
+// secret can prompt instead of blocking on a pipe that will never answer.
+func isInteractive(in io.Reader) bool {
+	f, ok := in.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// promptSecret reads a secret from a terminal without echoing it. Callers gate
+// on isInteractive; a non-terminal falls back to a plain line read so a piped
+// run still works, accepting that the fallback cannot hide the echo.
+func promptSecret(in io.Reader, out io.Writer, prompt string) (string, error) {
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		fmt.Fprint(out, prompt)
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(out)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+	return question(in, out, prompt)
 }
 
 func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Adapter, error) {
@@ -2476,7 +2501,7 @@ func flagSet(flags *flag.FlagSet, name string) bool {
 // serve runs the server: the embedded, prebuilt web UI, the human JSON API and
 // the machine Context API all from one process. This is the distribution entry
 // point; development (build, live-reload UI) lives in the Makefile.
-func serve(args []string, out, errOut io.Writer) int {
+func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	// Flag defaults come from the optional ctxforge.config.json; the served
 	// project directory (resolved below) can override host and port, so `serve`
 	// and the Vite dev tooling agree on one port without repeating it here.
@@ -2487,14 +2512,14 @@ func serve(args []string, out, errOut io.Writer) int {
 	}
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	host := flags.String("host", cfg.Host, "bind address; any non-loopback host requires --pin and --key")
+	host := flags.String("host", cfg.Host, "bind address; a non-loopback host requires a PIN and an API key")
 	port := flags.Int("port", cfg.Port, "bind port")
-	pin := flags.String("pin", "", "temporary UI PIN, required for non-loopback hosts")
-	key := flags.String("key", "", "machine API bearer key, required for non-loopback hosts")
+	key := flags.String("key", "", "machine API bearer key, required for non-loopback hosts (default $CTXFORGE_API_KEY)")
 	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	flags.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
+		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
+		fmt.Fprintln(errOut, "The non-loopback UI PIN is read from CTXFORGE_PIN (ctxforge.env) or prompted for at startup; it is never a flag.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -2529,6 +2554,11 @@ func serve(args []string, out, errOut io.Writer) int {
 		}
 		config.LoadEnvFile(root)
 	}
+	// The API key may come from the project's ctxforge.env, loaded just above, so
+	// read it after that rather than as a flag default (which ran too early).
+	if !flagSet(flags, "key") {
+		*key = os.Getenv("CTXFORGE_API_KEY")
+	}
 	if *port < 1 || *port > 65535 {
 		flags.Usage()
 		return 2
@@ -2538,25 +2568,36 @@ func serve(args []string, out, errOut io.Writer) int {
 		storePath = defaultStorePath(root)
 	}
 	loopback := server.IsLoopback(*host)
+	pin := ""
 	if !loopback {
-		if strings.TrimSpace(*pin) == "" {
-			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without --pin.")
-			fmt.Fprintln(errOut, "Pass --pin <password>; the browser asks for it to unlock the UI.")
+		// The PIN is never a flag: it would leak through the process list (ps)
+		// and shell history. Read it from CTXFORGE_PIN (ctxforge.env) first, and
+		// otherwise prompt for it with the echo off.
+		pin = strings.TrimSpace(os.Getenv("CTXFORGE_PIN"))
+		if pin == "" && isInteractive(in) {
+			pin, err = promptSecret(in, out, "Access PIN for the UI (input hidden): ")
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				return 2
+			}
+			pin = strings.TrimSpace(pin)
+		}
+		if pin == "" {
+			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without a UI PIN.")
+			fmt.Fprintln(errOut, "Set CTXFORGE_PIN in ctxforge.env (see ctxforge.env.example) or run interactively to be prompted.")
 			return 2
 		}
 		if strings.TrimSpace(*key) == "" {
-			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without --key.")
-			fmt.Fprintln(errOut, "Pass --key <secret>; clients send it as 'Authorization: Bearer <secret>'.")
+			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without an API key.")
+			fmt.Fprintln(errOut, "Pass --key <secret> or set CTXFORGE_API_KEY in ctxforge.env; clients send it as 'Authorization: Bearer <secret>'.")
 			return 2
 		}
-	} else {
-		*pin = ""
 	}
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	srv, err := server.New(server.Config{
 		Root:      root,
 		Addr:      addr,
-		PIN:       *pin,
+		PIN:       pin,
 		APIKey:    strings.TrimSpace(*key),
 		OllamaURL: *ollama,
 		StorePath: storePath,
@@ -2582,8 +2623,7 @@ func serve(args []string, out, errOut io.Writer) int {
 	fmt.Fprintf(out, "Project root: %s\n", root)
 	fmt.Fprintf(out, "Knowledge store: %s\n", storePath)
 	if !loopback {
-		fmt.Fprintf(out, "Access PIN: %s\n", *pin)
-		fmt.Fprintf(out, "API key: %s\n", *key)
+		fmt.Fprintln(out, "Exposed to this network: the browser asks for the UI PIN to unlock; /v1 and /mcp require the API key.")
 	} else {
 		fmt.Fprintln(out, "Open to this machine only (loopback). No PIN or API key required.")
 	}

@@ -137,9 +137,9 @@
       <p>Binding: {app.local ? 'localhost only' : app.host}</p>
       <p>Session: {app.needsPin ? 'PIN protected' : 'open on localhost'}</p>
       <p class="text-xs text-slate-500">
-        Start with <code>ctxforge serve</code>. To expose on the network, pass <code>--host 0.0.0.0</code> with
-        <code>--pin</code>
-        and <code>--key</code>.
+        Start with <code>ctxforge serve</code>. To expose on the network, pass <code>--host 0.0.0.0</code>: the UI PIN
+        is prompted at startup (or set <code>CTXFORGE_PIN</code> in <code>ctxforge.env</code>), and machine clients need
+        <code>--key</code>.
       </p>
     </section>
   {/if}
