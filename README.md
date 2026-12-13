@@ -14,7 +14,7 @@
 
 Context Forge is mainly a **context-creation** project, and mainly a **reverse-engineering** one. It installs a shared skill that turns an existing system — source repository or shipped artifact — into evidence-backed, technology-neutral specifications another team can rebuild **without the original code**.
 
-> **The flow:** `init` installs the skill → `analyze` runs the agent → the agent uses `extract`/`search`/`pack` as evidence → writes `reconstruction/` specs → the analysis asks `questions` you answer → `rag` adds external knowledge → `build` then `serve` (`dev` for development) exposes it all → `rewrite` plans an upgrade and hands the recreation to an AI in a fresh folder.
+> **The flow:** `init` installs the skill → `analyze` runs the agent → the agent uses `extract`/`search`/`pack` as evidence → writes `reconstruction/` specs → the analysis asks `questions` you answer → `rag` adds external knowledge → `ctxforge serve` exposes it all → `rewrite` plans an upgrade and hands the recreation to an AI in a fresh folder.
 
 ## Core Features
 
@@ -28,7 +28,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
 - **Re-write to (upgrade-only)**: a Kanban board that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade; it plans, and rewrites no code.
-- **Use it from your own AI**: one HTTP server (`ctxforge serve`, or `ctxforge dev` for a live-reload UI) serves the web UI, the human API and the machine Context API (`/v1`) over the same knowledge store; `ctxforge mcp` adds an MCP server.
+- **Use it from your own AI**: one HTTP server (`ctxforge serve`) serves the web UI, the human API and the machine Context API (`/v1`) over the same knowledge store; `ctxforge mcp` adds an MCP server.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 
 ## Getting Started
@@ -48,22 +48,24 @@ ctxforge rag upload --file design.pdf --scope "internal:admin"
 ctxforge rag github --ref owner/repo#42
 ctxforge rag query --text "architecture" --roles "admin"
 
-# Build the UI + binary, then run the whole app from one server
-ctxforge build    # compiles the Svelte UI and the Go binary into build/ctxforge
+# Build the distribution binary (compiles the Svelte UI + Go binary), then serve
+make build        # -> build/ctxforge
 ctxforge serve    # web UI + human API + Context API (/v1) on 127.0.0.1:7717
 
 # Expose the knowledge store to your own AI
 ctxforge mcp      # MCP server (stdio)
 
-# Develop the UI with live reload (loopback-only)
-ctxforge dev
+# Develop ctxforge itself: backend + live-reload UI (loopback-only)
+make dev
 ```
 
 `serve` runs one server for everything: the web UI, its JSON API and the machine
 Context API (`/v1`). It binds to `127.0.0.1` by default; to expose it on a
 network address you must pass `--pin <password>` (for the UI) and `--key
-<secret>` (for `/v1`). `dev` runs the same server for development, serving the
-UI through Vite with live reload.
+<secret>` (for `/v1`). The `ctxforge` binary is the distribution artifact;
+development lives in the Makefile — `make dev` runs the backend and a
+live-reload UI together, `make build` compiles both from source, and `make
+ctxforge ARGS="..."` runs the CLI from source.
 
 ## Subagents and automation
 
@@ -97,7 +99,8 @@ Detailed documentation and examples are available in [HOWTO.md](HOWTO.md).
 make tools   # install the pinned quality-gate tools
 make check   # static analysis + tests
 make gate    # full quality gate: lint, dead code, vulnerabilities, tests
-make build
+make dev     # run the backend + live-reload UI together
+make build   # compile the Svelte UI + the distribution binary
 ```
 
 See [TASKS.md](TASKS.md) for roadmap and status.

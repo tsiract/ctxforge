@@ -73,10 +73,8 @@ Usage:
   ctxforge rag gitlab --ref GROUP/PROJECT#IID [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag query --text TEXT [--roles ROLE,...] [--ollama URL]
-  ctxforge build [--out FILE]
   ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--store FILE] [DIRECTORY]
   ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [DIRECTORY]
-  ctxforge dev [--host HOST] [--port N] [--pin PIN] [--key KEY] [DIRECTORY]
 
 Init installs the bundled skill in the current project. Analyze launches an agent.
 Questions stores the analysis's clarifications under .ai-context/questions/; the
@@ -93,10 +91,9 @@ Pack writes one bounded context document; it runs no project code.
 Inventory emits JSON or creates FILE without overwriting it.
 Rag indexes files, tickets and pages for retrieval (local Ollama). Ticket
 connectors label each item epic/parent/subtask so containers are distinguishable.
-Build compiles the Svelte UI and the Go binary that embeds it into one artifact.
-Serve runs that prebuilt server: the web UI, the human API and the machine
-Context API (/v1) from one process. Dev runs the same server for development,
-serving the UI through Vite with live reload.
+Serve runs the server: the web UI, the human API and the machine Context API
+(/v1) from one process. To develop the tooling UI or build from source, use the
+Makefile (make dev, make build); this binary is the distribution artifact.
 Mcp serves the store to an MCP client over stdio for use inside an AI assistant.
 Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
@@ -159,14 +156,10 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return promptCommand(args[1:], out, errOut)
 	case "rag":
 		return ragCommand(args[1:], out, errOut)
-	case "build":
-		return build(args[1:], out, errOut)
 	case "serve":
 		return serve(args[1:], out, errOut)
 	case "mcp":
 		return mcp(args[1:], in, out, errOut)
-	case "dev":
-		return dev(args[1:], out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unsupported command %q; see ctxforge help\n", args[0])
 		return 2
@@ -2228,95 +2221,11 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// build compiles the Svelte UI and the Go binary that embeds it into one fast,
-// self-contained artifact. Run it from the ctxforge source tree.
-func build(args []string, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet("build", flag.ContinueOnError)
-	flags.SetOutput(errOut)
-	outPath := flags.String("out", filepath.Join("build", "ctxforge"), "output binary path")
-	flags.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: ctxforge build [--out FILE]")
-		flags.PrintDefaults()
-	}
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
-	}
-	if flags.NArg() != 0 {
-		flags.Usage()
-		return 2
-	}
-	webDir, err := findWebDir()
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	repo := filepath.Dir(webDir)
-
-	fmt.Fprintln(out, "Building UI...")
-	ui := exec.Command("npm", "run", "build")
-	ui.Dir = webDir
-	ui.Stdout = out
-	ui.Stderr = errOut
-	if err := ui.Run(); err != nil {
-		fmt.Fprintf(errOut, "ui build: %v\n", err)
-		return 1
-	}
-
-	fmt.Fprintln(out, "Building binary...")
-	bin := exec.Command("go", "build", "-trimpath", "-o", *outPath, "./cmd/ctxforge")
-	bin.Dir = repo
-	bin.Stdout = out
-	bin.Stderr = errOut
-	if err := bin.Run(); err != nil {
-		fmt.Fprintf(errOut, "go build: %v\n", err)
-		return 1
-	}
-	fmt.Fprintf(out, "Built %s\n", *outPath)
-	fmt.Fprintln(out, "Run it with: ctxforge serve")
-	return 0
-}
-
-// findWebDir locates the ctxforge source tree by walking up from the working
-// directory to the folder that contains web/package.json.
-func findWebDir() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		web := filepath.Join(dir, "web")
-		if _, err := os.Stat(filepath.Join(web, "package.json")); err == nil {
-			return web, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return "", errors.New("could not find the ctxforge source tree (web/package.json); run this from the repository")
-}
-
-// serve runs the production server: the embedded, prebuilt web UI, the human
-// JSON API and the machine Context API all from one process.
+// serve runs the server: the embedded, prebuilt web UI, the human JSON API and
+// the machine Context API all from one process. This is the distribution entry
+// point; development (build, live-reload UI) lives in the Makefile.
 func serve(args []string, out, errOut io.Writer) int {
-	return runServer("serve", false, args, out, errOut)
-}
-
-// dev runs the same server in development mode, additionally starting the Vite
-// dev server for live UI reload. It stays loopback-only by default.
-func dev(args []string, out, errOut io.Writer) int {
-	return runServer("dev", true, args, out, errOut)
-}
-
-// runServer is the shared entry point for `dev` and `serve`. Both mount the same
-// handler tree — the UI + /api and the machine /v1 — and differ only in how the
-// UI is served: `dev` through Vite, `serve` from the embedded build.
-func runServer(name string, devMode bool, args []string, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	host := flags.String("host", "127.0.0.1", "bind address; any non-loopback host requires --pin and --key")
 	port := flags.Int("port", 7717, "bind port")
@@ -2325,7 +2234,7 @@ func runServer(name string, devMode bool, args []string, out, errOut io.Writer) 
 	ollama := flags.String("ollama", "", "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	flags.Usage = func() {
-		fmt.Fprintf(errOut, "Usage: ctxforge %s [--host HOST] [--port N] [--pin PIN] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]\n", name)
+		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -2385,17 +2294,7 @@ func runServer(name string, devMode bool, args []string, out, errOut io.Writer) 
 	if !loopback {
 		exposed = " (reachable from other machines on this network)"
 	}
-
-	if devMode {
-		if vite := startVite(*port, out, errOut); vite != nil {
-			defer func() { _ = vite.Process.Kill(); _, _ = vite.Process.Wait() }()
-			fmt.Fprintln(out, "Context Forge UI (Vite, live reload): http://localhost:5173")
-		} else {
-			fmt.Fprintf(out, "Context Forge UI: %s%s\n", base, exposed)
-		}
-	} else {
-		fmt.Fprintf(out, "Context Forge UI: %s%s\n", base, exposed)
-	}
+	fmt.Fprintf(out, "Context Forge UI: %s%s\n", base, exposed)
 	fmt.Fprintf(out, "Context API: %s/v1\n", base)
 	fmt.Fprintf(out, "Project root: %s\n", root)
 	fmt.Fprintf(out, "Knowledge store: %s\n", storePath)
@@ -2411,27 +2310,6 @@ func runServer(name string, devMode bool, args []string, out, errOut io.Writer) 
 		return 1
 	}
 	return 0
-}
-
-// startVite launches the Vite dev server for the UI when the source tree is
-// present, pointing its /api and /v1 proxy at this server's port. It returns nil
-// (after explaining why) when the UI source is not available.
-func startVite(backendPort int, out, errOut io.Writer) *exec.Cmd {
-	webDir, err := findWebDir()
-	if err != nil {
-		fmt.Fprintln(out, "Vite source not found; serving the embedded UI. Run from the ctxforge repository for live reload.")
-		return nil
-	}
-	cmd := exec.Command("npm", "run", "dev")
-	cmd.Dir = webDir
-	cmd.Env = append(os.Environ(), "CTXFORGE_API_PORT="+strconv.Itoa(backendPort))
-	cmd.Stdout = out
-	cmd.Stderr = errOut
-	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(errOut, "vite: %v\n", err)
-		return nil
-	}
-	return cmd
 }
 
 // mcp serves the knowledge store to an MCP client over stdio.

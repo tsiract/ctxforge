@@ -30,7 +30,7 @@
       <h1 class="text-xl font-semibold">Session locked</h1>
       <p class="text-sm text-slate-400">
         You exposed this server beyond localhost. Enter the temporary PIN printed by
-        <code class="text-brand-400">ctxforge dev</code>.
+        <code class="text-brand-400">ctxforge serve</code>.
       </p>
     </div>
     <!-- svelte-ignore a11y_autofocus -->

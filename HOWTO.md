@@ -100,20 +100,21 @@ Jira uses `issuetype` and `parent`; GitHub uses issue types, the `epic` label,
 Trello uses labels, an `[EPIC]`/`EPIC:` title marker or a `Parent:` line. Use the
 kind to place each ticket at the right level when you rebuild.
 
-### One server: build, serve and dev
+### One server: build and serve
 
 The web UI + human API (`/api`) and the machine Context API (`/v1`) are one
-server, run in production by `serve` and for development by `dev`.
+server, run by `serve`. Development — building and a live-reload UI — lives in
+the Makefile, not in the `ctxforge` binary.
 
 ```sh
-ctxforge build                                   # compile the UI + Go binary into build/ctxforge
+make build                                       # compile the UI + Go binary into build/ctxforge
 ctxforge serve                                   # production server on 127.0.0.1:7717
 ctxforge serve --host 0.0.0.0 --pin P --key K    # network bind needs both a UI PIN and an API key
 ctxforge mcp                                     # MCP server (stdio)
 ctxforge mcp --api http://127.0.0.1:7717
 ```
 
-`build` compiles the Svelte UI and the Go binary that embeds it, so `serve`
+`make build` compiles the Svelte UI and the Go binary that embeds it, so `serve`
 starts fast with no Node toolchain. Context API endpoints under `/v1`:
 `GET /v1/health`, `GET /v1`, `GET /v1/documents`, `GET /v1/documents/{id}`,
 `GET /v1/tickets`, `POST /v1/search`, `POST /v1/index`. When a key is set, send
@@ -121,16 +122,18 @@ it as `Authorization: Bearer <KEY>` or `X-API-Key: <KEY>`; `/v1/health` stays
 open. The MCP server exposes tools `search_context`, `list_documents`,
 `get_document`, `ticket_index` and `context_api`.
 
-### Local web UI (`ctxforge dev`)
+### Local web UI development (`make dev`)
 
-`dev` runs the same server for development and additionally starts the Vite dev
-server, so the UI reloads live while `/api` and `/v1` are served by the Go
-process. It never sends data to a third-party cloud.
+`make dev` is development only: it runs the same server as `serve` and
+additionally starts the Vite dev server, so the UI reloads live while `/api`
+and `/v1` are served by the Go process. Ctrl+C stops both. It never sends data
+to a third-party cloud. The `ctxforge` binary is the distribution artifact and
+carries no `dev`/`build` commands; those are Makefile targets.
 
 ```sh
-ctxforge dev                       # loopback only, live-reload UI
-ctxforge dev --port 8080 /path/to/project
-ctxforge dev --host 0.0.0.0 --pin "choose-a-temp-password" --key "choose-a-secret"
+make dev                                  # backend + live-reload UI (loopback only)
+CTXFORGE_API_PORT=8080 make dev           # use another backend port
+make ctxforge ARGS="serve --port 8080"    # run the CLI from source, like the binary
 ```
 
 | Flag | Default | Purpose |

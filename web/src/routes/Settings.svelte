@@ -119,7 +119,7 @@
       <h2 class="font-semibold text-slate-200">Server</h2>
       <p>Binding: {app.local ? 'localhost only' : app.host}</p>
       <p>Session: {app.needsPin ? 'PIN protected' : 'open on localhost'}</p>
-      <p class="text-xs text-slate-500">Start with <code>ctxforge dev</code>. To expose on the network, pass <code>--host 0.0.0.0</code> and a temporary PIN is required.</p>
+      <p class="text-xs text-slate-500">Start with <code>ctxforge serve</code>. To expose on the network, pass <code>--host 0.0.0.0</code> with <code>--pin</code> and <code>--key</code>.</p>
     </section>
   {/if}
 </div>

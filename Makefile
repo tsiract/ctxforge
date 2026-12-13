@@ -1,4 +1,4 @@
-.PHONY: dev kill check build build-go web web-dev contributor test lint fmt deadcode vuln tools release clean
+.PHONY: dev ctxforge kill check build build-go web web-dev contributor test lint fmt deadcode vuln tools release clean
 GO ?= go
 NPM ?= npm
 GOLANGCI_LINT ?= golangci-lint
@@ -14,10 +14,18 @@ TOOLS := \
 	golang.org/x/tools/cmd/deadcode@v0.54.0 \
 	golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
+# Development: run the ctxforge backend (serve) and the Vite UI together with
+# live reload. Ctrl+C stops both. This is how you develop the tooling UI; the
+# `ctxforge` binary itself is the distribution artifact that runs `ctxforge
+# serve` alone.
 dev:
-	$(MAKE) kill
-	$(MAKE) check
-	$(MAKE) build
+	@sh scripts/dev.sh
+
+# Run a ctxforge command straight from source, exactly like the built binary:
+#   make ctxforge ARGS="extract --tag laravel"
+#   make ctxforge ARGS="version"
+ctxforge:
+	$(GO) run ./cmd/ctxforge $(ARGS)
 
 # The current workflow starts no background processes.
 kill:
@@ -41,7 +49,9 @@ web:
 	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
 	cd web && $(NPM) run build
 
-# Run the Vite dev server (proxies /api and /v1 to ctxforge dev on :7717).
+# Run the Vite dev server alone (the backend is `ctxforge serve` on :7717).
+# `make dev` runs both this and the backend together; use this only when the
+# backend already runs in another terminal.
 web-dev:
 	cd web && $(NPM) run dev
 

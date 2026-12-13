@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 // The build output is embedded into the Go binary. Routes use the History API,
 // so the dev server must fall back to index.html for deep links. The /api and
-// /v1 proxy targets are set by `ctxforge dev` through CTXFORGE_API_PORT.
+// /v1 proxy targets are set by `make dev` through CTXFORGE_API_PORT.
 const apiPort = process.env.CTXFORGE_API_PORT || '7717'
 const apiTarget = `http://127.0.0.1:${apiPort}`
 

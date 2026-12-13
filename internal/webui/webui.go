@@ -1,4 +1,4 @@
-// Package webui embeds the prebuilt local UI that `ctxforge dev` serves.
+// Package webui embeds the prebuilt local UI that `ctxforge serve` serves.
 package webui
 
 import (

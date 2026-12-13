@@ -10,8 +10,9 @@
 //   - /v1 is the machine Context API. It requires a bearer key when one is
 //     configured; /v1/health is always public.
 //
-// `ctxforge dev` runs this server in development mode (loopback, Vite HMR);
-// `ctxforge serve` runs it for production behind the embedded, prebuilt UI.
+// `ctxforge serve` runs this server behind the embedded, prebuilt UI. During
+// development `make dev` runs the same server and additionally starts Vite for
+// live UI reload.
 package server
 
 import (

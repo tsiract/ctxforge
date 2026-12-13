@@ -32,9 +32,9 @@ Ask the user before you run any command if it reads a path outside the approved 
 | `ctxforge skill export --output FILE.zip` | Deterministic ZIP of the skill and its checksum | When the user wants the skill outside a project. |
 | `ctxforge init --agent NAME` | Installs the skill in the project | Only when the user asks to install. |
 | `ctxforge analyze --agent NAME --yes` | Launches the agent with the skill prompt | Only by the user, with consent. Do not launch an agent from inside an agent session. |
-| `ctxforge dev [--host HOST] [--port N] [--pin PIN] [--ollama URL]` | Serves the local web UI for uploads, connectors, models, prompts and analysis progress | Only when the user asks for the UI. It is a user-facing command; do not start it from inside an agent session. |
+| `ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--ollama URL]` | Serves the local web UI for uploads, connectors, models, prompts and analysis progress | Only when the user asks for the UI. It is a user-facing command; do not start it from inside an agent session. |
 
-`ctxforge dev` is local-only. It binds to `127.0.0.1` by default with no authentication; a non-loopback bind requires `--pin`, which the browser then asks for. Record the exact command line and URL in the checkpoint if the user runs it.
+`ctxforge serve` is local-only. It binds to `127.0.0.1` by default with no authentication; a non-loopback bind requires `--pin` (the UI asks for it) and `--key` (the machine `/v1` API). Record the exact command line and URL in the checkpoint if the user runs it.
 
 ## Safe order of use
 

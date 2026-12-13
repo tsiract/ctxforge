@@ -1,4 +1,4 @@
-// Thin JSON client for the ctxforge dev server. Every request is same-origin;
+// Thin JSON client for the ctxforge server. Every request is same-origin;
 // the server issues a short-lived session cookie after the PIN check.
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
