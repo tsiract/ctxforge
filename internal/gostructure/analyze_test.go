@@ -41,23 +41,25 @@ func TestGoDeclarationsAndEvidence(t *testing.T) {
 		t.Fatal("unstable identifier")
 	}
 }
+
 func TestChangedFileRejected(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "x.go")
-	os.WriteFile(path, []byte("package p\n"), 0600)
+	_ = os.WriteFile(path, []byte("package p\n"), 0o600)
 	inv, err := repository.Scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(path, []byte("package q\n"), 0600)
+	_ = os.WriteFile(path, []byte("package q\n"), 0o600)
 	if _, err = Analyze(root, inv); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatal("expected changed-file error")
 	}
 }
+
 func TestOversizedAndUnsafeImports(t *testing.T) {
 	root := t.TempDir()
-	os.WriteFile(filepath.Join(root, "large.go"), make([]byte, maxSourceBytes+1), 0600)
-	os.WriteFile(filepath.Join(root, "unsafe.go"), []byte("package p\nimport \"https://user:password@example.org\"\n"), 0600)
+	_ = os.WriteFile(filepath.Join(root, "large.go"), make([]byte, maxSourceBytes+1), 0o600)
+	_ = os.WriteFile(filepath.Join(root, "unsafe.go"), []byte("package p\nimport \"https://user:password@example.org\"\n"), 0o600)
 	inv, err := repository.Scan(root)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +79,7 @@ func TestInvalidGoSyntaxReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(root, "broken.go"), data, 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(root, "broken.go"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	inv, err := repository.Scan(root)

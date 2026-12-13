@@ -36,7 +36,7 @@ func Archive() ([]byte, error) {
 	w := zip.NewWriter(&buf)
 	for _, name := range names {
 		h := &zip.FileHeader{Name: Slug + "/" + name, Method: zip.Deflate}
-		h.SetMode(0644)
+		h.SetMode(0o644)
 		f, err := w.CreateHeader(h)
 		if err != nil {
 			return nil, err
@@ -50,6 +50,7 @@ func Archive() ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
 func safePath(path string) bool {
 	if path == "" || strings.Contains(path, "\\") || strings.HasPrefix(path, "/") {
 		return false
@@ -79,7 +80,7 @@ func Write(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
 	}

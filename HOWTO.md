@@ -58,6 +58,94 @@ Three fields answer "what is this project?" without reading code:
 - `frameworks` lists declared frameworks and toolchains per ecosystem, with the manifest path. Example: `django` from `requirements.txt`, `spring-boot` from `pom.xml`, `efcore` from a `.csproj`.
 - `languages` counts files per extension label.
 
+## RAG, the Context API, MCP and the local web UI
+
+`extract`, `search` and `pack` read the repository. The other face of the tool
+indexes outside knowledge — files, PDFs, images, Jira/Confluence and issue
+trackers — into a local knowledge store and serves it back with citations.
+
+### RAG: upload and query
+
+```sh
+ctxforge rag upload --file design.pdf --scope "internal:admin"
+ctxforge rag upload --file diagram.png --type image --ollama http://127.0.0.1:11434
+ctxforge rag query --text "how to deploy" --roles "admin,ops"
+```
+
+Retrieval is always role-scoped: an empty scope role list means public. Each hit
+returns `DocumentID`, `source`, `type`, `metadata` and `Score` so it can be
+cited. Plain image→text OCR is the default; the vision model is opt-in.
+
+### Tracker connectors
+
+```sh
+ctxforge rag jira --key PROJ-123 --scope "engineering:dev"   # JIRA_BASE_URL, JIRA_EMAIL, JIRA_TOKEN
+ctxforge rag confluence --id 456789                          # CONFLUENCE_BASE_URL, CONFLUENCE_EMAIL, CONFLUENCE_TOKEN
+ctxforge rag github --ref owner/repo#42                      # GITHUB_TOKEN for private repos
+ctxforge rag gitlab --ref group/project#7                    # GITLAB_TOKEN for private repos
+ctxforge rag trello --card 5abbe4b7ddc1b351ef961414          # TRELLO_KEY and TRELLO_TOKEN
+```
+
+Every ticket is stored with normalized metadata (`provider`, `key`, `kind`,
+`state`, `url`, `parent`, `epic`, `project`, `labels`, `children`) and one
+provider-neutral kind in `metadata.kind`:
+
+- `epic` — a container of work.
+- `parent` — an issue with children (sub-issues, subtasks, child cards).
+- `subtask` — belongs to a parent; `metadata.parent` and `metadata.epic` point upward.
+- `task` — a standalone work item.
+
+Jira uses `issuetype` and `parent`; GitHub uses issue types, the `epic` label,
+`parent_issue_url` and sub-issue counts; GitLab uses `type` and `epic.iid`;
+Trello uses labels, an `[EPIC]`/`EPIC:` title marker or a `Parent:` line. Use the
+kind to place each ticket at the right level when you rebuild.
+
+### Context API and MCP server
+
+The same store is exposed to your own AI.
+
+```sh
+ctxforge serve                                   # HTTP Context API on 127.0.0.1:7718
+ctxforge serve --host 0.0.0.0 --key "choose-a-secret"
+ctxforge mcp                                     # MCP server (stdio)
+ctxforge mcp --api http://127.0.0.1:7718
+```
+
+Context API endpoints under `/v1`: `GET /v1/health`, `GET /v1`,
+`GET /v1/documents`, `GET /v1/documents/{id}`, `GET /v1/tickets`,
+`POST /v1/search`, `POST /v1/index`. When a key is set, send it as
+`Authorization: Bearer <KEY>` or `X-API-Key: <KEY>`; `/v1/health` stays open.
+The MCP server exposes tools `search_context`, `list_documents`,
+`get_document`, `ticket_index` and `context_api`.
+
+### Local web UI (`ctxforge dev`)
+
+`dev` starts a local web UI (Svelte 5 + Tailwind, SQLite-backed) for managing
+knowledge, connectors, models and prompts. It never sends data to a third-party
+cloud.
+
+```sh
+ctxforge dev                       # loopback only, no auth
+ctxforge dev --port 8080 /path/to/project
+ctxforge dev --host 0.0.0.0 --pin "choose-a-temp-password"
+ctxforge dev --ollama http://127.0.0.1:11434
+```
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--host` | `127.0.0.1` | Bind address. Non-loopback requires `--pin`. |
+| `--port` | `7717` | HTTP port. |
+| `--pin` | _(empty)_ | Temporary password. Ignored on loopback; required for network binds. |
+| `--ollama` | `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
+| `--store` | `<root>/.ai-context/ctxforge.db` | SQLite knowledge store path. |
+
+The UI covers a dashboard/progress view, a knowledge view (text, PDF and image
+upload plus Jira/Confluence import), integrations sign-in, model selection (chat,
+embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated on
+loopback only; bound to a network address, every API route requires a session
+unlocked with `--pin`. URLs use the History API, so every page is bookmarkable
+and browser back/forward works.
+
 ## What it does: a project nobody on the team knows
 
 This is the migration case. The work starts with orientation, not documents.
@@ -261,3 +349,6 @@ These are real limits of this version. They are listed in [TASKS.md](TASKS.md).
 1. Run `ctxforge init` in one project per client you use.
 2. Run `ctxforge extract` and compare the result with what you know about the project.
 3. Run one full analysis and review the produced documents for missing behavior.
+
+For the integration registry rules and the extension guide, see
+[INTEGRATIONS.md](INTEGRATIONS.md).

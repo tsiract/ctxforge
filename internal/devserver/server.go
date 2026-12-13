@@ -107,9 +107,6 @@ func (s *Server) Close() error {
 // Local reports whether the server is bound to loopback only.
 func (s *Server) Local() bool { return s.local }
 
-// Host returns the bound host.
-func (s *Server) Host() string { return s.host }
-
 // Handler builds the full HTTP handler tree.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -157,6 +154,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/questions", s.protected(s.handleQuestionsList))
 	mux.HandleFunc("GET /api/questions/{id}", s.protected(s.handleQuestionGet))
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.protected(s.handleQuestionAnswer))
+
+	// Rewrite: a Kanban of curated migration targets. ctxforge only offers
+	// upgrades over the detected stack and never proposes a downgrade. Handing a
+	// card off to an AI scaffolds a fresh project folder and queues the work; the
+	// source project is never edited.
+	mux.HandleFunc("GET /api/rewrite", s.protected(s.handleRewriteGet))
+	mux.HandleFunc("POST /api/rewrite/cards", s.protected(s.handleRewriteAdd))
+	mux.HandleFunc("POST /api/rewrite/cards/{target}/move", s.protected(s.handleRewriteMove))
+	mux.HandleFunc("POST /api/rewrite/cards/{target}/handoff", s.protected(s.handleRewriteHandoff))
+	mux.HandleFunc("POST /api/rewrite/cards/{target}/state", s.protected(s.handleRewriteState))
+	mux.HandleFunc("DELETE /api/rewrite/cards/{target}", s.protected(s.handleRewriteRemove))
 
 	// Skill management: browse and edit the skills in the project's AI tool dir.
 	mux.HandleFunc("GET /api/skills", s.protected(s.handleSkillsList))

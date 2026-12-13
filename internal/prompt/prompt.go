@@ -4,7 +4,6 @@ package prompt
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/tsiract/ctxforge/internal/registry"
@@ -137,17 +136,6 @@ func For(id string) Tool {
 		Hooks:            sp.hooks,
 		Features:         sp.features,
 	}
-}
-
-// SortedIDs lists every registry target so the UI can switch between them.
-func SortedIDs() []string {
-	all := registry.All()
-	ids := make([]string, 0, len(all))
-	for _, t := range all {
-		ids = append(ids, t.ID)
-	}
-	sort.Strings(ids)
-	return ids
 }
 
 // Generate renders the full prompt text for one tool at one repository root.

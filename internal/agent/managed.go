@@ -5,11 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/tsiract/ctxforge/skills"
 	"os"
 	"path/filepath"
 	"reflect"
 	"time"
+
+	"github.com/tsiract/ctxforge/skills"
 )
 
 type Manifest struct {
@@ -87,7 +88,7 @@ func writeManifest(root string, a Adapter, m Manifest) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(manifestPath(root, a), data, 0600)
+	return os.WriteFile(manifestPath(root, a), data, 0o600)
 }
 
 // UninstallManaged removes only files recorded in the manifest and only when
@@ -167,10 +168,10 @@ func RepairManaged(root string, a Adapter, scope string) (string, error) {
 		}
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {
-			if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				return "", err
 			}
-			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				return "", err
 			}
@@ -242,10 +243,10 @@ func UpdateManaged(root string, a Adapter, scope string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return "", err
 		}
-		if err = os.WriteFile(path, body, 0600); err != nil {
+		if err = os.WriteFile(path, body, 0o600); err != nil {
 			return "", err
 		}
 	}
@@ -349,7 +350,7 @@ func InstallManaged(root string, a Adapter, scope string) (string, error) {
 		return "", err
 	}
 	data = append(data, '\n')
-	f, err := os.OpenFile(manifestPath(root, a), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(manifestPath(root, a), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("skill created but manifest could not be created: %w", err)
 	}

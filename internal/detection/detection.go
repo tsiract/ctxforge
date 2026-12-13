@@ -2,11 +2,12 @@
 package detection
 
 import (
-	"github.com/tsiract/ctxforge/internal/registry"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/tsiract/ctxforge/internal/registry"
 )
 
 type Environment struct {
@@ -32,6 +33,7 @@ func Current() Environment {
 	home, _ := os.UserHomeDir()
 	return Environment{OS: runtime.GOOS, Home: home, Path: os.Getenv("PATH"), LocalAppData: os.Getenv("LOCALAPPDATA"), ProgramFiles: os.Getenv("ProgramFiles"), AppData: os.Getenv("APPDATA"), ProgramData: os.Getenv("ProgramData")}
 }
+
 func Detect(env Environment) []Result {
 	results := make([]Result, 0, len(registry.All()))
 	for _, t := range registry.All() {
@@ -75,6 +77,7 @@ func Detect(env Environment) []Result {
 	}
 	return results
 }
+
 func pathCandidates(env Environment, name string) []string {
 	return candidatesIn(pathDirs(env), name, env.OS)
 }
@@ -161,13 +164,15 @@ func runningProbe(name string) string {
 	}
 	return "not-detected"
 }
+
 func isExecutable(path, goos string) bool {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	return goos == "windows" || info.Mode()&0111 != 0
+	return goos == "windows" || info.Mode()&0o111 != 0
 }
+
 func ideCandidates(e Environment, id string) []string {
 	names := map[string]string{"cursor": "Cursor", "kiro": "Kiro", "trae": "Trae", "antigravity": "Antigravity", "zed": "Zed", "warp": "Warp"}
 	n := names[id]

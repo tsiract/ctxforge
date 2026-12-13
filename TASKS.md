@@ -60,11 +60,18 @@
 
 - [x] `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, and the dev UI's prompt studio shows the same text; submitting a prompt writes a `prompt.submit` audit event that is the history.
 
+## "Re-write to" migration planner
+
+- [x] Curated, upgrade-only target catalog (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Android Kotlin, iOS Swift) with the documentation each entry cites; offered only when it is an optimization tier above the detected stack in the same area, so ctxforge never proposes a downgrade.
+- [x] `ctxforge rewrite catalog|suggest|board|plan|add|move|remove` and the dev UI `/rewrite` board (revealed on click) share one project file at `.ai-context/rewrite/board.json`; every move writes a `rewrite.*` audit event.
+- [x] Plan-only: the planner records a plan of record and rewrites or executes no code; blocked targets are reported with a reason rather than hidden.
+- [ ] Add per-target effort estimates and an ordered task breakdown once the migration workflow is validated on a real project.
+
 ## Documentation debt
 
 - [x] README explains the CLI fact workflow, search, pack and the client table, and points to HOWTO.md.
 - [x] HOWTO.md covers Laravel, iOS app and game, Tauri, Node.js/Bun/Lambda, front ends, design and tracker tools, unfamiliar codebases, Windows/Linux/macOS, and all nineteen clients.
-- [x] Removed duplicate client and install prose from `docs/integrations.md`; that file now holds registry rules, subagent and n8n guidance, and extension guidance.
+- [x] Removed duplicate client and install prose from `INTEGRATIONS.md`; that file now holds registry rules, subagent and n8n guidance, and extension guidance. The duplicate `docs/HOWTO.md` was removed; the single `HOWTO.md` at the root is canonical.
 - [ ] Add a recorded example run per client once real client versions are available; the current HOWTO describes the procedure, not a verified session.
 
 ## Acceptance principles

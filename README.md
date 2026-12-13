@@ -5,7 +5,7 @@
 # Context Forge
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat-square&logo=go" alt="Go Version" />
+  <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go" alt="Go Version" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License" />
   <img src="https://img.shields.io/badge/focus-reverse--engineering-6f42c1?style=flat-square" alt="Reverse Engineering" />
   <img src="https://img.shields.io/badge/RAG-Enabled-blueviolet?style=flat-square" alt="RAG Enabled" />
@@ -25,6 +25,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Subagents**: portable role contracts (researcher, documenter, coder, reviewer, operator) written as native files for the targets whose format is documented.
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
+- **Re-write to (upgrade-only)**: a Kanban board that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade; it plans, and rewrites no code.
 - **Use it from your own AI**: an HTTP Context API (`ctxforge serve`) and an MCP server (`ctxforge mcp`) over the same knowledge store.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 
@@ -36,6 +37,9 @@ ctxforge init --agent trae
 
 # Extract project context
 ctxforge extract --output facts.json
+
+# Plan a migration to a more optimized stack (upgrades only, no code rewritten)
+ctxforge rewrite suggest
 
 # Index external knowledge (docs, wikis, tickets) and query it
 ctxforge rag upload --file design.pdf --scope "internal:admin"
@@ -77,14 +81,16 @@ files are written only for the seven targets whose format is documented. An
 automation host such as n8n owns triggers and delivery; `integrations install`
 writes editable templates to `.ai-context/integrations/n8n/` that are never
 overwritten once edited. See
-[integration design and limitations](docs/integrations.md).
+[integration design and limitations](INTEGRATIONS.md).
 
-Detailed documentation and examples are available in [HOWTO.md](docs/HOWTO.md).
+Detailed documentation and examples are available in [HOWTO.md](HOWTO.md).
 
 ## Development
 
 ```sh
-make check
+make tools   # install the pinned quality-gate tools
+make check   # static analysis + tests
+make gate    # full quality gate: lint, dead code, vulnerabilities, tests
 make build
 ```
 

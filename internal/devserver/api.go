@@ -282,7 +282,8 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
-	if docType == "pdf" {
+	switch docType {
+	case "pdf":
 		tmp, err := os.CreateTemp("", "ctxforge-*.pdf")
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
@@ -296,9 +297,9 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		tmp.Close()
 		doc.Source = tmp.Name()
-	} else if docType == "image" {
+	case "image":
 		doc.Content = rag.DecodeImageBase64(data)
-	} else {
+	default:
 		doc.Content = string(data)
 	}
 

@@ -1,6 +1,18 @@
-.PHONY: dev kill check build build-go web web-dev contributor test lint release clean
+.PHONY: dev kill check build build-go web web-dev contributor test lint fmt deadcode vuln tools release clean
 GO ?= go
 NPM ?= npm
+GOLANGCI_LINT ?= golangci-lint
+DEADCODE ?= deadcode
+GOVULNCHECK ?= govulncheck
+
+# Quality-gate tools, pinned for deterministic results. `make tools` installs
+# exactly these versions into GOBIN ($(go env GOPATH)/bin by default).
+# golangci-lint must be recent enough to analyse a go1.26 module; v2.1.6 was
+# built with go1.24 and refuses the module's Go version.
+TOOLS := \
+	github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 \
+	golang.org/x/tools/cmd/deadcode@v0.54.0 \
+	golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 dev:
 	$(MAKE) kill
@@ -11,7 +23,11 @@ dev:
 kill:
 	@echo 'No Context Forge development processes to stop.'
 
+# Everyday gate: static checks + tests.
 check: lint test
+
+# Full quality gate: static checks, dead code, vulnerabilities and tests.
+gate: lint deadcode vuln test
 
 # The Go binary embeds internal/webui/dist, so the UI is built first.
 build: web build-go
@@ -34,12 +50,30 @@ web-dev:
 contributor:
 	@sh scripts/contributor.sh
 
+# Install the pinned quality-gate tools into GOBIN.
+tools:
+	@for t in $(TOOLS); do echo "go install $$t"; $(GO) install $$t || exit 1; done
+
 test:
 	$(GO) test ./...
 
+# Format the Go tree in place (gofmt + gofumpt + goimports, per .golangci.yml).
+fmt:
+	$(GOLANGCI_LINT) fmt
+
+# Static analysis: gofmt/gofumpt/goimports, govet, staticcheck, errcheck, unused
+# and misspell, configured in .golangci.yml.
 lint:
-	@test -z "$$($(GO)fmt -l $$(find cmd internal skills -name '*.go'))" || (echo 'Run gofmt'; exit 1)
-	$(GO) vet ./...
+	$(GOLANGCI_LINT) run ./...
+
+# Report functions that are unreachable from the CLI and MCP entry points.
+# -test counts test-only helpers (e.g. Server.Local, cli.Run) as reachable.
+deadcode:
+	$(DEADCODE) -test ./...
+
+# Scan for reachable vulnerabilities in the module graph.
+vuln:
+	$(GOVULNCHECK) ./...
 
 release: web
 	mkdir -p build/release

@@ -1,8 +1,9 @@
 package freshness
 
 import (
-	"github.com/tsiract/ctxforge/internal/repository"
 	"testing"
+
+	"github.com/tsiract/ctxforge/internal/repository"
 )
 
 func TestCompare(t *testing.T) {
@@ -16,6 +17,7 @@ func TestCompare(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
 func TestCompareRejectsInvalid(t *testing.T) {
 	a := repository.Inventory{SchemaVersion: 1, Classification: "observed", Files: []repository.File{{Path: "a"}, {Path: "a"}}}
 	if _, err := Compare(a, repository.Inventory{}); err == nil {

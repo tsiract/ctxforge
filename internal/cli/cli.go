@@ -3,6 +3,8 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,12 +15,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"crypto/rand"
-	"encoding/hex"
 
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/contextapi"
@@ -31,12 +31,12 @@ import (
 	packpkg "github.com/tsiract/ctxforge/internal/pack"
 	"github.com/tsiract/ctxforge/internal/questions"
 	"github.com/tsiract/ctxforge/internal/registry"
+	"github.com/tsiract/ctxforge/internal/rewrite"
 	"github.com/tsiract/ctxforge/internal/similar"
 	"github.com/tsiract/ctxforge/internal/skillbundle"
 	"github.com/tsiract/ctxforge/internal/store"
 	"github.com/tsiract/ctxforge/internal/subagents"
 	"github.com/tsiract/ctxforge/skills"
-	"sort"
 
 	"github.com/tsiract/ctxforge/internal/freshness"
 	"github.com/tsiract/ctxforge/internal/gostructure"
@@ -44,8 +44,9 @@ import (
 	"github.com/tsiract/ctxforge/internal/repository"
 )
 
-const version = "0.1.0-dev"
-const help = `Context Forge: reverse-engineering context for AI coding agents
+const (
+	version = "0.1.0-dev"
+	help    = `Context Forge: reverse-engineering context for AI coding agents
 
 Usage:
   ctxforge version
@@ -57,6 +58,7 @@ Usage:
   ctxforge setup [--agent NAME] [DIRECTORY]
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
   ctxforge questions list|show|add|answer ... [DIRECTORY]
+  ctxforge rewrite catalog|suggest|board|plan|add|move|handoff|state|remove ... [DIRECTORY]
   ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]
   ctxforge history [--format json|text] [--max-commits N] [DIRECTORY]
   ctxforge search --query TEXT [--limit N] [--cache FILE] [--git] [DIRECTORY]
@@ -80,6 +82,11 @@ Init installs the bundled skill in the current project. Analyze launches an agen
 Questions stores the analysis's clarifications under .ai-context/questions/; the
 analysis raises them and the user answers them (CLI and the tooling UI share the
 same files). Extract reports language-neutral project facts as JSON for the skill to cite.
+Rewrite plans a migration to an optimized stack: it only offers upgrades over
+the detected stack and never proposes a downgrade. It records a Kanban board
+under .ai-context/rewrite/ and rewrites no code. Handing a card off to an AI
+scaffolds the new project into a fresh folder under .ai-context/rewrite/out/ and
+never edits the source project.
 Search ranks files by lexical similarity and caches the index locally; --git
 nudges the ranking with local history.
 Pack writes one bounded context document; it runs no project code.
@@ -92,6 +99,7 @@ Dev serves the local web UI; it stays loopback-only unless a bind address and
 temporary PIN are given. Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
 `
+)
 
 func Run(args []string, out, errOut io.Writer) int {
 	return RunWithInput(args, strings.NewReader(""), out, errOut)
@@ -129,6 +137,8 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return launch(args[1:], in, out, errOut)
 	case "questions":
 		return questionsCommand(args[1:], out, errOut)
+	case "rewrite":
+		return rewriteCommand(args[1:], out, errOut)
 	case "extract":
 		return extract(args[1:], out, errOut)
 	case "history":
@@ -173,7 +183,7 @@ func writeExclusive(output string, data []byte, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "output parent must be a real directory, not a symlink")
 		return 1
 	}
-	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		fmt.Fprintf(errOut, "create output: %v\n", err)
 		return 1
@@ -454,6 +464,7 @@ func emitJSON(out io.Writer, value any) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(value)
 }
+
 func symbols(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("symbols", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -488,6 +499,7 @@ func symbols(args []string, out, errOut io.Writer) int {
 	}
 	return 0
 }
+
 func validate(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -572,6 +584,7 @@ func question(in io.Reader, out io.Writer, prompt string) (string, error) {
 	}
 	return "", fmt.Errorf("response too long")
 }
+
 func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Adapter, error) {
 	if len(choices) == 0 {
 		return agent.Adapter{}, fmt.Errorf("no supported agent CLI found on PATH")
@@ -591,6 +604,7 @@ func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Ad
 	}
 	return agent.Adapter{}, fmt.Errorf("unsupported selection %q", name)
 }
+
 func initSkill(args []string, in io.Reader, out, errOut io.Writer) int {
 	return runSetup("init", args, in, out, errOut)
 }
@@ -1134,6 +1148,7 @@ func integrationsInstall(args []string, out, errOut io.Writer) int {
 	}
 	return 0
 }
+
 func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -1565,6 +1580,205 @@ func questionsCommand(args []string, out, errOut io.Writer) int {
 		return 0
 	default:
 		fmt.Fprintln(errOut, "unsupported questions command:", sub)
+		return 2
+	}
+}
+
+func rewriteCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge rewrite catalog | suggest [DIRECTORY] | board [DIRECTORY] | plan [DIRECTORY] | add --target ID [--column ID] [--note TEXT] [DIRECTORY] | move --target ID --column ID [DIRECTORY] | handoff --target ID --agent NAME [DIRECTORY] | state --target ID --state queued|running|done [DIRECTORY] | remove --target ID [DIRECTORY]")
+		return 2
+	}
+	sub, rest := args[0], args[1:]
+	// catalog and suggest read facts; board, plan and the mutations read and
+	// write the board file. All of them take at most one trailing directory.
+	parseRoot := func(name string, flags *flag.FlagSet) (string, int) {
+		if err := flags.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return "", 0
+			}
+			return "", 2
+		}
+		if flags.NArg() > 1 {
+			fmt.Fprintf(errOut, "rewrite %s accepts at most one directory\n", name)
+			return "", 2
+		}
+		if flags.NArg() == 1 {
+			return flags.Arg(0), -1
+		}
+		return ".", -1
+	}
+	switch sub {
+	case "catalog":
+		flags := flag.NewFlagSet("rewrite catalog", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		if _, code := parseRoot("catalog", flags); code >= 0 {
+			return code
+		}
+		if err := emitJSON(out, rewrite.Catalog()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "suggest":
+		flags := flag.NewFlagSet("rewrite suggest", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		root, code := parseRoot("suggest", flags)
+		if code >= 0 {
+			return code
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, rewrite.Suggest(facts)); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "board":
+		flags := flag.NewFlagSet("rewrite board", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		root, code := parseRoot("board", flags)
+		if code >= 0 {
+			return code
+		}
+		b, err := rewrite.Load(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, b); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "plan":
+		flags := flag.NewFlagSet("rewrite plan", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		root, code := parseRoot("plan", flags)
+		if code >= 0 {
+			return code
+		}
+		b, err := rewrite.Load(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, rewrite.Plan(b)); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "add":
+		flags := flag.NewFlagSet("rewrite add", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "catalog target id to add")
+		column := flags.String("column", rewrite.ColumnProposed, "column id: proposed, planned, doing or done")
+		note := flags.String("note", "", "why this target; defaults to the suggestion reason")
+		root, code := parseRoot("add", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite add --target ID [--column ID] [--note TEXT] [DIRECTORY]")
+			return 2
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if _, err := rewrite.AddCard(root, facts, *column, *target, *note); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Added %s to %s\n", *target, *column)
+		return 0
+	case "move":
+		flags := flag.NewFlagSet("rewrite move", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already on the board")
+		column := flags.String("column", "", "destination column id")
+		root, code := parseRoot("move", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *column == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite move --target ID --column ID [DIRECTORY]")
+			return 2
+		}
+		if _, err := rewrite.MoveCard(root, *target, *column); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Moved %s to %s\n", *target, *column)
+		return 0
+	case "handoff":
+		flags := flag.NewFlagSet("rewrite handoff", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already on the board")
+		agent := flags.String("agent", "", "AI agent to hand the rewrite to")
+		root, code := parseRoot("handoff", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *agent == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite handoff --target ID --agent NAME [DIRECTORY]")
+			return 2
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		_, sc, err := rewrite.Handoff(root, facts, *target, *agent)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Handed %s off to %s; recreating into %s\n", *target, *agent, sc.Rel)
+		return 0
+	case "state":
+		flags := flag.NewFlagSet("rewrite state", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already handed off")
+		state := flags.String("state", "", "queued, running or done")
+		root, code := parseRoot("state", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *state == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite state --target ID --state queued|running|done [DIRECTORY]")
+			return 2
+		}
+		if _, err := rewrite.SetState(root, *target, *state); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Set %s to %s\n", *target, *state)
+		return 0
+	case "remove":
+		flags := flag.NewFlagSet("rewrite remove", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already on the board")
+		root, code := parseRoot("remove", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite remove --target ID [DIRECTORY]")
+			return 2
+		}
+		if _, err := rewrite.RemoveCard(root, *target); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Removed %s\n", *target)
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported rewrite command:", sub)
 		return 2
 	}
 }

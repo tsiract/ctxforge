@@ -4,7 +4,7 @@ Guidance for AI coding agents (and humans) working **on** the Context Forge
 repository. This file is the single source of truth for project rules. `CLAUDE.md`
 only points here so the rules never drift.
 
-If you change a rule in this file, keep the code and `README.md` / `docs/HOWTO.md`
+If you change a rule in this file, keep the code and `README.md` / `HOWTO.md`
 consistent with it.
 
 ---
@@ -84,6 +84,7 @@ internal/
   rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors
   registry/              documented AI tool targets and their capabilities
   repository/            inventory
+  rewrite/               upgrade-only migration planner (curated catalog + Kanban board)
   similar/               lexical similarity search + concept lexicon
   skillbundle/           skill packaging/export
   store/                 SQLite persistence (flat schema + sqlc)
@@ -93,7 +94,8 @@ internal/
   webui/                 embeds the built Svelte UI
 skills/ctxforge-analyze/ the canonical skill bundle (embeds into the binary)
 web/                     Svelte 5 + Vite source for the dev UI
-docs/                    HOWTO.md and integrations.md
+HOWTO.md                 usage guide for every project shape and client
+INTEGRATIONS.md          integration registry rules and extension guide
 ```
 
 The built UI is embedded from `internal/webui/dist` (committed). `make build`
@@ -235,6 +237,19 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 - **Prompt history is the audit log.** Prompts are generated per tool (see
   below); submitting one writes a `prompt.submit` **event**, and that event *is*
   the history. No prompt table, no saved-template store.
+- **Re-write to is an upgrade-only planner.** The `/rewrite` board (and
+  `ctxforge rewrite`) plans a migration to a curated optimized stack; it only
+  offers a target whose optimization tier is above the project's detected tier
+  in the same area and lists everything else as blocked with a reason, so a
+  downgrade is never proposed. It rewrites and executes no code. Board state is a
+  project file under `.ai-context/rewrite/` and every move writes a `rewrite.*`
+  audit event; the same rule is enforced in the package, the CLI and the API.
+- **A card is handed off to an AI, and the rewrite recreates a new folder.**
+  Handing a card off (`rewrite.handoff`) assigns it to an AI agent, queues the
+  work on the board (`state = queued` → `running` → `done`) and scaffolds the
+  new project into a fresh folder under `.ai-context/rewrite/out/<target>/` with
+  a `BRIEF.md` and a manifest. It **never edits the source project**: the source
+  is read for facts only and every artifact lands in the new folder.
 - **Tool-aware prompts.** The prompt studio adapts to the selected CLI/IDE:
   it emits that tool's idiom (e.g. Claude `/`-commands and prompt caching;
   Copilot prompt files) and lets the user toggle which of *their activated*
@@ -280,7 +295,9 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 ## 12. Build, test, lint, release
 
 ```sh
-make check          # gofmt check + go vet + go test ./...
+make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
+make check          # golangci-lint + go test ./...
+make gate           # lint + deadcode + govulncheck + tests (full quality gate)
 make build          # build UI then the Go binary into build/ctxforge
 make web            # build the Svelte UI into internal/webui/dist
 make web-dev        # Vite dev server (proxies /api to ctxforge dev on :7717)
@@ -289,7 +306,11 @@ make release        # cross-compile release binaries
 ```
 
 - Always run `make check` (or `go test ./...`) before finishing a change.
-- Keep `gofmt` clean; `make lint` enforces it over `cmd internal skills`.
+- The static gate is **golangci-lint**, configured in `.golangci.yml`: gofmt,
+  gofumpt and goimports formatting, `go vet`, staticcheck, errcheck, unused and
+  misspell. It fails on any finding; run `make fmt` to format in place.
+- `make gate` adds the integrity checks: `deadcode` (unreachable functions) and
+  `govulncheck` (reachable vulnerabilities). CI runs these on every PR.
 - Run the Vite build (`npm run build` in `web/`) after touching the frontend so
   `internal/webui/dist` stays current.
 

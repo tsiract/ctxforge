@@ -74,6 +74,20 @@ export const api = {
   answerQuestion: (id, payload) =>
     request(`/api/questions/${encodeURIComponent(id)}/answer`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(payload) }),
 
+  // Re-write to: a Kanban of curated optimized targets. ctxforge only offers
+  // upgrades over the detected stack, so a downgrade can never be placed.
+  // Handing a card off to an AI queues the work and scaffolds a fresh project
+  // folder; the source project is never edited.
+  rewrite: () => request('/api/rewrite'),
+  addRewriteCard: (payload) => request('/api/rewrite/cards', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(payload) }),
+  moveRewriteCard: (target, column) =>
+    request(`/api/rewrite/cards/${encodeURIComponent(target)}/move`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ column }) }),
+  handoffRewriteCard: (target, agent) =>
+    request(`/api/rewrite/cards/${encodeURIComponent(target)}/handoff`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ agent }) }),
+  setRewriteCardState: (target, state) =>
+    request(`/api/rewrite/cards/${encodeURIComponent(target)}/state`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ state }) }),
+  removeRewriteCard: (target) => request(`/api/rewrite/cards/${encodeURIComponent(target)}`, { method: 'DELETE' }),
+
   // The skills editor browses the detected tool's real skills directory (e.g.
   // .claude/skills) so the user sees every skill the project has, not just the
   // ctxforge-analyze bundle. Nothing is stored inside ctxforge.

@@ -1,0 +1,42 @@
+# golangci-lint configuration — the deterministic quality gate for ctxforge.
+#
+# Schema: golangci-lint v2. Run locally with `make lint` (or `make check`), and
+# in CI via the "Lint, vet and test" job. Keep the pinned linter set small and
+# deterministic: every check here must pass on a clean checkout.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  # "standard" is errcheck + govet + ineffassign + staticcheck + unused.
+  default: standard
+  enable:
+    - misspell
+  exclusions:
+    generated: lax
+    # std-error-handling ignores errcheck for the well-known benign patterns:
+    # writing to stdout/stderr, Close on a deferred handle, os.Remove and
+    # os.Setenv. Every other unchecked error still fails the gate.
+    presets:
+      - std-error-handling
+    rules:
+      # Test fixtures under testdata are inputs to the analyzer, not code we
+      # build; an intentionally unused import is part of the fixture.
+      - path: internal/gostructure/testdata
+        linters:
+          - goimports
+          - unused
+          - staticcheck
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt
+    - goimports
+
+# Never cap output: the gate must show every finding so a fix is complete.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

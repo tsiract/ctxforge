@@ -41,17 +41,17 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Check formatting
-        run: |
-          unformatted="$(gofmt -l cmd internal skills)"
-          if [ -n "$unformatted" ]; then
-            echo "These files are not gofmt-formatted:"
-            echo "$unformatted"
-            exit 1
-          fi
+      - name: Install quality-gate tools
+        run: make tools
 
-      - name: Vet
-        run: go vet ./...
+      - name: Lint (gofmt, gofumpt, goimports, vet, staticcheck, errcheck, unused)
+        run: make lint
+
+      - name: Dead code
+        run: make deadcode
+
+      - name: Vulnerabilities
+        run: make vuln
 
       - name: Build
         run: go build ./...

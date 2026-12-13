@@ -3,8 +3,9 @@ package freshness
 
 import (
 	"fmt"
-	"github.com/tsiract/ctxforge/internal/repository"
 	"sort"
+
+	"github.com/tsiract/ctxforge/internal/repository"
 )
 
 type Change struct {
