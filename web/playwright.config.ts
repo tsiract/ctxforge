@@ -4,8 +4,8 @@ import { e2ePort, host } from './ctxconfig'
 // Playwright config for Context Forge e2e tests.
 // The webServer target builds the Go binary and starts `ctxforge serve` on a
 // loopback port so the tests run against the embedded SPA + real API. The port
-// comes from the shared root config.json (see ctxconfig.ts), overridable with
-// CTXFORGE_E2E_PORT.
+// comes from the shared root ctxforge.config.json (see ctxconfig.ts),
+// overridable with CTXFORGE_E2E_PORT.
 
 export default defineConfig({
   testDir: './e2e',

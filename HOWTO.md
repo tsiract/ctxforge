@@ -141,30 +141,38 @@ and `/v1` are served by the Go process. Ctrl+C stops both. It never sends data
 to a third-party cloud. The `ctxforge` binary is the distribution artifact and
 carries no `dev`/`build` commands; those are Makefile targets.
 
+By default `make dev` points the backend at the ctxforge repository itself.
+Pass `PROJECT=` to develop the UI against another project instead; that project
+owns its own `ctxforge.config.json`, so the port travels with it.
+
 ```sh
-make dev                                  # backend + live-reload UI (loopback only)
+make dev                                  # backend + live-reload UI for ctxforge (loopback only)
+make dev PROJECT=/path/to/app             # develop the UI against another project
 CTXFORGE_API_PORT=8080 make dev           # use another backend port for one run
 make ctxforge ARGS="serve --port 8080"    # run the CLI from source, like the binary
 ```
 
-### One local config: `config.json` and `.env`
+### One local config: `ctxforge.config.json` and `ctxforge.env`
 
-The host and the ports live in one gitignored file at the repository root,
-`config.json`, read by both the Go server and the Svelte tooling (Vite and
-Playwright) so they cannot drift apart. Secrets and per-machine overrides — the
-Ollama URL and tracker tokens — live in a gitignored root `.env`. Both files are
-optional (a clean checkout uses the built-in defaults) and both have a committed
-`.example`. A **real environment variable always wins** over a line in `.env`.
+The host and the ports live in one gitignored file, `ctxforge.config.json`,
+read by both the Go server and the Svelte tooling (Vite and Playwright) so they
+cannot drift apart. Secrets and per-machine overrides — the Ollama URL and
+tracker tokens — live in a gitignored `ctxforge.env`. The `ctxforge.` prefix
+keeps both from colliding with a project's own `config.json` or `.env`. Both
+files belong to the **project you serve**: the directory you pass to `ctxforge
+serve`, or the one `make dev PROJECT=...` targets. Both are optional (a clean
+checkout uses the built-in defaults) and both have a committed `.example`. A
+**real environment variable always wins** over a line in `ctxforge.env`.
 
 ```sh
-cp config.json.example config.json    # {"host","port","webPort","e2ePort"}
-cp .env.example .env                  # OLLAMA_URL and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens
+cp ctxforge.config.json.example ctxforge.config.json    # {"host","port","webPort","e2ePort"}
+cp ctxforge.env.example ctxforge.env                    # OLLAMA_URL and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens
 ```
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--host` | `config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires `--pin` and `--key`. |
-| `--port` | `config.json` `port` (`7717`) | HTTP port. |
+| `--host` | `ctxforge.config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires `--pin` and `--key`. |
+| `--port` | `ctxforge.config.json` `port` (`7717`) | HTTP port. |
 | `--pin` | _(empty)_ | Temporary UI password. Ignored on loopback; required for network binds. |
 | `--key` | _(empty)_ | Machine API bearer key for `/v1` and `/mcp`. Required for network binds. |
 | `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |

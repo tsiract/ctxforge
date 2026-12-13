@@ -11,17 +11,30 @@
 #
 # Ctrl+C stops both. The `ctxforge` binary is the distribution artifact; this
 # script is development only.
+#
+# Which project the backend points at is an argument: `make dev PROJECT=/path`
+# serves that directory; with no argument it serves the ctxforge repository
+# itself (the default when you develop ctxforge's own UI). The target project
+# owns its own ctxforge.config.json, so the config travels with the project.
 set -eu
 
 # Always run from the repository root, wherever make was invoked.
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
-# The API port is owned by the shared root config.json (gitignored; copy
-# config.json.example to create it). CTXFORGE_API_PORT overrides it for one run.
+# Resolve the served project: an explicit argument, else the ctxforge repo.
+project="${1:-$root}"
+case "$project" in
+	/*) ;;
+	*) project="$root/$project" ;;
+esac
+
+# The API port is owned by the served project's ctxforge.config.json (gitignored;
+# copy ctxforge.config.json.example to create it). CTXFORGE_API_PORT overrides it
+# for one run.
 port="${CTXFORGE_API_PORT:-}"
 if [ -z "$port" ]; then
-	port=$(node -e 'const fs=require("fs");let p;try{p=JSON.parse(fs.readFileSync("./config.json","utf8")).port}catch{};process.stdout.write(String(p||7717))' 2>/dev/null || echo 7717)
+	port=$(CTXFORGE_CFG="$project/ctxforge.config.json" node -e 'const fs=require("fs");let p;try{p=JSON.parse(fs.readFileSync(process.env.CTXFORGE_CFG,"utf8")).port}catch{};process.stdout.write(String(p||7717))' 2>/dev/null || echo 7717)
 fi
 
 if ! command -v air >/dev/null 2>&1; then
@@ -30,9 +43,9 @@ if ! command -v air >/dev/null 2>&1; then
 fi
 
 # Backend: air rebuilds and restarts the server; the extra args after `--` are
-# passed straight to the binary, so the port is honoured.
+# passed straight to the binary, so the port and the served project are honoured.
 mkdir -p build
-air -- serve --port "$port" &
+air -- serve --port "$port" "$project" &
 backend=$!
 
 cleanup() {

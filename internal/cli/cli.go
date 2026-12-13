@@ -101,9 +101,10 @@ from source, use the Makefile (make dev, make build); this binary is the
 distribution artifact.
 Mcp serves the store to an MCP client over stdio, for a client that launches the
 process rather than dialling /mcp.
-Defaults for host and port come from the optional root config.json (see
-config.json.example); secrets and overrides come from the optional root .env
-(see .env.example). Both are gitignored, and a real environment variable wins.
+Defaults for host and port come from the served project's optional
+ctxforge.config.json (see ctxforge.config.json.example); secrets and overrides
+come from its optional ctxforge.env (see ctxforge.env.example). Both are
+gitignored, and a real environment variable wins.
 Skill prints Context Forge's own bundle. Skills lists the third-party skills and
 MCP servers Context Forge recommends instead of reimplementing (REA for a
 source-less artifact, Figma, Atlassian, GitHub) and, with suggest, detects which
@@ -118,7 +119,7 @@ func Run(args []string, out, errOut io.Writer) int {
 }
 
 func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
-	// Load the optional root .env first so tracker tokens and OLLAMA_URL are
+	// Load the optional ctxforge.env first so tracker tokens and OLLAMA_URL are
 	// available to every command. Real environment variables win over the file.
 	config.LoadEnvFile(".")
 	if len(args) == 0 {
@@ -2460,12 +2461,25 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// flagSet reports whether name was set explicitly on the command line, so a
+// project's ctxforge.config.json only supplies defaults the user did not choose.
+func flagSet(flags *flag.FlagSet, name string) bool {
+	found := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
 // serve runs the server: the embedded, prebuilt web UI, the human JSON API and
 // the machine Context API all from one process. This is the distribution entry
 // point; development (build, live-reload UI) lives in the Makefile.
 func serve(args []string, out, errOut io.Writer) int {
-	// Defaults come from the shared root config.json (gitignored), so `serve`
-	// and the Vite dev tooling bind the same port without repeating it here.
+	// Flag defaults come from the optional ctxforge.config.json; the served
+	// project directory (resolved below) can override host and port, so `serve`
+	// and the Vite dev tooling agree on one port without repeating it here.
 	cfg, err := config.Load(".")
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -2489,13 +2503,35 @@ func serve(args []string, out, errOut io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || *port < 1 || *port > 65535 {
+	if flags.NArg() > 1 {
 		flags.Usage()
 		return 2
 	}
 	root := "."
 	if flags.NArg() == 1 {
 		root = flags.Arg(0)
+	}
+	// The served project owns its own ctxforge.config.json: when a DIRECTORY is
+	// given, its host and port become the defaults (unless a flag set them
+	// explicitly) and its ctxforge.env is loaded too, so the config travels with
+	// the project rather than the working directory.
+	if root != "." {
+		projCfg, perr := config.Load(root)
+		if perr != nil {
+			fmt.Fprintln(errOut, perr)
+			return 2
+		}
+		if !flagSet(flags, "host") {
+			*host = projCfg.Host
+		}
+		if !flagSet(flags, "port") {
+			*port = projCfg.Port
+		}
+		config.LoadEnvFile(root)
+	}
+	if *port < 1 || *port > 65535 {
+		flags.Usage()
+		return 2
 	}
 	storePath := *stPath
 	if storePath == "" {
@@ -2573,8 +2609,9 @@ func serve(args []string, out, errOut io.Writer) int {
 
 // mcp serves the knowledge store to an MCP client over stdio.
 func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
-	// The advertised Context API base defaults to the shared config.json address
-	// so the stdio server points clients at the same `ctxforge serve` instance.
+	// The advertised Context API base defaults to the ctxforge.config.json
+	// address so the stdio server points clients at the same `ctxforge serve`
+	// instance.
 	cfg, err := config.Load(".")
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -2603,6 +2640,20 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	root := "."
 	if flags.NArg() == 1 {
 		root = flags.Arg(0)
+	}
+	// The project owns its own ctxforge.config.json; when a DIRECTORY is given
+	// its advertised Context API base becomes the default (unless --api was set
+	// explicitly) and its ctxforge.env is loaded too.
+	if root != "." {
+		projCfg, perr := config.Load(root)
+		if perr != nil {
+			fmt.Fprintln(errOut, perr)
+			return 2
+		}
+		if !flagSet(flags, "api") {
+			*apiBase = projCfg.BaseURL()
+		}
+		config.LoadEnvFile(root)
 	}
 	storePath := *stPath
 	if storePath == "" {

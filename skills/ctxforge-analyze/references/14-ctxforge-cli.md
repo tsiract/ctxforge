@@ -35,7 +35,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 | `ctxforge analyze --agent NAME --yes` | Launches the agent with the skill prompt | Only by the user, with consent. Do not launch an agent from inside an agent session. |
 | `ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--ollama URL]` | Serves the local web UI for uploads, connectors, models, prompts and analysis progress | Only when the user asks for the UI. It is a user-facing command; do not start it from inside an agent session. |
 
-`ctxforge serve` is local-only. It binds to `127.0.0.1` by default with no authentication; a non-loopback bind requires `--pin` (the UI asks for it) and `--key` (the machine `/v1` and `/mcp` API). Host and port default to the optional root `config.json` (see `config.json.example`); secrets and overrides come from the optional root `.env` (see `.env.example`). Record the exact command line and URL in the checkpoint if the user runs it.
+`ctxforge serve` is local-only. It binds to `127.0.0.1` by default with no authentication; a non-loopback bind requires `--pin` (the UI asks for it) and `--key` (the machine `/v1` and `/mcp` API). Host and port default to the optional `ctxforge.config.json` in the served project directory (see `ctxforge.config.json.example`); secrets and overrides come from its optional `ctxforge.env` (see `ctxforge.env.example`). The `ctxforge.` prefix keeps these from colliding with a project's own `config.json` or `.env`. Record the exact command line and URL in the checkpoint if the user runs it.
 
 ## Safe order of use
 

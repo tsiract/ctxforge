@@ -6,7 +6,7 @@ import { apiTarget, webPort } from './ctxconfig'
 // The build output is embedded into the Go binary. Routes use the History API,
 // so the dev server must fall back to index.html for deep links. The host,
 // ports and the /api and /v1 proxy target all come from the shared root
-// config.json (see ctxconfig.ts), so `serve` and Vite agree on one port.
+// ctxforge.config.json (see ctxconfig.ts), so `serve` and Vite agree on one port.
 
 export default defineConfig({
   plugins: [svelte(), tailwindcss()],

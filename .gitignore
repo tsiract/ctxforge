@@ -2,10 +2,12 @@
 /dist/
 .ai-context/
 
-# Local configuration shared by the Go server and the Svelte dev tooling.
-# Committed templates live in config.json.example and .env.example.
-/config.json
-/.env
+# Local configuration shared by the Go server and the Svelte dev tooling. The
+# ctxforge. prefix keeps these from colliding with a project's own config.json
+# or .env. Committed templates live in ctxforge.config.json.example and
+# ctxforge.env.example.
+/ctxforge.config.json
+/ctxforge.env
 
 # air hot-reload working directory for `make dev`.
 /.air/

@@ -22,8 +22,13 @@ TOOLS := \
 # live reload. Ctrl+C stops both. This is how you develop the tooling UI; the
 # `ctxforge` binary itself is the distribution artifact that runs `ctxforge
 # serve` alone.
+#
+# PROJECT selects which project the backend serves (and whose
+# ctxforge.config.json owns the port); it defaults to this repository:
+#   make dev                       # backend + live-reload UI for ctxforge itself
+#   make dev PROJECT=/path/to/app  # develop the UI against another project
 dev:
-	@sh scripts/dev.sh
+	@sh scripts/dev.sh $(PROJECT)
 
 # Run a ctxforge command straight from source, exactly like the built binary:
 #   make ctxforge ARGS="extract --tag laravel"
@@ -56,8 +61,9 @@ web:
 	cd web && $(NPM) run build
 
 # Run the Vite dev server alone (the backend is `ctxforge serve`, which reads
-# its host/port from the shared root config.json). `make dev` runs both this and
-# the backend together; use this only when the backend already runs elsewhere.
+# its host/port from the shared root ctxforge.config.json). `make dev` runs both
+# this and the backend together; use this only when the backend already runs
+# elsewhere.
 web-dev:
 	cd web && $(NPM) run dev
 
@@ -84,8 +90,8 @@ web-coverage:
 	cd web && $(NPM) run test:coverage
 
 # Run Playwright e2e tests against the embedded SPA + real API. Builds the Go
-# binary and starts `ctxforge serve` on the shared config.json e2ePort (set
-# CTXFORGE_E2E_PORT to override). Requires `npx playwright install` once.
+# binary and starts `ctxforge serve` on the shared ctxforge.config.json e2ePort
+# (set CTXFORGE_E2E_PORT to override). Requires `npx playwright install` once.
 e2e:
 	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
 	cd web && $(NPM) run e2e

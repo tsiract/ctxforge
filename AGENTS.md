@@ -74,7 +74,7 @@ cmd/ctxforge/            CLI entry point
 internal/
   agent/                 skill install/uninstall for each AI tool target
   cli/                   command parsing and the user-facing commands
-  config/                shared root config loader (config.json + .env), mirrored by the web tooling
+  config/                shared project config loader (ctxforge.config.json + ctxforge.env), mirrored by the web tooling
   detection/             offline detection of installed AI tools
   extract/               deterministic project facts
   freshness/             staleness checks for generated context
@@ -116,12 +116,16 @@ rebuilds `web/` first, so the binary works without a Node toolchain.
   the same MCP dispatcher over stdio for a client that launches the process.
   `make dev` runs that same server for development with a live-reload UI.
 - **One local config.** Settings the Go server and the Svelte tooling must agree
-  on (host, API port, Vite dev port, e2e port) come from a gitignored root
-  `config.json`, loaded by `internal/config` (committed template:
-  `config.json.example`) and read by Vite/Playwright through `web/ctxconfig.ts`.
-  Secrets and per-machine overrides come from a gitignored root `.env` (template:
-  `.env.example`); a real environment variable wins over the file. Both are
-  optional, so a clean checkout and CI use the built-in defaults.
+  on (host, API port, Vite dev port, e2e port) come from a gitignored
+  `ctxforge.config.json` in the **served project**, loaded by `internal/config`
+  (committed template: `ctxforge.config.json.example`) and read by
+  Vite/Playwright through `web/ctxconfig.ts`. Secrets and per-machine overrides
+  come from a gitignored `ctxforge.env` (template: `ctxforge.env.example`); a real
+  environment variable wins over the file. The `ctxforge.` prefix keeps both from
+  colliding with a project's own `config.json` or `.env`. `ctxforge serve <DIR>`
+  and `make dev PROJECT=<DIR>` read the config from that project directory, not
+  the working directory. Both files are optional, so a clean checkout and CI use
+  the built-in defaults.
 - **Extract is deterministic.** `internal/extract` never runs project code; it
   reports facts (languages, frameworks, manifests) that the skill cites.
 - **Skill is data.** The reverse-engineering procedure is Markdown in
@@ -331,11 +335,11 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
 make check          # golangci-lint + go test ./... + frontend unit tests
 make gate           # lint + deadcode + govulncheck + tests (full quality gate)
-make dev            # run the backend + live-reload UI together (development)
+make dev            # run the backend + live-reload UI together (PROJECT=<dir> to target a project)
 make ctxforge ARGS="..."  # run the CLI from source, exactly like the built binary
 make build          # build UI then the Go binary into build/ctxforge
 make web            # build the Svelte UI into internal/webui/dist
-make web-dev        # Vite dev server alone (proxies /api and /v1 to the serve port from config.json)
+make web-dev        # Vite dev server alone (proxies /api and /v1 to the serve port from ctxforge.config.json)
 make web-test       # frontend unit tests (Vitest + jsdom)
 make web-coverage   # frontend unit tests with a coverage report
 make e2e            # Playwright end-to-end tests against the real server

@@ -63,7 +63,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
 - **Re-write to (upgrade-only)**: a four-column board (Evaluate → Todo → In Progress → Done) that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade. You move a ticket Evaluate → Todo; the scheduler drives it through analysis → implement → verification → e2e → Done, recreating the project into a new folder. A front-end ticket gets a deterministic e2e stage with a screenshot list; a Done ticket is reopened into In Progress with a reason. It plans, and rewrites no code.
 - **Use it from your own AI**: one HTTP server (`ctxforge serve`) serves the web UI, the human API, the machine Context API (`/v1`) **and MCP over HTTP (`/mcp`)** over the same knowledge store and the same SQLite connection. Clients that launch the process themselves still use `ctxforge mcp` (stdio).
-- **One local config**: host and ports come from a gitignored root `config.json` (`config.json.example` documents it) that the Go server and the Svelte tooling share; secrets and per-machine overrides come from a gitignored root `.env` (`.env.example` documents it). A clean checkout needs neither.
+- **One local config**: host and ports come from a gitignored `ctxforge.config.json` (`ctxforge.config.json.example` documents it) that the Go server and the Svelte tooling share; secrets and per-machine overrides come from a gitignored `ctxforge.env` (`ctxforge.env.example` documents it). The `ctxforge.` prefix means these never collide with a project's own `config.json` or `.env`. A clean checkout needs neither.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 
 ## Getting Started
@@ -94,11 +94,13 @@ ctxforge serve    # web UI + human API + Context API (/v1) + MCP (/mcp) on 127.0
 ctxforge mcp      # MCP server (stdio)
 
 # Point the host or ports somewhere else (optional, gitignored)
-cp config.json.example config.json    # shared by the Go server and the Svelte tooling
-cp .env.example .env                  # secrets + per-machine overrides
+cp ctxforge.config.json.example ctxforge.config.json    # shared by the Go server and the Svelte tooling
+cp ctxforge.env.example ctxforge.env                    # secrets + per-machine overrides
 
 # Develop ctxforge itself: backend + live-reload UI (loopback-only)
 make dev
+# Or develop the UI against another project (it owns its own ctxforge.config.json)
+make dev PROJECT=/path/to/app
 ```
 
 `serve` runs one server for everything: the web UI, its JSON API, the machine
@@ -112,22 +114,25 @@ ctxforge ARGS="..."` runs the CLI from source.
 
 ### Configuration
 
-Two optional, gitignored files at the repository root hold everything that
-varies per machine; committed templates document their shape.
+Two optional, gitignored files hold everything that varies per machine;
+committed templates document their shape. They are named with a `ctxforge.`
+prefix so they never collide with a project's own `config.json` or `.env`, and
+they live in the **project** you serve (the directory you pass to `ctxforge
+serve` / `make dev PROJECT=...`).
 
 | File | Holds | Shared by |
 | --- | --- | --- |
-| `config.json` | host, API port, Vite dev port, e2e port | `ctxforge serve`, Vite, Playwright, `make dev` |
-| `.env` | Ollama URL, tracker tokens | every `ctxforge` command |
+| `ctxforge.config.json` | host, API port, Vite dev port, e2e port | `ctxforge serve`, `ctxforge mcp`, Vite, Playwright, `make dev` |
+| `ctxforge.env` | Ollama URL, tracker tokens | every `ctxforge` command |
 
-`config.json` is the one place the shared ports live, so the Go server and the
-Svelte tooling cannot drift. `.env` holds secrets and overrides; a **real
-environment variable always wins** over a line in the file. Both files are
-optional — a clean checkout and CI use the built-in defaults.
+`ctxforge.config.json` is the one place the shared ports live, so the Go server
+and the Svelte tooling cannot drift. `ctxforge.env` holds secrets and overrides;
+a **real environment variable always wins** over a line in the file. Both files
+are optional — a clean checkout and CI use the built-in defaults.
 
 ```sh
-cp config.json.example config.json   # then edit host/port
-cp .env.example .env                 # then add tokens
+cp ctxforge.config.json.example ctxforge.config.json   # then edit host/port
+cp ctxforge.env.example ctxforge.env                   # then add tokens
 ```
 
 ## Subagents and automation

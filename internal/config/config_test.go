@@ -41,7 +41,7 @@ func TestLoadMalformedFileIsAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Load(root); err == nil {
-		t.Fatal("expected an error for a malformed config.json")
+		t.Fatal("expected an error for a malformed ctxforge.config.json")
 	}
 }
 

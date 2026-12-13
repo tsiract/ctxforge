@@ -3,14 +3,17 @@
 // one place instead of being repeated in Go, Vite, Playwright, the Makefile and
 // the docs.
 //
-// Two files are read from the repository root and both are optional:
+// Two files are read from a project root and both are optional. They are named
+// with a ctxforge. prefix so they never collide with a project's own config.json
+// or .env:
 //
-//   - config.json — non-secret settings shared by every process. The committed
-//     config.json.example documents its shape; when it is absent the built-in
-//     defaults are used, so a clean checkout and CI behave exactly as before.
-//   - .env — secrets and overrides for the services the user configures (tracker
-//     tokens, the Ollama URL). The committed .env.example documents its shape.
-//     Real environment variables always win over the file.
+//   - ctxforge.config.json — non-secret settings shared by every process. The
+//     committed ctxforge.config.json.example documents its shape; when it is
+//     absent the built-in defaults are used, so a clean checkout and CI behave
+//     exactly as before.
+//   - ctxforge.env — secrets and overrides for the services the user configures
+//     (tracker tokens, the Ollama URL). The committed ctxforge.env.example
+//     documents its shape. Real environment variables always win over the file.
 package config
 
 import (
@@ -26,15 +29,15 @@ import (
 )
 
 const (
-	// FileName is the shared configuration file at the repository root.
-	FileName = "config.json"
-	// EnvFileName is the optional dotenv file at the repository root.
-	EnvFileName = ".env"
+	// FileName is the shared configuration file at a project root.
+	FileName = "ctxforge.config.json"
+	// EnvFileName is the optional dotenv file at a project root.
+	EnvFileName = "ctxforge.env"
 )
 
 // Config is the shared, non-secret runtime configuration. It is intentionally
 // small: only the values that the Go server and the Svelte dev tooling must
-// agree on. Secrets never belong here; they live in .env.
+// agree on. Secrets never belong here; they live in ctxforge.env.
 type Config struct {
 	Host    string `json:"host"`
 	Port    int    `json:"port"`
@@ -42,7 +45,8 @@ type Config struct {
 	E2EPort int    `json:"e2ePort"`
 }
 
-// Defaults are the values used when config.json is absent or omits a field.
+// Defaults are the values used when ctxforge.config.json is absent or omits a
+// field.
 func Defaults() Config {
 	return Config{
 		Host:    "127.0.0.1",
@@ -52,10 +56,10 @@ func Defaults() Config {
 	}
 }
 
-// Load reads <root>/config.json over Defaults. A missing file is not an error;
-// a malformed file is, so a typo fails loudly instead of silently reverting to
-// the defaults. Present-but-invalid fields (an empty host, an out-of-range
-// port) fall back to their default.
+// Load reads <root>/ctxforge.config.json over Defaults. A missing file is not
+// an error; a malformed file is, so a typo fails loudly instead of silently
+// reverting to the defaults. Present-but-invalid fields (an empty host, an
+// out-of-range port) fall back to their default.
 func Load(root string) (Config, error) {
 	cfg := Defaults()
 	data, err := os.ReadFile(filepath.Join(root, FileName))
@@ -100,11 +104,11 @@ func (c Config) BaseURL() string {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(c.Port))
 }
 
-// LoadEnvFile reads simple KEY=VALUE lines from <root>/.env and sets each key
-// that is not already present in the process environment. It is best-effort: a
-// missing file is ignored and a malformed line is skipped, so it can never make
-// a command fail. An environment variable that is already set (a real shell
-// export, CI, or a test) always wins over the file.
+// LoadEnvFile reads simple KEY=VALUE lines from <root>/ctxforge.env and sets
+// each key that is not already present in the process environment. It is
+// best-effort: a missing file is ignored and a malformed line is skipped, so it
+// can never make a command fail. An environment variable that is already set (a
+// real shell export, CI, or a test) always wins over the file.
 func LoadEnvFile(root string) {
 	data, err := os.ReadFile(filepath.Join(root, EnvFileName))
 	if err != nil {

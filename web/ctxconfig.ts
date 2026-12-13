@@ -1,11 +1,13 @@
 // Shared configuration for the Svelte dev tooling (Vite and Playwright).
 //
-// The host and ports are owned by the repository-root config.json — the same
-// gitignored file the Go server reads (see config.json.example) — so `serve`,
-// the Vite proxy and Playwright cannot drift apart. Each value falls back to an
-// environment variable (for CI and one-off overrides) and finally to the same
-// default the Go `internal/config` package uses. A clean checkout with no
-// config.json therefore behaves exactly as it did before.
+// The host and ports are owned by the repository-root ctxforge.config.json —
+// the same gitignored file the Go server reads (see ctxforge.config.json.example)
+// — so `serve`, the Vite proxy and Playwright cannot drift apart. The ctxforge.
+// prefix keeps it from colliding with a project's own config.json. Each value
+// falls back to an environment variable (for CI and one-off overrides) and
+// finally to the same default the Go `internal/config` package uses. A clean
+// checkout with no ctxforge.config.json therefore behaves exactly as it did
+// before.
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,10 +25,10 @@ function readRootConfig(): RootConfig {
   try {
     // Read the optional root file; a missing or malformed file falls back to
     // the defaults below, exactly like the Go loader's best-effort read.
-    const raw = readFileSync(resolve(here, '..', 'config.json'), 'utf8')
+    const raw = readFileSync(resolve(here, '..', 'ctxforge.config.json'), 'utf8')
     return JSON.parse(raw) as RootConfig
   } catch {
-    // No config.json (clean checkout or CI) — use the defaults.
+    // No ctxforge.config.json (clean checkout or CI) — use the defaults.
     return {}
   }
 }
