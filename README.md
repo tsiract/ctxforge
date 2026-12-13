@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.svg" alt="Context Forge Logo" width="200" />
+  <img src="web/public/logo.svg" alt="Context Forge Logo" width="200" />
 </p>
 
 # Context Forge
