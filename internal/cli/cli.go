@@ -23,6 +23,7 @@ import (
 
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/detection"
+	"github.com/tsiract/ctxforge/internal/externalskills"
 	extractpkg "github.com/tsiract/ctxforge/internal/extract"
 	"github.com/tsiract/ctxforge/internal/githistory"
 	"github.com/tsiract/ctxforge/internal/integrations"
@@ -51,6 +52,7 @@ const (
 Usage:
   ctxforge version
   ctxforge skill list|inspect|export ...
+  ctxforge skills list|inspect|suggest ... [DIRECTORY]
   ctxforge agents list|inspect|detect|install|validate|update|repair|uninstall ...
   ctxforge subagents list|inspect|install ...
   ctxforge integrations list|inspect|install ...
@@ -96,6 +98,10 @@ Serve runs the server: the web UI, the human API and the machine Context API
 (/v1) from one process. To develop the tooling UI or build from source, use the
 Makefile (make dev, make build); this binary is the distribution artifact.
 Mcp serves the store to an MCP client over stdio for use inside an AI assistant.
+Skill prints Context Forge's own bundle. Skills lists the third-party skills and
+MCP servers Context Forge recommends instead of reimplementing (REA for a
+source-less artifact, Figma, Atlassian, GitHub) and, with suggest, detects which
+fit the current project. Skills installs nothing; you install and authorize each.
 Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
 `
@@ -123,6 +129,8 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 0
 	case "skill":
 		return skillCommand(args[1:], out, errOut)
+	case "skills":
+		return skillsCommand(args[1:], out, errOut)
 	case "agents":
 		return agents(args[1:], out, errOut)
 	case "subagents":
@@ -1935,6 +1943,143 @@ func skillCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "unsupported skill command:", args[0])
 		return 2
 	}
+}
+
+// skillsCommand lists the third-party skills and MCP servers ctxforge can
+// recommend instead of reimplementing, and detects which fit a project. It
+// installs nothing: the user installs and authorizes each option.
+func skillsCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge skills list | inspect ID | suggest [--max-files N] [--text] [DIRECTORY]")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			fmt.Fprintln(errOut, "Usage: ctxforge skills list")
+			return 2
+		}
+		if err := emitJSON(out, externalskills.All()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge skills inspect ID")
+			return 2
+		}
+		o, ok := externalskills.Find(args[1])
+		if !ok {
+			fmt.Fprintf(errOut, "unknown skill %q\n", args[1])
+			return 2
+		}
+		if err := emitJSON(out, o); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "suggest":
+		flags := flag.NewFlagSet("skills suggest", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		maxFiles := flags.Int("max-files", 20000, "stop after this many files")
+		asText := flags.Bool("text", false, "print a short text list instead of JSON")
+		flags.Usage = func() {
+			fmt.Fprintln(errOut, "Usage: ctxforge skills suggest [--max-files N] [--text] [DIRECTORY]")
+			flags.PrintDefaults()
+		}
+		if err := flags.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if flags.NArg() > 1 || *maxFiles < 0 {
+			flags.Usage()
+			return 2
+		}
+		root := "."
+		if flags.NArg() == 1 {
+			root = flags.Arg(0)
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: *maxFiles})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		signals := externalSkillSignals(facts)
+		matches := externalskills.Suggest(signals)
+		if *asText {
+			if len(matches) == 0 {
+				fmt.Fprintln(out, "No external skill recommended for this project.")
+				return 0
+			}
+			for _, m := range matches {
+				fmt.Fprintf(out, "%s (%s): %s\n", m.Option.ID, m.Option.Kind, m.Option.Purpose)
+			}
+			return 0
+		}
+		payload := struct {
+			Root    string                 `json:"root"`
+			Signals []string               `json:"signals"`
+			Matches []externalskills.Match `json:"matches"`
+		}{Root: root, Signals: signals, Matches: matches}
+		if err := emitJSON(out, payload); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported skills command:", args[0])
+		return 2
+	}
+}
+
+// externalSkillSignals turns the deterministic extract facts into the signal
+// vocabulary the external-skills catalog matches on. It reads only facts, so it
+// never inspects an artifact or contacts a service.
+func externalSkillSignals(f extractpkg.Facts) []string {
+	set := map[string]bool{}
+	add := func(s string) {
+		if s != "" {
+			set[s] = true
+		}
+	}
+	add(f.Purpose.Kind)
+	for _, p := range f.Platforms {
+		add(p.ID)
+	}
+	for _, p := range f.ConfigFiles {
+		lower := strings.ToLower(p)
+		switch {
+		case strings.Contains(lower, ".github"):
+			add("github")
+		case strings.Contains(lower, ".gitlab"):
+			add("gitlab")
+		}
+	}
+	paths := append(append([]string{}, f.ExternalTools...), f.Documents...)
+	for _, p := range paths {
+		lower := strings.ToLower(p)
+		switch {
+		case strings.Contains(lower, "figma") || strings.HasSuffix(lower, ".fig"):
+			add("figma")
+		case strings.Contains(lower, "confluence"):
+			add("confluence")
+		case strings.Contains(lower, "jira"):
+			add("jira")
+		case strings.Contains(lower, "trello"):
+			add("trello")
+		case strings.Contains(lower, "github"):
+			add("github")
+		}
+	}
+	out := make([]string, 0, len(set))
+	for s := range set {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // defaultStorePath is the SQLite database shared by the CLI and the dev UI.

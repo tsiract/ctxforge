@@ -11,8 +11,8 @@ func TestSkillBundleLinksAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 46 {
-		t.Fatalf("expected skill, eighteen references, and twenty-seven workflows, got %d", len(files))
+	if len(files) != 47 {
+		t.Fatalf("expected skill, nineteen references, and twenty-seven workflows, got %d", len(files))
 	}
 	skill := string(files["SKILL.md"])
 	for _, phrase := range []string{"name: ctxforge-analyze", "without seeing or translating the original code", ".ai-context/", "developer-confirmed", "unknown"} {
@@ -25,8 +25,8 @@ func TestSkillBundleLinksAndScope(t *testing.T) {
 	for _, r := range refs {
 		seen[r[1]] = true
 	}
-	if len(seen) != 18 {
-		t.Fatalf("expected eighteen unique links, got %d", len(seen))
+	if len(seen) != 19 {
+		t.Fatalf("expected nineteen unique links, got %d", len(seen))
 	}
 	for _, ref := range refs {
 		if len(files[ref[1]]) < 500 {
@@ -52,7 +52,7 @@ func TestRequestedDocumentsAndWorkflowsAreBundled(t *testing.T) {
 			t.Errorf("missing output %s", name)
 		}
 	}
-	for _, name := range []string{"10-documentation-standard", "11-capability-abstraction", "12-rebuild-blueprint", "13-third-party-services", "14-ctxforge-cli", "15-language-and-platform-neutrality", "16-rag-and-external-knowledge", "17-reverse-engineering-pattern", "18-context-index-and-wiring"} {
+	for _, name := range []string{"10-documentation-standard", "11-capability-abstraction", "12-rebuild-blueprint", "13-third-party-services", "14-ctxforge-cli", "15-language-and-platform-neutrality", "16-rag-and-external-knowledge", "17-reverse-engineering-pattern", "18-context-index-and-wiring", "19-external-skills"} {
 		if len(files["references/"+name+".md"]) < 500 {
 			t.Errorf("missing or short reference %s", name)
 		}

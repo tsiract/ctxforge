@@ -488,3 +488,76 @@ func TestSetupIsIdempotentAndInstallsIntegrations(t *testing.T) {
 		t.Fatalf("init: %d %s", code, errout.String())
 	}
 }
+
+func TestSkillsCommand(t *testing.T) {
+	var out, errout bytes.Buffer
+
+	// list prints the external-skill catalog as a JSON array.
+	if code := Run([]string{"skills", "list"}, &out, &errout); code != 0 {
+		t.Fatalf("list: %d %s", code, errout.String())
+	}
+	var catalog []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, o := range catalog {
+		if o.ID == "rea" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected rea in the catalog: %s", out.String())
+	}
+
+	// inspect prints one option; an unknown id is a usage error.
+	out.Reset()
+	if code := Run([]string{"skills", "inspect", "rea"}, &out, &errout); code != 0 || !strings.Contains(out.String(), `"id": "rea"`) {
+		t.Fatalf("inspect: %d %s", code, out.String())
+	}
+	out.Reset()
+	if code := Run([]string{"skills", "inspect", "does-not-exist"}, &out, &errout); code != 2 {
+		t.Fatalf("unknown id should be 2, got %d", code)
+	}
+
+	// suggest detects REA for a folder that holds only an artifact.
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "app.dll"), []byte("MZ"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"skills", "suggest", root}, &out, &errout); code != 0 {
+		t.Fatalf("suggest: %d %s", code, errout.String())
+	}
+	var res struct {
+		Signals []string `json:"signals"`
+		Matches []struct {
+			Option struct {
+				ID string `json:"id"`
+			} `json:"option"`
+		} `json:"matches"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Matches) == 0 || res.Matches[0].Option.ID != "rea" || len(res.Signals) == 0 {
+		t.Fatalf("expected a rea suggestion with signals: %s", out.String())
+	}
+
+	// --text prints a short list instead of JSON.
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"skills", "suggest", "--text", root}, &out, &errout); code != 0 || !strings.Contains(out.String(), "rea") {
+		t.Fatalf("text suggest: %d %s", code, out.String())
+	}
+
+	// An unknown subcommand is a usage error.
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"skills", "frobnicate"}, &out, &errout); code != 2 {
+		t.Fatalf("unknown subcommand should be 2, got %d", code)
+	}
+}

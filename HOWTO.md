@@ -9,7 +9,9 @@ Context Forge has two parts.
 1. **The `ctxforge` command.** It installs a skill, launches an AI client, and extracts facts from a project.
 2. **The `ctxforge-analyze` skill.** It tells the AI client how to investigate a project and write documents that let another team rebuild the system without the source code.
 
-The skill works for any language and platform. It has one entry file, eighteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
+The skill works for any language and platform. It has one entry file, nineteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
+
+Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, reading a Figma design, or reading a live Jira, Confluence or GitHub project, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
 ## Install
 
@@ -51,6 +53,9 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
 | `ctxforge agents detect` | Offline evidence of installed AI clients |
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
+| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Figma, Atlassian, GitHub) as JSON |
+| `ctxforge skills inspect rea` | One option's purpose, install step, endpoint, documentation and limitations |
+| `ctxforge skills suggest` | Which external option fits this project, with the evidence that recommended it |
 
 `extract` reads file names, small text files, dependency manifests and a bounded set of source files for declared endpoint patterns and pinned versions. It never compiles or executes project code. It gives the same facts on Windows, Linux and macOS; paths always use `/`.
 
@@ -270,7 +275,8 @@ LarpCity is distinct from the other forks (`larp-amd`, `VIda-LARP`,
 **Not done by the tool.** `ctxforge` never runs or reads the artifact. Disassembly,
 unpacking and runtime observation need external tools the user approves. The
 `bin\` and `obj\` folders are skipped, so a build output nested there is not
-scanned.
+scanned. Run `ctxforge skills suggest` to see the recommended external option
+(REA) for this case when it is detected; see *What it does: external skills*.
 
 ## What it does: a Node.js or Bun backend, an AWS Lambda function
 
@@ -316,6 +322,41 @@ These tools are **not** repository folders. The tool has no way to read them, an
 5. Keep every contradiction between a source and the code, and list it as an open question.
 
 **What it gives you.** The skill does not *find* a Figma file by itself. It tells the AI where to look, what each source can prove, and how to record it so another team can use it. A tracker and a wiki give intent and wording. Only the code gives observed behavior.
+
+## What it does: external skills (REA, Figma, Atlassian, GitHub)
+
+Context Forge ships **one** skill. For a capability that is not context creation
+— reading a source-less artifact, a Figma design, or a live Jira, Confluence or
+GitHub project — it points the AI at a **third-party skill or MCP server** you
+install and authorize, instead of adding another Context Forge command. That
+keeps Context Forge small and lets you swap an option without waiting for it to
+catch up.
+
+**The catalog.** `ctxforge skills list` prints four recommended options:
+
+| Id | Option | Kind | Recommended when |
+| --- | --- | --- | --- |
+| `rea` | REA — Reverse Engineer Anything | skill + MCP | a source-less artifact must be read (binary, library, installer, managed PE, APK/IPA, JS/ASAR bundle, game archive) |
+| `figma` | Figma MCP server | MCP | a Figma design is the source of a user interface |
+| `atlassian` | Atlassian MCP server | MCP | a live Jira, Confluence or Bitbucket project is in scope |
+| `github` | GitHub MCP server | MCP | live GitHub issues, pull requests or code search are needed |
+
+**AI steps.**
+1. Run `ctxforge skills suggest`. It runs `extract`, matches the facts against
+   each option's triggers and prints the matches with the evidence that
+   recommended them (for example `binary-artifact` → `rea`).
+2. Read `ctxforge skills inspect ID` for the exact install step, endpoint,
+   documentation and limitations.
+3. Recommend the option, then **stop**. Installing and authorizing it is your
+   decision; Context Forge installs nothing and sends no data.
+4. After you install it, the AI uses the option's own tools and records which
+   version it used and what the result does and does not prove.
+
+**Not done by the tool.** `ctxforge skills` is a catalog and a detector only. It
+does not install, update or run any third-party skill or MCP server, and a
+matched signal does not prove an option is installed or that it will work. The
+option's own documentation is the only source for its capabilities, limits and
+vendor terms.
 
 ## Can it handle these?
 
@@ -376,7 +417,7 @@ The tool gives the same facts on all three systems. Detection of installed AI cl
 ## Example: TRAE on Windows, Laravel project
 
 1. Open the Laravel folder in TRAE.
-2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-six files.
+2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-seven files.
 3. Run `ctxforge extract --tag laravel` to confirm the detection.
 4. Open the TRAE skill list, select `ctxforge-analyze`, and ask it to produce the rebuild package.
 5. Approve the `.ai-context/` output folder when TRAE asks.

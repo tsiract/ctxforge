@@ -30,8 +30,9 @@ The `ctxforge` binary is the first evidence source. It reports facts in the same
 5. Use `ctxforge search --query TEXT` to find where a behavior, entity or message lives, and `ctxforge pack` to read a bounded set of files. Read `workflows/unfamiliar-codebase-orientation.md` when nobody on the team knows the code.
 6. Use `ctxforge inventory` and `ctxforge validate` to record and re-check the tree. Use `ctxforge symbols` only for Go, and only as a location hint.
 7. Use `ctxforge rag` to index and query external knowledge (PDFs, images, Jira, Confluence, GitHub, GitLab, Trello) with role-based scoping and epic/parent/subtask classification. Read `references/16-rag-and-external-knowledge.md` for secure retrieval workflows.
-8. Use `ctxforge serve` (HTTP Context API) or `ctxforge mcp` (MCP server) to expose the knowledge store to another AI tool, so it can retrieve context on demand and cite the same evidence IDs. The MCP server states how to call the API. These are user-facing long-running commands; start them only when the user asks.
-9. If `ctxforge` is not available, say so in the checkpoint and continue by reading files. Never claim you ran a command you did not run.
+8. Use `ctxforge skills suggest` to detect which **external** skill or MCP server fits the project — REA for a source-less artifact, Figma for a design, Atlassian for Jira/Confluence, GitHub for live repository work — and recommend it with its evidence. Read `references/19-external-skills.md`. Context Forge ships only this skill and installs nothing: installing and authorizing an option is the user's decision.
+9. Use `ctxforge serve` (HTTP Context API) or `ctxforge mcp` (MCP server) to expose the knowledge store to another AI tool, so it can retrieve context on demand and cite the same evidence IDs. The MCP server states how to call the API. These are user-facing long-running commands; start them only when the user asks.
+10. If `ctxforge` is not available, say so in the checkpoint and continue by reading files. Never claim you ran a command you did not run.
 
 Command syntax, exit codes and the meaning of each field are in `references/14-ctxforge-cli.md`. Ask for approval before any command that runs project code; none of the commands above do.
 
@@ -73,6 +74,7 @@ Work in small, auditable increments. At startup read the references **from this 
 - `references/16-rag-and-external-knowledge.md` — RAG indexing, multi-modal extraction (PDF/OCR), secure scoping, Jira/Confluence/GitHub/GitLab/Trello connectors, ticket hierarchy, and the external Context API and MCP server.
 - `references/17-reverse-engineering-pattern.md` — the REA-aligned procedure: evidence labels, the finding ledger, summary-first work, format routing and continuing past an unrecognized file.
 - `references/18-context-index-and-wiring.md` — the `index.md` wiring layer, stable IDs and the anti-hallucination rules that connect every document to its evidence.
+- `references/19-external-skills.md` — the third-party skills and MCP servers Context Forge recommends instead of reimplementing (REA for a source-less artifact, Figma, Atlassian, GitHub), how `ctxforge skills suggest` detects them, and the install-and-approve handoff.
 
 ## Documented here, technology-independent there
 

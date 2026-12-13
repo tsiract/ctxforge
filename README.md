@@ -57,6 +57,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Git-aware history**: reads commits with a bundled Go Git library (no external `git`, read-only) to record when files were created, changed or deleted, and boosts active files.
 - **RAG System**: multi-modal (PDF, Image OCR) vector retrieval with role-based scoping.
 - **Tracker Connectors**: Jira, Confluence, GitHub, GitLab and Trello, distinguishing epics and parent tickets from subtasks.
+- **External skills & MCP servers**: Context Forge ships one skill and recommends the rest. `ctxforge skills list|inspect|suggest` detects when a project needs a source-less reverse (**REA**), a **Figma** design read, or live **Jira/Confluence/GitHub** access, and points you at the third-party skill or MCP server to install. It installs and runs none of them.
 - **Subagents**: portable role contracts (researcher, documenter, coder, reviewer, operator) written as native files for the targets whose format is documented.
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
@@ -72,6 +73,9 @@ ctxforge init --agent trae
 
 # Extract project context
 ctxforge extract --output facts.json
+
+# See which external skill or MCP server this project needs (REA, Figma, Atlassian, GitHub)
+ctxforge skills suggest
 
 # Plan a migration to a more optimized stack (upgrades only, no code rewritten)
 ctxforge rewrite suggest
