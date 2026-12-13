@@ -2,15 +2,11 @@
 // It escapes HTML first, then applies a safe subset: headings, emphasis,
 // inline code, fenced code, links, lists, blockquotes, rules and tables.
 
-function esc(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+function esc(s: unknown): string {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-function inline(s) {
+function inline(s: string): string {
   return s
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -18,39 +14,39 @@ function inline(s) {
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
 }
 
-function splitRow(line) {
+function splitRow(line: string): string[] {
   let l = line.trim()
   if (l.startsWith('|')) l = l.slice(1)
   if (l.endsWith('|')) l = l.slice(0, -1)
   return l.split('|').map((c) => c.trim())
 }
 
-export function renderMarkdown(src) {
+export function renderMarkdown(src: string | null | undefined): string {
   const text = (src ?? '').replace(/\r\n?/g, '\n')
-  const codes = []
-  const stripped = text.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, body) => {
+  const codes: string[] = []
+  const stripped = text.replace(/```[^\n]*\n([\s\S]*?)```/g, (_: string, body: string) => {
     const idx = codes.push(`<pre><code>${esc(body.replace(/\n+$/, ''))}</code></pre>`) - 1
     return `\u0000C${idx}\u0000`
   })
   const lines = stripped.split('\n')
 
   let html = ''
-  let para = []
-  let list = null
+  let para: string[] = []
+  let list: 'ul' | 'ol' | null = null
 
-  const flushPara = () => {
+  const flushPara = (): void => {
     if (para.length) {
       html += `<p>${inline(esc(para.join(' ')))}</p>`
       para = []
     }
   }
-  const closeList = () => {
+  const closeList = (): void => {
     if (list) {
       html += `</${list}>`
       list = null
     }
   }
-  const openList = (type) => {
+  const openList = (type: 'ul' | 'ol'): void => {
     if (list !== type) {
       closeList()
       html += `<${type}>`
@@ -60,6 +56,10 @@ export function renderMarkdown(src) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
+    // The NUL character is a deliberate sentinel: code fences are replaced by
+    // \u0000C<index>\u0000 placeholders so they survive inline processing and
+    // cannot collide with real prose.
+    // eslint-disable-next-line no-control-regex
     const code = line.match(/^\u0000C(\d+)\u0000$/)
     if (code) {
       flushPara()
@@ -95,7 +95,7 @@ export function renderMarkdown(src) {
     const next = lines[i + 1] ?? ''
     if (line.includes('|') && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(next)) {
       const header = splitRow(line)
-      const rows = []
+      const rows: string[][] = []
       i += 2
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
         rows.push(splitRow(lines[i]))

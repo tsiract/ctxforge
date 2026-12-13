@@ -3,13 +3,13 @@ import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte'
 import Lock from './Lock.svelte'
 
 // The api mock can be overridden per-test via vi.mocked().
-vi.mock('../lib/api.js', () => ({
+vi.mock('../lib/api', () => ({
   api: {
     unlock: vi.fn()
   }
 }))
 
-import { api } from '../lib/api.js'
+import { api } from '../lib/api'
 
 beforeEach(() => {
   cleanup()
@@ -31,31 +31,31 @@ describe('Lock', () => {
 
   it('renders the PIN input with placeholder', () => {
     const { container } = render(Lock)
-    const input = container.querySelector('input')
+    const input = container.querySelector('input') as HTMLInputElement
     expect(input).toBeTruthy()
     expect(input.getAttribute('placeholder')).toBe('••••••')
   })
 
   it('unlock button is disabled when pin is empty', () => {
     const { getByRole } = render(Lock)
-    const btn = getByRole('button', { name: 'Unlock' })
+    const btn = getByRole('button', { name: 'Unlock' }) as HTMLButtonElement
     expect(btn.disabled).toBe(true)
   })
 
   it('unlock button is enabled when pin is entered', async () => {
     const { getByRole, container } = render(Lock)
-    const input = container.querySelector('input')
+    const input = container.querySelector('input') as HTMLInputElement
     await fireEvent.input(input, { target: { value: '1234' } })
-    const btn = getByRole('button', { name: 'Unlock' })
+    const btn = getByRole('button', { name: 'Unlock' }) as HTMLButtonElement
     expect(btn.disabled).toBe(false)
   })
 
   it('shows error message when unlock fails', async () => {
     vi.mocked(api.unlock).mockRejectedValue(new Error('Wrong PIN'))
     const { getByRole, container, getByText } = render(Lock)
-    const input = container.querySelector('input')
+    const input = container.querySelector('input') as HTMLInputElement
     await fireEvent.input(input, { target: { value: 'wrong' } })
-    const btn = getByRole('button', { name: 'Unlock' })
+    const btn = getByRole('button', { name: 'Unlock' }) as HTMLButtonElement
     await fireEvent.click(btn)
     await waitFor(() => {
       expect(getByText('Wrong PIN')).toBeTruthy()
@@ -63,13 +63,11 @@ describe('Lock', () => {
   })
 
   it('clears error on retry', async () => {
-    vi.mocked(api.unlock)
-      .mockRejectedValueOnce(new Error('Wrong PIN'))
-      .mockResolvedValueOnce({ ok: true })
+    vi.mocked(api.unlock).mockRejectedValueOnce(new Error('Wrong PIN')).mockResolvedValueOnce({ ok: true })
     const { getByRole, container, queryByText } = render(Lock)
-    const input = container.querySelector('input')
+    const input = container.querySelector('input') as HTMLInputElement
     await fireEvent.input(input, { target: { value: 'wrong' } })
-    const btn = getByRole('button', { name: 'Unlock' })
+    const btn = getByRole('button', { name: 'Unlock' }) as HTMLButtonElement
     await fireEvent.click(btn)
     await waitFor(() => expect(queryByText('Wrong PIN')).toBeTruthy())
     // Retry with correct pin.
@@ -79,10 +77,10 @@ describe('Lock', () => {
 
   it('does not submit when pin is empty', async () => {
     const { getByRole } = render(Lock)
-    const form = getByRole('button', { name: 'Unlock' }).closest('form')
+    const form = (getByRole('button', { name: 'Unlock' }) as HTMLButtonElement).closest('form')
     expect(form).toBeTruthy()
     // Submitting the form with empty pin should not call api.unlock.
-    await fireEvent.submit(form)
+    await fireEvent.submit(form!)
     expect(api.unlock).not.toHaveBeenCalled()
   })
 })

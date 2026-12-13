@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { matchPath, navigate, router } from './router.svelte.js'
+import { describe, it, expect, beforeEach } from 'vitest'
+import { matchPath, navigate, router } from './router.svelte'
 
 describe('matchPath', () => {
   it('matches exact root', () => {
@@ -31,7 +31,10 @@ describe('matchPath', () => {
   })
 
   it('matches deeper nested param', () => {
-    expect(matchPath('/rewrite/cards/rust/move', '/rewrite/cards/:target/:action')).toEqual({ target: 'rust', action: 'move' })
+    expect(matchPath('/rewrite/cards/rust/move', '/rewrite/cards/:target/:action')).toEqual({
+      target: 'rust',
+      action: 'move'
+    })
   })
 
   it('ignores trailing slash', () => {

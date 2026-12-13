@@ -19,9 +19,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
   },
-  projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } }
-  ],
+  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   webServer: {
     command: `go build -o /tmp/ctxforge-e2e ./cmd/ctxforge && /tmp/ctxforge-e2e serve --host 127.0.0.1 --port ${port}`,
     cwd: '../',

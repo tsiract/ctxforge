@@ -124,7 +124,9 @@ body {
   padding: 0.6rem 0.8rem;
   color: inherit;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .field:focus {
@@ -145,7 +147,10 @@ body {
   padding: 0.6rem 1rem;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.15s ease, opacity 0.15s ease;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease,
+    opacity 0.15s ease;
   border: 1px solid transparent;
 }
 
@@ -229,7 +234,9 @@ body {
   border-radius: 0.6rem;
   padding: 0.55rem 0.75rem;
   color: var(--color-slate-400);
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .nav-link:hover {

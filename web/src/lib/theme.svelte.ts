@@ -2,10 +2,13 @@
 // light or dark. The choice is remembered in localStorage and applied by
 // toggling `.dark` on <html>, which drives the CSS variables in app.css.
 
+/** The three theme modes the UI offers. */
+export type ThemeMode = 'system' | 'light' | 'dark'
+
 const KEY = 'ctxforge-theme'
 
 class Theme {
-  mode = $state('system') // system | light | dark
+  mode = $state<ThemeMode>('system')
   systemDark = $state(false)
 
   constructor() {
@@ -15,7 +18,7 @@ class Theme {
     const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
     if (mq) {
       this.systemDark = mq.matches
-      mq.addEventListener('change', (e) => {
+      mq.addEventListener('change', (e: MediaQueryListEvent) => {
         this.systemDark = e.matches
         if (this.mode === 'system') this.apply()
       })
@@ -23,11 +26,11 @@ class Theme {
     this.apply()
   }
 
-  get resolved() {
+  get resolved(): 'light' | 'dark' {
     return this.mode === 'system' ? (this.systemDark ? 'dark' : 'light') : this.mode
   }
 
-  set(mode) {
+  set(mode: ThemeMode): void {
     this.mode = mode
     try {
       localStorage.setItem(KEY, mode)
@@ -37,7 +40,7 @@ class Theme {
     this.apply()
   }
 
-  apply() {
+  apply(): void {
     if (typeof document === 'undefined') return
     const dark = this.resolved === 'dark'
     const root = document.documentElement

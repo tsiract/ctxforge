@@ -1,9 +1,19 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import type { Settings } from '../lib/types'
 
-  let form = $state({ ollamaUrl: '', embeddingModel: '', chatModel: '', ocrEngine: 'plain', ocrModel: '' })
-  let meta = $state({ plainOcrReady: true, plainOcrNote: '' })
+  type SettingsForm = Pick<Settings, 'ollamaUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel'>
+  type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote'>
+
+  let form = $state<SettingsForm>({
+    ollamaUrl: '',
+    embeddingModel: '',
+    chatModel: '',
+    ocrEngine: 'plain',
+    ocrModel: ''
+  })
+  let meta = $state<OcrMeta>({ plainOcrReady: true, plainOcrNote: '' })
   let loading = $state(true)
   let saving = $state(false)
 
@@ -21,12 +31,12 @@
       meta = { plainOcrReady: s.plainOcrReady, plainOcrNote: s.plainOcrNote }
       app.settings = form
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
-  load()
+  void load()
 
   async function save() {
     saving = true
@@ -36,7 +46,7 @@
       app.settings = form
       app.toast('Settings saved', 'success')
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       saving = false
     }
@@ -79,19 +89,25 @@
       <div class="grid gap-3 sm:grid-cols-2">
         <button
           type="button"
-          class="card p-4 text-left transition {form.ocrEngine === 'plain' ? 'ring-2 ring-brand-500' : 'hover:border-brand-500/40'}"
+          class="card p-4 text-left transition {form.ocrEngine === 'plain'
+            ? 'ring-2 ring-brand-500'
+            : 'hover:border-brand-500/40'}"
           onclick={() => (form.ocrEngine = 'plain')}
         >
           <div class="flex items-center justify-between">
             <span class="font-medium">Image to text only</span>
-            {#if meta.plainOcrReady}<span class="chip chip-success">ready</span>{:else}<span class="chip chip-warn">missing tesseract</span>{/if}
+            {#if meta.plainOcrReady}<span class="chip chip-success">ready</span>{:else}<span class="chip chip-warn">
+                missing tesseract
+              </span>{/if}
           </div>
           <p class="mt-1 text-xs text-slate-400">Fast, local OCR (tesseract). Extracts literal text from images.</p>
         </button>
 
         <button
           type="button"
-          class="card p-4 text-left transition {form.ocrEngine === 'vision' ? 'ring-2 ring-brand-500' : 'hover:border-brand-500/40'}"
+          class="card p-4 text-left transition {form.ocrEngine === 'vision'
+            ? 'ring-2 ring-brand-500'
+            : 'hover:border-brand-500/40'}"
           onclick={() => (form.ocrEngine = 'vision')}
         >
           <div class="font-medium">Vision AI model</div>
@@ -101,7 +117,8 @@
 
       {#if form.ocrEngine === 'plain'}
         <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-slate-300">
-          {meta.plainOcrNote || 'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use a vision model for that.'}
+          {meta.plainOcrNote ||
+            'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use a vision model for that.'}
         </p>
       {/if}
 
@@ -119,7 +136,11 @@
       <h2 class="font-semibold text-slate-200">Server</h2>
       <p>Binding: {app.local ? 'localhost only' : app.host}</p>
       <p>Session: {app.needsPin ? 'PIN protected' : 'open on localhost'}</p>
-      <p class="text-xs text-slate-500">Start with <code>ctxforge serve</code>. To expose on the network, pass <code>--host 0.0.0.0</code> with <code>--pin</code> and <code>--key</code>.</p>
+      <p class="text-xs text-slate-500">
+        Start with <code>ctxforge serve</code>. To expose on the network, pass <code>--host 0.0.0.0</code> with
+        <code>--pin</code>
+        and <code>--key</code>.
+      </p>
     </section>
   {/if}
 </div>

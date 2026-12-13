@@ -160,13 +160,13 @@ tool directory (see §9 and §11).
 
 - **Runes only.** Shared state in classes with `$state`; derive with
   `$derived` / `$derived.by`; props with `$props`.
-- **Routing** is the History-API router in `web/src/lib/router.svelte.js`.
+- **Routing** is the History-API router in `web/src/lib/router.svelte.ts`.
   Add a route by (a) adding a `nav` entry and (b) adding a `routes` entry in
   `web/src/App.svelte`. Patterns support `:id`. Navigation uses `pushState`
   wrapped in the **View Transition API** when available.
 - **Query params for filtering.** Read/apply filters through the URL
   (`?...`) so state is linkable; use `navigate()` to update, not ad-hoc globals.
-- **Theme** is light/dark/system (`web/src/lib/theme.svelte.js` + tokens in
+- **Theme** is light/dark/system (`web/src/lib/theme.svelte.ts` + tokens in
   `web/src/app.css`). System is the default. Contrast must be accessible in both
   themes. The anti-flash inline script in `web/index.html` sets the class before
   first paint — keep it in sync with the theme controller.
@@ -174,8 +174,11 @@ tool directory (see §9 and §11).
   classes (`.card`, `.btn`, `.field`, `.chip`, `.seg`, `.md`) defined in
   `app.css`. Use semantic CSS variables, not raw palette colors, so both themes
   work.
-- **No new heavy dependencies.** The Markdown renderer (`lib/markdown.js`) and the
-  JSON client (`lib/api.js`) are intentionally dependency-free.
+- **TypeScript.** The frontend is TypeScript: `.ts` / `.svelte.ts` modules and
+  `<script lang="ts">` blocks, checked by `svelte-check` and typed against
+  `web/src/lib/types.ts`. Import TS modules **without** the `.js` extension. The
+  Markdown renderer (`lib/markdown.ts`) and the JSON client (`lib/api.ts`) are
+  intentionally dependency-free.
 - **UX is step-by-step.** Multi-step flows (upload, queue, OCR choice) are
   explicit numbered steps with always-visible state.
 

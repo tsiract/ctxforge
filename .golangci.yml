@@ -14,6 +14,13 @@ linters:
   default: standard
   enable:
     - misspell
+    # gosec is the Go security gate (SAST): it flags weak crypto, unsafe file
+    # permissions, command injection, hard-coded credentials and similar. It is
+    # built into golangci-lint, so it needs no extra binary — the gate stays
+    # deterministic and offline. Real findings are fixed in code; the handful of
+    # rules that do not fit a local, loopback-only project reader are excluded
+    # here, individually, with a reason (see settings.gosec).
+    - gosec
   exclusions:
     generated: lax
     # std-error-handling ignores errcheck for the well-known benign patterns:
@@ -29,6 +36,34 @@ linters:
           - goimports
           - unused
           - staticcheck
+      # Tests create throwaway fixtures under t.TempDir(); 0o755/0o644 there is
+      # conventional and harmless. Only these three gosec rules are relaxed for
+      # test files — every other gosec rule still applies to test code.
+      - path: _test\.go
+        linters:
+          - gosec
+        text: "G301|G306|G703"
+  settings:
+    gosec:
+      # Each exclusion is a rule that cannot be satisfied by a local tool whose
+      # job is to read an arbitrary project tree and shell out to it. They are
+      # listed one by one (not a whole ruleset) and every other gosec rule stays
+      # on, so real findings — weak crypto, bad permissions, credentials — still
+      # fail the gate.
+      excludes:
+        # Unhandled errors: already enforced by errcheck (whose benign Close/
+        # Write-to-stdout cases are whitelisted via std-error-handling).
+        - G104
+        # Subprocess launched with a variable: the OCR/PDF/git helpers pass a
+        # resolved, allow-listed binary path, not user input.
+        - G204
+        # File inclusion via a variable: reading files from the project under
+        # analysis is the product; paths pass through safeRelPath/sanitizeID.
+        - G304
+        # Cookie Secure attribute: the server is plain-HTTP loopback-first (no
+        # TLS), so a Secure cookie would be dropped by the browser; HttpOnly
+        # and SameSite=Strict are set instead.
+        - G124
 
 formatters:
   enable:

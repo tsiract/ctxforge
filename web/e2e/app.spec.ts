@@ -24,8 +24,17 @@ test.describe('Bootstrap and session', () => {
   test('sidebar lists all navigation entries', async ({ page }) => {
     await page.goto('/')
     for (const label of [
-      'Dashboard', 'Knowledge', 'Questions', 'Re-write to',
-      'Integrations', 'Progress', 'Prompt', 'Analyze', 'Skills', 'Audit', 'Settings'
+      'Dashboard',
+      'Knowledge',
+      'Questions',
+      'Re-write to',
+      'Integrations',
+      'Progress',
+      'Prompt',
+      'Analyze',
+      'Skills',
+      'Audit',
+      'Settings'
     ]) {
       await expect(page.getByRole('link', { name: label }).first()).toBeVisible()
     }
@@ -51,7 +60,17 @@ test.describe('Bootstrap and session', () => {
 })
 
 test.describe('Deep-link SPA fallback', () => {
-  for (const path of ['/knowledge', '/questions', '/rewrite', '/progress', '/prompt', '/analyze', '/skills', '/audit', '/settings']) {
+  for (const path of [
+    '/knowledge',
+    '/questions',
+    '/rewrite',
+    '/progress',
+    '/prompt',
+    '/analyze',
+    '/skills',
+    '/audit',
+    '/settings'
+  ]) {
     test(`serves SPA shell for ${path}`, async ({ request }) => {
       const res = await request.get(path)
       expect(res.status()).toBe(200)
@@ -693,7 +712,7 @@ test.describe('Prompt submit and history', () => {
 
     const hist = await request.get('/api/prompt/history')
     expect(hist.status()).toBe(200)
-    const histBody = await hist.json()
+    const histBody = (await hist.json()) as { history: { id: string }[] }
     expect(histBody.history.some((h) => h.id === body.eventId)).toBe(true)
 
     const del = await request.delete(`/api/prompt/history/${body.eventId}`)
@@ -746,8 +765,20 @@ test.describe('Integrations save', () => {
   test('POST /api/integrations saves config', async ({ request }) => {
     const res = await request.post('/api/integrations', {
       data: {
-        jira: { baseUrl: 'https://test.atlassian.net', email: 'e2e@test.com', token: '', scopeId: 'default', scopeRoles: '' },
-        confluence: { baseUrl: 'https://test.atlassian.net', email: 'e2e@test.com', token: '', scopeId: 'default', scopeRoles: '' }
+        jira: {
+          baseUrl: 'https://test.atlassian.net',
+          email: 'e2e@test.com',
+          token: '',
+          scopeId: 'default',
+          scopeRoles: ''
+        },
+        confluence: {
+          baseUrl: 'https://test.atlassian.net',
+          email: 'e2e@test.com',
+          token: '',
+          scopeId: 'default',
+          scopeRoles: ''
+        }
       }
     })
     expect(res.status()).toBe(200)
@@ -771,5 +802,144 @@ test.describe('Logout', () => {
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.ok).toBe(true)
+  })
+
+  test('logout clears the session cookie with HttpOnly and SameSite', async ({ request }) => {
+    const res = await request.post('/api/session/logout')
+    expect(res.status()).toBe(200)
+    // The response expires the session cookie so a browser drops it, and it is
+    // HttpOnly (no script access) and SameSite=Strict (no cross-site send).
+    const setCookie = res.headers()['set-cookie'] ?? ''
+    expect(setCookie).toContain('HttpOnly')
+    expect(setCookie).toContain('SameSite=Strict')
+    expect(setCookie).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/)
+  })
+})
+
+test.describe('HTTP method and error handling', () => {
+  test('wrong method on a known JSON path returns 405', async ({ request }) => {
+    // GET and POST are registered for /api/settings; PUT is not.
+    const res = await request.put('/api/settings', { data: {} })
+    expect(res.status()).toBe(405)
+  })
+
+  test('unknown /api path serves the SPA shell, not JSON', async ({ request }) => {
+    const res = await request.get('/api/does-not-exist')
+    expect(res.status()).toBe(200)
+    expect(res.headers()['content-type']).toContain('text/html')
+  })
+
+  test('JSON endpoints answer with an application/json content type', async ({ request }) => {
+    const res = await request.get('/api/events')
+    expect(res.status()).toBe(200)
+    expect(res.headers()['content-type']).toContain('application/json')
+  })
+
+  test('malformed JSON body is rejected with 400', async ({ request }) => {
+    const res = await request.post('/api/events', {
+      headers: { 'content-type': 'application/json' },
+      data: '{ this is not json'
+    })
+    expect(res.status()).toBe(400)
+  })
+})
+
+test.describe('Audit queue: run now', () => {
+  test('POST /api/events/{id}/send runs a queued event immediately', async ({ request }) => {
+    const enq = await request.post('/api/events', {
+      data: { kind: 'audit.note', action: 'run-now', subject: 'e2e', detail: 'note only' }
+    })
+    expect(enq.status()).toBe(200)
+    const created = (await enq.json()) as { id: string; status: string }
+    expect(created.status).toBe('queued')
+
+    const send = await request.post(`/api/events/${created.id}/send`)
+    expect(send.status()).toBe(200)
+    const ev = (await send.json()) as { status: string; result: string }
+    expect(ev.status).toBe('done')
+    // Kinds without a deferred executor say so rather than failing silently.
+    expect(ev.result).toContain('no deferred executor')
+
+    await request.delete(`/api/events/${created.id}`)
+  })
+
+  test('send on an unknown event returns 404', async ({ request }) => {
+    const res = await request.post('/api/events/does-not-exist/send')
+    expect(res.status()).toBe(404)
+  })
+})
+
+test.describe('V1 document and validation', () => {
+  test('GET /v1/documents/{unknown} returns 404', async ({ request }) => {
+    const res = await request.get('/v1/documents/definitely-not-here')
+    expect(res.status()).toBe(404)
+  })
+
+  test('POST /v1/search rejects malformed JSON', async ({ request }) => {
+    const res = await request.post('/v1/search', {
+      headers: { 'content-type': 'application/json' },
+      data: '{ nope'
+    })
+    expect(res.status()).toBe(400)
+  })
+})
+
+test.describe('Knowledge query validation', () => {
+  test('POST /api/knowledge/query rejects empty text', async ({ request }) => {
+    const res = await request.post('/api/knowledge/query', { data: { text: '   ', roles: [] } })
+    expect(res.status()).toBe(400)
+  })
+})
+
+test.describe('Skills read errors', () => {
+  test('GET /api/skills/{unknown} returns 404', async ({ request }) => {
+    const res = await request.get('/api/skills/does-not-exist.md?tool=claude')
+    expect(res.status()).toBe(404)
+  })
+
+  test('PUT /api/skills rejects a non-markdown path', async ({ request }) => {
+    const res = await request.put('/api/skills/notes.txt?tool=claude', { data: { content: 'x' } })
+    expect(res.status()).toBe(400)
+  })
+})
+
+test.describe('Theme switching (UI interaction)', () => {
+  test('Dark pins the dark class on <html> and survives a reload', async ({ page }) => {
+    await page.goto('/')
+    const themeGroup = page.getByRole('group', { name: 'Theme' })
+    await themeGroup.getByRole('button', { name: 'Dark' }).click()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await expect(themeGroup.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
+
+    await page.reload()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+
+    // Restore System so a shared profile is left the way it was found.
+    await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'System' }).click()
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+  })
+
+  test('Light removes the dark class', async ({ page }) => {
+    await page.goto('/')
+    const themeGroup = page.getByRole('group', { name: 'Theme' })
+    await themeGroup.getByRole('button', { name: 'Dark' }).click()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await themeGroup.getByRole('button', { name: 'Light' }).click()
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await themeGroup.getByRole('button', { name: 'System' }).click()
+  })
+})
+
+test.describe('Navigation state', () => {
+  test('the active route link is marked aria-current=page', async ({ page }) => {
+    await page.goto('/knowledge')
+    await expect(page.getByRole('link', { name: 'Knowledge' }).first()).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('link', { name: 'Audit' }).first()).not.toHaveAttribute('aria-current', 'page')
+  })
+
+  test('the mobile menu button is hidden on a wide viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: 'Open menu' })).toBeHidden()
   })
 })

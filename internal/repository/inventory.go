@@ -103,6 +103,14 @@ func ScanWith(root string, opts ScanOptions) (Inventory, error) {
 		return Inventory{}, fmt.Errorf("root is not a directory")
 	}
 	inv := Inventory{SchemaVersion: 1, Classification: "observed", Files: []File{}, Limitations: []string{"Language labels use file extensions only; no source parsing or semantic analysis is performed.", "Manifests are identified by filename only; dependencies and runtime behavior are not inspected.", "Symlinks are recorded but never followed; .git and root .ai-context are excluded.", "Git commit, when available, is metadata and does not establish the analyzed working tree is clean."}}
+	// Open the analysed tree through an os.Root handle so every file we hash is
+	// resolved relative to it: a path swapped for a symlink between the WalkDir
+	// stat and the open can no longer escape the tree (symlink TOCTOU).
+	rootFS, err := os.OpenRoot(root)
+	if err != nil {
+		return Inventory{}, fmt.Errorf("open root: %w", err)
+	}
+	defer rootFS.Close()
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -141,7 +149,7 @@ func ScanWith(root string, opts ScanOptions) (Inventory, error) {
 		}
 		f.Kind = "file"
 		if !opts.SkipHash {
-			file, err := os.Open(path)
+			file, err := rootFS.Open(rel)
 			if err != nil {
 				return err
 			}

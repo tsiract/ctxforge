@@ -315,3 +315,41 @@ func TestSkillManagement(t *testing.T) {
 		t.Fatalf("non-markdown path = %d, want 400", rec.Code)
 	}
 }
+
+// TestLogoutClearsSessionCookie is a regression test for the cookie hardening:
+// logout must expire the session cookie, and the cookie must stay HttpOnly and
+// SameSite=Strict so a script cannot read it nor a cross-site request send it.
+func TestLogoutClearsSessionCookie(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/session/logout", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logout status %d", rec.Code)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("want exactly one clearing cookie, got %d", len(cookies))
+	}
+	c := cookies[0]
+	if c.Name != sessionCookie || c.Value != "" || c.MaxAge >= 0 {
+		t.Fatalf("cookie not cleared: %+v", c)
+	}
+	if !c.HttpOnly {
+		t.Fatal("session cookie must be HttpOnly")
+	}
+	if c.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("cookie SameSite = %v, want Strict", c.SameSite)
+	}
+}
+
+// TestMethodMismatchIs405 covers the ServeMux method+path routing: a path that
+// exists with a different method is a 405, never a silent fall-through to the
+// SPA shell.
+func TestMethodMismatchIs405(t *testing.T) {
+	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("PUT /api/settings = %d, want 405", rec.Code)
+	}
+}

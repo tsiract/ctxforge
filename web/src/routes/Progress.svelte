@@ -1,8 +1,9 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import type { Progress } from '../lib/types'
 
-  let progress = $state(null)
+  let progress = $state<Progress | null>(null)
   let loading = $state(true)
 
   async function load() {
@@ -10,16 +11,18 @@
     try {
       progress = await api.progress()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
-  load()
+  void load()
 
   let done = $derived((progress?.documents ?? []).filter((d) => d.status === 'present'))
   let missing = $derived((progress?.documents ?? []).filter((d) => d.status !== 'present'))
-  let pct = $derived((progress?.documents ?? []).length ? Math.round((done.length / progress.documents.length) * 100) : 0)
+  let pct = $derived(
+    (progress?.documents ?? []).length ? Math.round((done.length / progress!.documents.length) * 100) : 0
+  )
 </script>
 
 <div class="space-y-6">
@@ -40,7 +43,10 @@
         <span class="text-slate-400">{pct}%</span>
       </div>
       <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-700">
-        <div class="h-full rounded-full bg-gradient-to-r from-brand-500 to-accent-400 transition-all" style="width:{pct}%"></div>
+        <div
+          class="h-full rounded-full bg-gradient-to-r from-brand-500 to-accent-400 transition-all"
+          style="width:{pct}%"
+        ></div>
       </div>
       <p class="mt-2 text-xs text-slate-500">Output directory: {progress?.outputDir ?? '.ai-context/reconstruction'}</p>
     </section>

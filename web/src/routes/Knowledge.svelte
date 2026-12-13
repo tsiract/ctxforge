@@ -1,9 +1,25 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
-  import { navigate } from '../lib/router.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import { navigate } from '../lib/router.svelte'
+  import type { DocumentInfo, Hit } from '../lib/types'
 
-  let docs = $state([])
+  // The server may return either a flat hit or one nesting the chunk; the
+  // markup reads both, so the local type mirrors that defensively.
+  interface SearchHit extends Hit {
+    id?: string
+    chunk?: { id?: string; document_id?: string; content?: string }
+  }
+
+  interface KnowledgeSettings {
+    ocrEngine: string
+    ocrModel: string
+    plainOcrReady: boolean
+    plainOcrNote: string
+    chatModel: string
+  }
+
+  let docs = $state<DocumentInfo[]>([])
   let loading = $state(true)
   let dragging = $state(false)
   let progress = $state(0)
@@ -15,7 +31,7 @@
   let fileType = $state('auto')
 
   // upload wizard
-  let staged = $state([])
+  let staged = $state<File[]>([])
   let ocrEngine = $state('plain')
   let delivery = $state('index') // index | queue | send
 
@@ -26,10 +42,16 @@
   // query
   let queryText = $state('')
   let queryRoles = $state('')
-  let hits = $state(null)
+  let hits = $state<SearchHit[] | null>(null)
   let querying = $state(false)
 
-  let settings = $state({ ocrEngine: 'plain', ocrModel: '', plainOcrReady: true, plainOcrNote: '', chatModel: '' })
+  let settings = $state<KnowledgeSettings>({
+    ocrEngine: 'plain',
+    ocrModel: '',
+    plainOcrReady: true,
+    plainOcrNote: '',
+    chatModel: ''
+  })
 
   let hasImage = $derived(staged.some((f) => typeOf(f.name) === 'image'))
   let step = $derived(staged.length === 0 ? 1 : 2)
@@ -42,43 +64,46 @@
       settings = s
       if (!ocrEngine) ocrEngine = s.ocrEngine ?? 'plain'
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
-  load()
+  void load()
 
   function scope() {
     return {
       id: scopeId.trim() || 'default',
-      roles: scopeRoles.split(',').map((r) => r.trim()).filter(Boolean)
+      roles: scopeRoles
+        .split(',')
+        .map((r) => r.trim())
+        .filter(Boolean)
     }
   }
 
-  function typeOf(name) {
+  function typeOf(name: string) {
     const ext = name.slice(name.lastIndexOf('.')).toLowerCase()
     if (ext === '.pdf') return 'pdf'
     if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'].includes(ext)) return 'image'
     return 'text'
   }
 
-  function detectType(name) {
+  function detectType(name: string) {
     return fileType !== 'auto' ? fileType : typeOf(name)
   }
 
-  function stageFiles(fileList) {
+  function stageFiles(fileList: FileList | null) {
     if (!fileList?.length) return
     staged = [...staged, ...Array.from(fileList)]
   }
 
-  function onDrop(event) {
+  function onDrop(event: DragEvent) {
     event.preventDefault()
     dragging = false
-    stageFiles(event.dataTransfer.files)
+    stageFiles(event.dataTransfer!.files)
   }
 
-  function removeStaged(i) {
+  function removeStaged(i: number) {
     staged = staged.filter((_, idx) => idx !== i)
   }
 
@@ -107,7 +132,7 @@
       staged = []
       await load()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       uploading = false
       progress = 0
@@ -123,17 +148,17 @@
       app.toast('Note indexed', 'success')
       await load()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
-  async function remove(id) {
+  async function remove(id: string) {
     try {
       await api.deleteDocument(id)
       docs = docs.filter((d) => d.id !== id)
       app.toast('Removed', 'success')
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
@@ -143,17 +168,20 @@
     try {
       hits = await api.query({
         text: queryText,
-        roles: queryRoles.split(',').map((r) => r.trim()).filter(Boolean),
+        roles: queryRoles
+          .split(',')
+          .map((r) => r.trim())
+          .filter(Boolean),
         limit: 8
       })
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       querying = false
     }
   }
 
-  const typeIcon = { text: '≡', pdf: '▤', image: '▨', jira: '◆', confluence: '◇' }
+  const typeIcon: Record<string, string> = { text: '≡', pdf: '▤', image: '▨', jira: '◆', confluence: '◇' }
 </script>
 
 <div class="space-y-6">
@@ -208,7 +236,13 @@
           ondragleave={() => (dragging = false)}
           ondrop={onDrop}
         >
-          <input type="file" class="hidden" multiple accept=".txt,.md,.json,.csv,.pdf,.png,.jpg,.jpeg,.gif,.webp" onchange={(e) => stageFiles(e.currentTarget.files)} />
+          <input
+            type="file"
+            class="hidden"
+            multiple
+            accept=".txt,.md,.json,.csv,.pdf,.png,.jpg,.jpeg,.gif,.webp"
+            onchange={(e) => stageFiles(e.currentTarget.files)}
+          />
           <span class="text-3xl">⬆</span>
           <span class="font-medium">Drop files or click to browse</span>
           <span class="text-xs text-slate-400">Text, Markdown, PDF and images</span>
@@ -217,10 +251,14 @@
         {#if staged.length}
           <ul class="space-y-1">
             {#each staged as f, i (f.name + i)}
-              <li class="flex items-center gap-2 rounded-lg border border-slate-700/40 bg-slate-900/40 px-3 py-2 text-sm">
+              <li
+                class="flex items-center gap-2 rounded-lg border border-slate-700/40 bg-slate-900/40 px-3 py-2 text-sm"
+              >
                 <span>{typeIcon[detectType(f.name)] ?? '•'}</span>
                 <span class="min-w-0 flex-1 truncate">{f.name}</span>
-                <button class="text-slate-400 hover:text-rose-400" onclick={() => removeStaged(i)} aria-label="Remove">✕</button>
+                <button class="text-slate-400 hover:text-rose-400" onclick={() => removeStaged(i)} aria-label="Remove">
+                  ✕
+                </button>
               </li>
             {/each}
           </ul>
@@ -237,7 +275,9 @@
           <div class="grid gap-2 sm:grid-cols-2">
             <button
               type="button"
-              class="card p-3 text-left text-sm transition {ocrEngine === 'plain' ? 'ring-2 ring-brand-500' : 'hover:border-brand-500/40'}"
+              class="card p-3 text-left text-sm transition {ocrEngine === 'plain'
+                ? 'ring-2 ring-brand-500'
+                : 'hover:border-brand-500/40'}"
               onclick={() => (ocrEngine = 'plain')}
             >
               <div class="flex items-center justify-between">
@@ -248,16 +288,21 @@
             </button>
             <button
               type="button"
-              class="card p-3 text-left text-sm transition {ocrEngine === 'vision' ? 'ring-2 ring-brand-500' : 'hover:border-brand-500/40'}"
+              class="card p-3 text-left text-sm transition {ocrEngine === 'vision'
+                ? 'ring-2 ring-brand-500'
+                : 'hover:border-brand-500/40'}"
               onclick={() => (ocrEngine = 'vision')}
             >
               <span class="font-medium">Vision model</span>
-              <p class="mt-1 text-xs text-slate-400">Describes layout &amp; UI using {settings.ocrModel || 'the configured model'}.</p>
+              <p class="mt-1 text-xs text-slate-400">
+                Describes layout &amp; UI using {settings.ocrModel || 'the configured model'}.
+              </p>
             </button>
           </div>
           {#if ocrEngine === 'plain'}
             <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-xs text-slate-300">
-              {settings.plainOcrNote || 'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use the vision model for that.'}
+              {settings.plainOcrNote ||
+                'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use the vision model for that.'}
             </p>
           {/if}
         </div>
@@ -271,8 +316,20 @@
             What to do with it
           </div>
           <div class="grid gap-2 sm:grid-cols-3">
-            <button type="button" class="btn btn-ghost justify-center {delivery === 'index' ? 'ring-2 ring-brand-500' : ''}" onclick={() => (delivery = 'index')}>Index only</button>
-            <button type="button" class="btn btn-ghost justify-center {delivery === 'queue' ? 'ring-2 ring-brand-500' : ''}" onclick={() => (delivery = 'queue')}>Queue (2h)</button>
+            <button
+              type="button"
+              class="btn btn-ghost justify-center {delivery === 'index' ? 'ring-2 ring-brand-500' : ''}"
+              onclick={() => (delivery = 'index')}
+            >
+              Index only
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost justify-center {delivery === 'queue' ? 'ring-2 ring-brand-500' : ''}"
+              onclick={() => (delivery = 'queue')}
+            >
+              Queue (2h)
+            </button>
             <button
               type="button"
               class="btn btn-ghost justify-center {delivery === 'send' ? 'ring-2 ring-brand-500' : ''}"
@@ -285,8 +342,12 @@
           {#if delivery !== 'index'}
             <p class="text-xs text-slate-400">
               Adds a queued question to
-              <button class="text-brand-500 underline" onclick={() => navigate('/questions')}>Questions remaining</button>.
-              {#if delivery === 'send'} It is submitted to the AI immediately.{:else} It submits automatically after 2 hours.{/if}
+              <button class="text-brand-500 underline" onclick={() => navigate('/questions')}>
+                Questions remaining
+              </button>.
+              {#if delivery === 'send'}
+                It is submitted to the AI immediately.{:else}
+                It submits automatically after 2 hours.{/if}
             </p>
           {/if}
           {#if !settings.chatModel}
@@ -304,7 +365,11 @@
         </div>
       {/if}
 
-      <button class="btn btn-primary w-full justify-center" onclick={processFiles} disabled={uploading || staged.length === 0}>
+      <button
+        class="btn btn-primary w-full justify-center"
+        onclick={processFiles}
+        disabled={uploading || staged.length === 0}
+      >
         {#if delivery === 'send'}Send now{:else if delivery === 'queue'}Queue for submission{:else}Upload &amp; index{/if}
         {staged.length ? ` (${staged.length})` : ''}
       </button>
@@ -315,7 +380,10 @@
       <h2 class="mb-3 font-semibold">Add a note</h2>
       <div class="space-y-3">
         <input class="field" bind:value={noteTitle} placeholder="Note title (optional)" />
-        <textarea class="field h-32 resize-none" bind:value={noteBody} placeholder="Paste requirements, decisions or any text to make searchable…"></textarea>
+        <textarea
+          class="field h-32 resize-none"
+          bind:value={noteBody}
+          placeholder="Paste requirements, decisions or any text to make searchable…"></textarea>
         <button class="btn btn-primary" onclick={addNote} disabled={!noteBody.trim()}>Index note</button>
       </div>
     </div>
@@ -332,13 +400,17 @@
       <ul class="divide-y divide-slate-700/40">
         {#each docs as doc (doc.id)}
           <li class="flex items-center gap-3 py-3">
-            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-700/40">{typeIcon[doc.type] ?? '•'}</span>
+            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-700/40">
+              {typeIcon[doc.type] ?? '•'}
+            </span>
             <div class="min-w-0 flex-1">
               <div class="truncate font-medium">{doc.id}</div>
               <div class="truncate text-xs text-slate-400">
                 {doc.type} · {doc.chunks} chunks
-                {#if doc.scope?.id} · scope: {doc.scope.id}{/if}
-                {#if doc.scope?.roles?.length} · roles: {doc.scope.roles.join(', ')}{/if}
+                {#if doc.scope?.id}
+                  · scope: {doc.scope.id}{/if}
+                {#if doc.scope?.roles?.length}
+                  · roles: {doc.scope.roles.join(', ')}{/if}
               </div>
             </div>
             <button class="btn btn-ghost text-xs" onclick={() => remove(doc.id)}>Delete</button>
@@ -352,7 +424,12 @@
   <section class="card p-5">
     <h2 class="mb-3 font-semibold">Search</h2>
     <div class="flex flex-col gap-3 sm:flex-row">
-      <input class="field" bind:value={queryText} placeholder="Ask the knowledge base…" onkeydown={(e) => e.key === 'Enter' && runQuery()} />
+      <input
+        class="field"
+        bind:value={queryText}
+        placeholder="Ask the knowledge base…"
+        onkeydown={(e) => e.key === 'Enter' && runQuery()}
+      />
       <input class="field sm:max-w-[200px]" bind:value={queryRoles} placeholder="roles" />
       <button class="btn btn-primary whitespace-nowrap" onclick={runQuery} disabled={querying || !queryText.trim()}>
         {querying ? 'Searching…' : 'Search'}

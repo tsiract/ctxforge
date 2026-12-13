@@ -1,7 +1,16 @@
 #!/bin/sh
-# `make dev`: run the ctxforge backend and the Vite UI together so the tooling
-# UI reloads live while you edit it. Ctrl+C stops both. The `ctxforge` binary is
-# the distribution artifact; this script is development only.
+# `make dev`: run the ctxforge backend and the Vite UI together, both with live
+# reload, so the tooling UI and the server reload as you edit.
+#
+#   * Backend  — air (see .air.toml) rebuilds ./cmd/ctxforge on every Go or
+#     embedded-skill change and restarts `ctxforge serve`. The deferred-job
+#     scheduler and the audit-log writer run inside that process, so they reload
+#     with it.
+#   * Frontend — Vite HMR reloads the Svelte UI and proxies /api and /v1 to the
+#     backend port.
+#
+# Ctrl+C stops both. The `ctxforge` binary is the distribution artifact; this
+# script is development only.
 set -eu
 
 # Always run from the repository root, wherever make was invoked.
@@ -10,11 +19,15 @@ cd "$root"
 
 port="${CTXFORGE_API_PORT:-7717}"
 
-# Backend: the real server, loopback-only, serving the human API, the machine
-# Context API and the knowledge store. Vite proxies /api and /v1 to it.
+if ! command -v air >/dev/null 2>&1; then
+	echo "air is not installed. Run 'make tools' first." >&2
+	exit 1
+fi
+
+# Backend: air rebuilds and restarts the server; the extra args after `--` are
+# passed straight to the binary, so the port is honoured.
 mkdir -p build
-go build -trimpath -o build/ctxforge ./cmd/ctxforge
-./build/ctxforge serve --port "$port" &
+air -- serve --port "$port" &
 backend=$!
 
 cleanup() {

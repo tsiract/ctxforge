@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 // Import after fake timers are enabled so setTimeout is controlled.
-const { app } = await import('./app.svelte.js')
+const { app } = await import('./app.svelte')
 
 describe('AppState', () => {
   it('starts not ready', () => {

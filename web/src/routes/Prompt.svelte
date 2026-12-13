@@ -1,15 +1,16 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import type { Event, PromptFeature, PromptTool, PromptView } from '../lib/types'
 
-  let tools = $state([])
+  let tools = $state<PromptTool[]>([])
   let tool = $state('')
   let label = $state('')
   let cli = $state('')
   let template = $state('')
-  let features = $state([])
-  let enabled = $state({})
-  let history = $state([])
+  let features = $state<PromptFeature[]>([])
+  let enabled = $state<Record<string, boolean>>({})
+  let history = $state<Event[]>([])
   let loading = $state(true)
   let saving = $state(false)
 
@@ -18,13 +19,13 @@
   // applyTool swaps the studio to a tool's idiom: its template and the
   // capabilities it actually documents. Unsupported features are shown but
   // cannot be switched on, so the prompt never claims tooling the tool lacks.
-  function applyTool(p) {
+  function applyTool(p: PromptView) {
     tool = p.tool
     label = p.label
     cli = p.cli
     template = p.template
     features = p.features ?? []
-    const next = {}
+    const next: Record<string, boolean> = {}
     for (const f of features) if (f.supported) next[f.id] = true
     enabled = next
   }
@@ -42,19 +43,19 @@
       }
       await loadHistory()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
-  load()
+  void load()
 
-  async function pickTool(id) {
+  async function pickTool(id: string) {
     if (id === tool) return
     try {
       applyTool(await api.prompt(id))
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
@@ -65,15 +66,15 @@
       applyTool(await api.prompt(tool))
       app.toast('Template reset to the ' + label + ' default', 'success')
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
   async function loadHistory() {
     try {
-      history = (await api.promptHistory()).history ?? []
+      history = ((await api.promptHistory()) as unknown as { history?: Event[] }).history ?? []
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
@@ -107,30 +108,40 @@
     }
   }
 
-  async function persist(queue) {
+  async function persist(queue: boolean) {
     saving = true
     try {
       await api.savePrompt({ tool, resolved, queue, delaySeconds: 7200 })
-      app.toast(queue ? 'Queued — sent to the configured AI when the timer ends' : 'Submitted (logged to the audit trail)', 'success')
+      app.toast(
+        queue ? 'Queued — sent to the configured AI when the timer ends' : 'Submitted (logged to the audit trail)',
+        'success'
+      )
       await loadHistory()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       saving = false
     }
   }
 
   // A history row is an audit event: its Detail carries the tool and the exact
-  // resolved prompt that was submitted.
-  function recInfo(rec) {
+  // resolved prompt that was submitted. The detail is opaque JSON, so it is
+  // parsed defensively rather than trusted.
+  interface RecInfo {
+    tool?: string
+    resolved?: string
+  }
+  function recInfo(rec: Event): RecInfo {
     try {
-      return JSON.parse(rec.detail) || {}
+      const parsed: unknown = JSON.parse(rec.detail)
+      if (parsed && typeof parsed === 'object') return parsed
+      return {}
     } catch {
       return {}
     }
   }
 
-  async function copyVersion(rec) {
+  async function copyVersion(rec: Event) {
     const text = recInfo(rec).resolved || ''
     if (!text) return
     try {
@@ -141,16 +152,16 @@
     }
   }
 
-  async function removeVersion(id) {
+  async function removeVersion(id: string) {
     try {
       await api.deletePromptHistory(id)
       await loadHistory()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
-  function stamp(iso) {
+  function stamp(iso: string) {
     if (!iso) return ''
     const d = new Date(iso)
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
@@ -161,7 +172,8 @@
   <header>
     <h1 class="text-2xl font-semibold">Prompt studio</h1>
     <p class="text-sm text-slate-400">
-      One prompt, adapted to the tool you actually use. Pick your tool below and switch on the capabilities it has activated — the prompt rewrites itself in that tool's idiom.
+      One prompt, adapted to the tool you actually use. Pick your tool below and switch on the capabilities it has
+      activated — the prompt rewrites itself in that tool's idiom.
     </p>
   </header>
 
@@ -174,14 +186,18 @@
       <div class="flex flex-wrap gap-2">
         {#each tools as t (t.id)}
           <button
-            class="chip transition {tool === t.id ? 'border-brand-500 bg-brand-500/20 text-white' : 'hover:border-brand-500/50'}"
+            class="chip transition {tool === t.id
+              ? 'border-brand-500 bg-brand-500/20 text-white'
+              : 'hover:border-brand-500/50'}"
             onclick={() => pickTool(t.id)}
           >
             {t.label}
           </button>
         {/each}
       </div>
-      <p class="text-xs text-slate-400">{cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}</p>
+      <p class="text-xs text-slate-400">
+        {cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}
+      </p>
     </section>
 
     <div class="grid gap-4 lg:grid-cols-2">
@@ -202,7 +218,8 @@
         </label>
         <label class="block space-y-1">
           <span class="text-xs uppercase tracking-wide text-slate-400">Extra instructions</span>
-          <textarea class="field h-24 resize-none" bind:value={vars.extra} placeholder="Anything specific to emphasize…"></textarea>
+          <textarea class="field h-24 resize-none" bind:value={vars.extra} placeholder="Anything specific to emphasize…"
+          ></textarea>
         </label>
       </section>
 
@@ -246,8 +263,10 @@
       </div>
       <textarea class="field h-56 resize-y font-mono text-xs" bind:value={template} spellcheck="false"></textarea>
       <p class="text-xs text-slate-400">
-        Placeholders: <code>&#123;&#123;tools&#125;&#125;</code> (switched-on features), <code>&#123;&#123;project&#125;&#125;</code>,
-        <code>&#123;&#123;purpose&#125;&#125;</code>, <code>&#123;&#123;scope&#125;&#125;</code>, <code>&#123;&#123;extra&#125;&#125;</code>
+        Placeholders: <code>&#123;&#123;tools&#125;&#125;</code> (switched-on features),
+        <code>&#123;&#123;project&#125;&#125;</code>,
+        <code>&#123;&#123;purpose&#125;&#125;</code>, <code>&#123;&#123;scope&#125;&#125;</code>,
+        <code>&#123;&#123;extra&#125;&#125;</code>
       </p>
     </section>
 
@@ -261,7 +280,8 @@
           <button class="btn btn-primary text-xs" onclick={() => persist(true)} disabled={saving}>Queue (2h)</button>
         </div>
       </div>
-      <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl border border-slate-700/40 bg-slate-950/60 p-4 text-sm text-slate-200">{resolved}</pre>
+      <pre
+        class="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl border border-slate-700/40 bg-slate-950/60 p-4 text-sm text-slate-200">{resolved}</pre>
     </section>
 
     <!-- Prompt history: the audited prompt.submit processes, newest first. -->
@@ -271,7 +291,9 @@
         <span class="chip">{history.length} submissions</span>
       </div>
       {#if history.length === 0}
-        <p class="text-sm text-slate-400">No prompts submitted yet. Submitting or queueing a prompt logs it here as an audited process.</p>
+        <p class="text-sm text-slate-400">
+          No prompts submitted yet. Submitting or queueing a prompt logs it here as an audited process.
+        </p>
       {:else}
         <ul class="divide-y divide-slate-700/40">
           {#each history as rec (rec.id)}
@@ -279,7 +301,15 @@
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="chip">{rec.subject || recInfo(rec).tool || 'prompt'}</span>
-                  <span class={rec.status === 'queued' ? 'chip chip-warn' : rec.status === 'error' ? 'chip !border-rose-400/40 !bg-rose-400/10 !text-rose-500' : 'chip chip-success'}>{rec.status}</span>
+                  <span
+                    class={rec.status === 'queued'
+                      ? 'chip chip-warn'
+                      : rec.status === 'error'
+                        ? 'chip !border-rose-400/40 !bg-rose-400/10 !text-rose-500'
+                        : 'chip chip-success'}
+                  >
+                    {rec.status}
+                  </span>
                   <span class="text-xs text-slate-400">{stamp(rec.created_at)}</span>
                 </div>
                 <p class="mt-1 line-clamp-1 text-xs text-slate-400">{recInfo(rec).resolved}</p>

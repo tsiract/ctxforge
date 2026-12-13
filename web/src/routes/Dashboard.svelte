@@ -1,11 +1,12 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import type { DocumentInfo, Facts, Progress } from '../lib/types'
   import Link from '../components/Link.svelte'
 
-  let facts = $state(null)
-  let progress = $state(null)
-  let docs = $state([])
+  let facts = $state<Facts | null>(null)
+  let progress = $state<Progress | null>(null)
+  let docs = $state<DocumentInfo[]>([])
   let loading = $state(true)
 
   async function load() {
@@ -16,16 +17,21 @@
       if (p.status === 'fulfilled') progress = p.value
       if (d.status === 'fulfilled') docs = d.value ?? []
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
 
-  load()
+  void load()
 
   let purpose = $derived(facts?.purpose ?? null)
-  let languages = $derived((facts?.languages ?? []).slice().sort((a, b) => b.count - a.count).slice(0, 6))
+  let languages = $derived(
+    (facts?.languages ?? [])
+      .slice()
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6)
+  )
   let frameworks = $derived((facts?.frameworks ?? []).slice(0, 6))
   let doneCount = $derived((progress?.documents ?? []).filter((d) => d.status === 'present').length)
   let totalDocs = $derived((progress?.documents ?? []).length)

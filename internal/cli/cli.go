@@ -2305,7 +2305,19 @@ func serve(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(out, "Open to this machine only (loopback). No PIN or API key required.")
 	}
 	fmt.Fprintln(out, "Press Ctrl+C to stop.")
-	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
+	// Use an explicit http.Server with header/read/write/idle timeouts instead
+	// of http.ListenAndServe: a stalled client can no longer hold a connection
+	// open indefinitely. The budgets are generous because analysis requests can
+	// be long, but they still bound Slowloris-style abuse.
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := httpSrv.ListenAndServe(); err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}

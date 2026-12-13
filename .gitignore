@@ -2,10 +2,16 @@
 /dist/
 .ai-context/
 
+# air hot-reload working directory for `make dev`.
+/.air/
+
 # Frontend dependencies and caches. The built UI in internal/webui/dist is
 # committed so `go build` and `go embed` work without a Node toolchain.
 web/node_modules/
 web/.vite/
+# Playwright e2e artifacts (traces, screenshots, reports).
+web/test-results/
+web/playwright-report/
 
 # Local UI screenshots captured for review; never committed.
 .preview/

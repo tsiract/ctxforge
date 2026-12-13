@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, cleanup } from '@testing-library/svelte'
 import Toasts from './Toasts.svelte'
-import { app } from '../lib/app.svelte.js'
+import { app } from '../lib/app.svelte'
 
 beforeEach(() => {
   app.toasts = []
@@ -30,13 +30,13 @@ describe('Toasts', () => {
     expect(getByText('Second')).toBeTruthy()
   })
 
-  it('toast can be dismissed by clicking', async () => {
+  it('toast can be dismissed by clicking', () => {
     app.toast('Clickable')
-    const { getByText, container } = render(Toasts)
+    const { container } = render(Toasts)
     const btn = container.querySelector('button')
     expect(btn).toBeTruthy()
     // The toast renders as a button; clicking dismisses it.
-    btn.click()
+    btn!.click()
     expect(app.toasts.find((t) => t.message === 'Clickable')).toBeUndefined()
   })
 })

@@ -1,18 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { IntegrationView } from './types'
 
-// Mock fetch globally; api.js calls fetch for everything except upload (XHR).
+// Mock fetch globally; api.ts calls fetch for everything except upload (XHR).
 const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 
 // Import after stubbing global fetch.
-const { api } = await import('./api.js')
+const { api } = await import('./api')
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body))
   }
+}
+
+const emptyIntegration: IntegrationView = {
+  baseUrl: '',
+  email: '',
+  token: '',
+  hasToken: false,
+  scopeId: '',
+  scopeRoles: ''
 }
 
 beforeEach(() => {
@@ -86,7 +96,7 @@ describe('api.documents / addText / query / deleteDocument', () => {
 
   it('adds text', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ id: 'x' }))
-    await api.addText({ id: 'x', content: 'hello' })
+    await api.addText({ id: 'x', content: 'hello', scope: { id: '', roles: [] } })
     const [path, opts] = fetchMock.mock.calls[0]
     expect(path).toBe('/api/knowledge/text')
     expect(opts.method).toBe('POST')
@@ -123,7 +133,7 @@ describe('api.integrations', () => {
 
   it('saves', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
-    await api.saveIntegrations({ jira: {} })
+    await api.saveIntegrations({ jira: emptyIntegration, confluence: emptyIntegration })
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
   })
 
@@ -389,7 +399,7 @@ describe('error handling', () => {
       await api.facts()
       expect.fail('should have thrown')
     } catch (err) {
-      expect(err.status).toBe(403)
+      expect((err as { status: number }).status).toBe(403)
     }
   })
 
@@ -415,11 +425,23 @@ describe('error handling', () => {
 })
 
 describe('api.upload (XHR)', () => {
-  // Helper: stub XMLHttpRequest with a controllable instance.
-  // Must be a constructor function since api.js uses `new XMLHttpRequest()`.
-  function stubXHR(instance) {
-    function MockXHR() { return instance }
-    vi.stubGlobal('XMLHttpRequest', MockXHR)
+  // The mock must be a constructor function since api.ts calls `new XMLHttpRequest()`.
+  interface MockXHR {
+    open: ReturnType<typeof vi.fn>
+    withCredentials: boolean
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null }
+    onload: (() => void) | null
+    onerror: (() => void) | null
+    status: number
+    responseText: string
+    send: ReturnType<typeof vi.fn>
+  }
+
+  function stubXHR(instance: MockXHR): void {
+    function MockXHRConstructor() {
+      return instance
+    }
+    vi.stubGlobal('XMLHttpRequest', MockXHRConstructor)
   }
 
   afterEach(() => {
@@ -427,7 +449,7 @@ describe('api.upload (XHR)', () => {
   })
 
   it('POSTs to /api/knowledge/upload and resolves with parsed JSON', async () => {
-    const instance = {
+    const instance: MockXHR = {
       open: vi.fn(),
       withCredentials: false,
       upload: { onprogress: null },
@@ -436,14 +458,16 @@ describe('api.upload (XHR)', () => {
       status: 200,
       responseText: JSON.stringify({ document: { id: 'doc-1' } }),
       send: vi.fn(() => {
-        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+        setTimeout(() => {
+          if (instance.onload) instance.onload()
+        }, 0)
       })
     }
     stubXHR(instance)
 
     const formData = new FormData()
     formData.append('file', new Blob(['test']), 'test.txt')
-    const result = await api.upload(formData)
+    const result = await api.upload<{ document: { id: string } }>(formData)
     expect(instance.open).toHaveBeenCalledWith('POST', '/api/knowledge/upload')
     expect(instance.withCredentials).toBe(true)
     expect(instance.send).toHaveBeenCalledWith(formData)
@@ -451,7 +475,7 @@ describe('api.upload (XHR)', () => {
   })
 
   it('calls onProgress during upload', async () => {
-    const instance = {
+    const instance: MockXHR = {
       open: vi.fn(),
       withCredentials: false,
       upload: { onprogress: null },
@@ -463,18 +487,20 @@ describe('api.upload (XHR)', () => {
         if (instance.upload.onprogress) {
           instance.upload.onprogress({ lengthComputable: true, loaded: 50, total: 100 })
         }
-        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+        setTimeout(() => {
+          if (instance.onload) instance.onload()
+        }, 0)
       })
     }
     stubXHR(instance)
 
-    const progressCalls = []
+    const progressCalls: number[] = []
     await api.upload(new FormData(), (pct) => progressCalls.push(pct))
     expect(progressCalls).toContain(50)
   })
 
   it('rejects on error status', async () => {
-    const instance = {
+    const instance: MockXHR = {
       open: vi.fn(),
       withCredentials: false,
       upload: { onprogress: null },
@@ -483,7 +509,9 @@ describe('api.upload (XHR)', () => {
       status: 413,
       responseText: JSON.stringify({ error: 'File too large' }),
       send: vi.fn(() => {
-        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+        setTimeout(() => {
+          if (instance.onload) instance.onload()
+        }, 0)
       })
     }
     stubXHR(instance)
@@ -492,7 +520,7 @@ describe('api.upload (XHR)', () => {
   })
 
   it('rejects with generic message when no error field', async () => {
-    const instance = {
+    const instance: MockXHR = {
       open: vi.fn(),
       withCredentials: false,
       upload: { onprogress: null },
@@ -501,7 +529,9 @@ describe('api.upload (XHR)', () => {
       status: 500,
       responseText: 'server error',
       send: vi.fn(() => {
-        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+        setTimeout(() => {
+          if (instance.onload) instance.onload()
+        }, 0)
       })
     }
     stubXHR(instance)
@@ -510,7 +540,7 @@ describe('api.upload (XHR)', () => {
   })
 
   it('rejects on network error', async () => {
-    const instance = {
+    const instance: MockXHR = {
       open: vi.fn(),
       withCredentials: false,
       upload: { onprogress: null },
@@ -519,7 +549,9 @@ describe('api.upload (XHR)', () => {
       status: 0,
       responseText: '',
       send: vi.fn(() => {
-        setTimeout(() => { if (instance.onerror) instance.onerror() }, 0)
+        setTimeout(() => {
+          if (instance.onerror) instance.onerror()
+        }, 0)
       })
     }
     stubXHR(instance)
@@ -528,7 +560,7 @@ describe('api.upload (XHR)', () => {
   })
 
   it('returns raw text when response is not JSON', async () => {
-    const instance = {
+    const instance: MockXHR = {
       open: vi.fn(),
       withCredentials: false,
       upload: { onprogress: null },
@@ -537,7 +569,9 @@ describe('api.upload (XHR)', () => {
       status: 200,
       responseText: 'plain text response',
       send: vi.fn(() => {
-        setTimeout(() => { if (instance.onload) instance.onload() }, 0)
+        setTimeout(() => {
+          if (instance.onload) instance.onload()
+        }, 0)
       })
     }
     stubXHR(instance)
