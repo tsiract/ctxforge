@@ -1,20 +1,22 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
-  import { router, navigate } from '../lib/router.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import { router, navigate } from '../lib/router.svelte'
+  import type { EventFilters, EventsResponse } from '../lib/types'
+  import { SvelteURLSearchParams } from 'svelte/reactivity'
 
-  let data = $state({ events: [], total: 0, queued: 0, kinds: [] })
+  let data = $state<EventsResponse>({ events: [], total: 0, queued: 0, kinds: [] })
   let loading = $state(true)
   let busy = $state(false)
 
   // Filters live in the URL (?kind=, ?status=) so a filtered view is linkable
   // and survives a reload — browser back/forward just re-reads the query.
-  let filters = $derived.by(() => {
-    const p = new URLSearchParams(router.search)
+  let filters = $derived.by((): EventFilters => {
+    const p = new SvelteURLSearchParams(router.search)
     return { kind: p.get('kind') ?? '', status: p.get('status') ?? '' }
   })
 
-  const statuses = [
+  const statuses: { value: string; label: string }[] = [
     { value: '', label: 'All' },
     { value: 'queued', label: 'Queued' },
     { value: 'running', label: 'Running' },
@@ -22,15 +24,15 @@
     { value: 'error', label: 'Error' }
   ]
 
-  const statusChip = {
+  const statusChip: Record<string, string> = {
     queued: 'chip chip-warn',
     running: 'chip chip-warn',
     done: 'chip chip-success',
     error: 'chip !border-rose-400/40 !bg-rose-400/10 !text-rose-500'
   }
 
-  function setFilter(key, value) {
-    const p = new URLSearchParams(router.search)
+  function setFilter(key: string, value: string) {
+    const p = new SvelteURLSearchParams(router.search)
     if (value) p.set(key, value)
     else p.delete(key)
     const qs = p.toString()
@@ -42,41 +44,40 @@
     try {
       data = await api.events(filters)
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
 
-  // Re-run whenever the URL filters change (including back/forward navigation).
+  // Re-run whenever the URL filters change (including back/forward navigation):
+  // load() reads `filters` synchronously, so the effect re-subscribes on change.
   $effect(() => {
-    filters.kind
-    filters.status
-    load()
+    void load()
   })
 
   let queued = $derived(data.events.filter((e) => e.status === 'queued'))
   let history = $derived(data.events.filter((e) => e.status !== 'queued'))
 
-  async function runNow(id) {
+  async function runNow(id: string) {
     busy = true
     try {
       await api.sendEvent(id)
       app.toast('Process ran', 'success')
       await load()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       busy = false
     }
   }
 
-  async function remove(id) {
+  async function remove(id: string) {
     try {
       await api.deleteEvent(id)
       await load()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
 
@@ -87,13 +88,13 @@
       app.toast('Audit log cleared', 'success')
       await load()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       busy = false
     }
   }
 
-  function stamp(iso) {
+  function stamp(iso: string) {
     if (!iso) return ''
     const d = new Date(iso)
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
@@ -105,7 +106,8 @@
     <div>
       <h1 class="text-2xl font-semibold">Audit log</h1>
       <p class="text-sm text-slate-400">
-        Every process the tooling UI runs is recorded here. Deferred work waits in the queue until its timer elapses or you run it now.
+        Every process the tooling UI runs is recorded here. Deferred work waits in the queue until its timer elapses or
+        you run it now.
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -119,19 +121,42 @@
   <section class="card space-y-3 p-4">
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Kind</span>
-      <button class="chip transition {!filters.kind ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}" onclick={() => setFilter('kind', '')}>All</button>
+      <button
+        class="chip transition {!filters.kind ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}"
+        onclick={() => setFilter('kind', '')}
+      >
+        All
+      </button>
       {#each data.kinds as k (k)}
-        <button class="chip transition {filters.kind === k ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}" onclick={() => setFilter('kind', k)}>{k}</button>
+        <button
+          class="chip transition {filters.kind === k
+            ? 'border-brand-500 bg-brand-500/20'
+            : 'hover:border-brand-500/50'}"
+          onclick={() => setFilter('kind', k)}
+        >
+          {k}
+        </button>
       {/each}
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Status</span>
       {#each statuses as s (s.value)}
-        <button class="chip transition {filters.status === s.value ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}" onclick={() => setFilter('status', s.value)}>{s.label}</button>
+        <button
+          class="chip transition {filters.status === s.value
+            ? 'border-brand-500 bg-brand-500/20'
+            : 'hover:border-brand-500/50'}"
+          onclick={() => setFilter('status', s.value)}
+        >
+          {s.label}
+        </button>
       {/each}
     </div>
     <p class="text-xs text-slate-400">
-      Linkable view: <code class="rounded bg-slate-700/40 px-1">/audit{filters.kind || filters.status ? `?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString()}` : ''}</code>
+      Linkable view: <code class="rounded bg-slate-700/40 px-1">
+        /audit{filters.kind || filters.status
+          ? `?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString()}`
+          : ''}
+      </code>
     </p>
   </section>
 
@@ -189,7 +214,9 @@
                 <td class="py-2 pr-3">{e.action}</td>
                 <td class="py-2 pr-3"><span class={statusChip[e.status] ?? 'chip'}>{e.status}</span></td>
                 <td class="max-w-[220px] truncate py-2 pr-3 text-slate-300">{e.subject}</td>
-                <td class="max-w-[280px] truncate py-2 pr-3 text-xs text-slate-400" title={e.result || e.detail}>{e.detail}{e.result ? ` — ${e.result}` : ''}</td>
+                <td class="max-w-[280px] truncate py-2 pr-3 text-xs text-slate-400" title={e.result || e.detail}>
+                  {e.detail}{e.result ? ` — ${e.result}` : ''}
+                </td>
                 <td class="py-2"><button class="btn btn-ghost text-xs" onclick={() => remove(e.id)}>Delete</button></td>
               </tr>
             {/each}

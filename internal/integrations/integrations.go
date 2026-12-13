@@ -62,6 +62,7 @@ var specs = []spec{
 	{"extract", "extract.workflow.json", "webhook POST /ctxforge/extract", "ctxforge extract"},
 	{"pack", "pack.workflow.json", "webhook POST /ctxforge/pack", "ctxforge pack --query ..."},
 	{"nightly-refresh", "nightly-refresh.workflow.json", "schedule every 24 hours", "ctxforge search --git --query ..."},
+	{"rewrite", "rewrite.workflow.json", "schedule every 5 minutes", "ctxforge rewrite pickup"},
 }
 
 // Templates returns every bundled template in a stable order.

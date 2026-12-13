@@ -9,7 +9,7 @@ Context Forge has two parts.
 1. **The `ctxforge` command.** It installs a skill, launches an AI client, and extracts facts from a project.
 2. **The `ctxforge-analyze` skill.** It tells the AI client how to investigate a project and write documents that let another team rebuild the system without the source code.
 
-The skill works for any language and platform. It has one entry file, fifteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
+The skill works for any language and platform. It has one entry file, eighteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
 ## Install
 
@@ -316,7 +316,7 @@ The tool gives the same facts on all three systems. Detection of installed AI cl
 ## Example: TRAE on Windows, Laravel project
 
 1. Open the Laravel folder in TRAE.
-2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-three files.
+2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-six files.
 3. Run `ctxforge extract --tag laravel` to confirm the detection.
 4. Open the TRAE skill list, select `ctxforge-analyze`, and ask it to produce the rebuild package.
 5. Approve the `.ai-context/` output folder when TRAE asks.
@@ -346,7 +346,6 @@ These are real limits of this version. They are listed in [TASKS.md](TASKS.md).
 - Platform and framework detection uses markers. An uncommon framework can be missed, and a declared framework is not proof that the code uses it.
 - Search and pack use words and paths, not meaning. They do not replace reading the code.
 - Client detection is offline and partial. It does not prove a client version, sign-in or skill support.
-- There is no update, uninstall or repair command.
 - Filesystem writes are not hardened against hostile concurrent changes.
 - Release binaries are not signed or published.
 

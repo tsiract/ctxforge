@@ -1,15 +1,47 @@
 <p align="center">
-  <img src="logo.svg" alt="Context Forge Logo" width="200" />
+  <img src="web/public/logo.svg" alt="Context Forge Logo" width="200" />
 </p>
 
 # Context Forge
 
 <p align="center">
+  <a href="https://github.com/tsiract/ctxforge/actions/workflows/ci.yml"><img src="https://github.com/tsiract/ctxforge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="https://goreportcard.com/report/github.com/tsiract/ctxforge"><img src="https://goreportcard.com/badge/github.com/tsiract/ctxforge" alt="Go Report Card" /></a>
   <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go" alt="Go Version" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License" />
+  <a href="https://github.com/tsiract/ctxforge/pulls"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square" alt="PRs Welcome" /></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/code%20style-gofmt-00ADD8?style=flat-square" alt="Code Style: gofmt" />
+  <img src="https://img.shields.io/badge/golangci--lint-clean-2b8a3e?style=flat-square&logo=go" alt="golangci-lint" />
+  <img src="https://img.shields.io/badge/security-gosec-2b8a3e?style=flat-square&logo=go" alt="gosec" />
+  <img src="https://img.shields.io/badge/govulncheck-0%20vulnerabilities-2b8a3e?style=flat-square&logo=go" alt="govulncheck" />
+  <img src="https://img.shields.io/badge/deadcode-none-2b8a3e?style=flat-square&logo=go" alt="deadcode" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/svelte--check-0%20errors-FF3E00?style=flat-square&logo=svelte" alt="svelte-check" />
+  <img src="https://img.shields.io/badge/eslint-clean-4B32C3?style=flat-square&logo=eslint" alt="ESLint" />
+  <img src="https://img.shields.io/badge/prettier-formatted-F7B93E?style=flat-square&logo=prettier" alt="Prettier" />
+  <img src="https://img.shields.io/badge/eslint--plugin--security-clean-2b8a3e?style=flat-square" alt="eslint-plugin-security" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte" alt="Svelte 5" />
+  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite" alt="Vite" />
+  <img src="https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/SQLite-Flat%20Schema-003B57?style=flat-square&logo=sqlite" alt="SQLite" />
+  <img src="https://img.shields.io/badge/Vitest-unit%20tests-6E9F18?style=flat-square&logo=vitest" alt="Vitest" />
+  <img src="https://img.shields.io/badge/Playwright-e2e-2EAD33?style=flat-square&logo=playwright" alt="Playwright" />
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/focus-reverse--engineering-6f42c1?style=flat-square" alt="Reverse Engineering" />
   <img src="https://img.shields.io/badge/RAG-Enabled-blueviolet?style=flat-square" alt="RAG Enabled" />
   <img src="https://img.shields.io/badge/MCP-server-black?style=flat-square" alt="MCP Server" />
+  <img src="https://img.shields.io/badge/local--only-no%20cloud-2b8a3e?style=flat-square" alt="Local Only" />
 </p>
 
 Context Forge is mainly a **context-creation** project, and mainly a **reverse-engineering** one. It installs a shared skill that turns an existing system — source repository or shipped artifact — into evidence-backed, technology-neutral specifications another team can rebuild **without the original code**.
@@ -27,7 +59,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Subagents**: portable role contracts (researcher, documenter, coder, reviewer, operator) written as native files for the targets whose format is documented.
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
-- **Re-write to (upgrade-only)**: a Kanban board that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade; it plans, and rewrites no code.
+- **Re-write to (upgrade-only)**: a four-column board (Evaluate → Todo → In Progress → Done) that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade. You move a ticket Evaluate → Todo; the scheduler drives it through analysis → implement → verification → e2e → Done, recreating the project into a new folder. A front-end ticket gets a deterministic e2e stage with a screenshot list; a Done ticket is reopened into In Progress with a reason. It plans, and rewrites no code.
 - **Use it from your own AI**: one HTTP server (`ctxforge serve`) serves the web UI, the human API and the machine Context API (`/v1`) over the same knowledge store; `ctxforge mcp` adds an MCP server.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 
@@ -97,10 +129,45 @@ Detailed documentation and examples are available in [HOWTO.md](HOWTO.md).
 
 ```sh
 make tools   # install the pinned quality-gate tools
-make check   # static analysis + tests
+make check   # static analysis + Go tests + frontend unit tests
 make gate    # full quality gate: lint, dead code, vulnerabilities, tests
 make dev     # run the backend + live-reload UI together
 make build   # compile the Svelte UI + the distribution binary
+make web-test     # frontend unit tests (Vitest + jsdom)
+make web-coverage # frontend unit tests with a coverage report
+make e2e          # Playwright end-to-end tests against the real server
 ```
+
+The test suite has three tiers: Go unit/functional tests (`go test ./...`),
+Vitest unit tests for the Svelte UI (`make web-test`), and Playwright
+end-to-end tests that drive the embedded SPA plus the real `/api` and `/v1`
+endpoints (`make e2e`, one-time `npx playwright install chromium` required).
+
+`make dev` gives you a hot reload on **both** sides: the Go backend is rebuilt
+and restarted by [air](https://github.com/air-verse/air) (see `.air.toml`)
+whenever a `.go` file or an embedded skill document changes — the deferred-job
+scheduler and the audit-log writer run inside that process, so they reload with
+it — while Vite hot-reloads the Svelte UI and proxies `/api` and `/v1` to the
+backend.
+
+## Code quality, security & compliance
+
+Every change must pass the same deterministic gate in CI (`.github/workflows/ci.yml`).
+`make gate` runs all of it locally.
+
+| Area | Go | Frontend (TypeScript) |
+| --- | --- | --- |
+| Formatting | `gofmt` + `gofumpt` + `goimports` | Prettier (`.prettierrc.json`) |
+| Linting | `golangci-lint` (staticcheck, errcheck, unused, misspell) | ESLint flat config, type-aware |
+| Types | `go vet` | `svelte-check` + `tsc` (strict) |
+| Security (SAST) | `gosec` (built into golangci-lint) | `eslint-plugin-security` |
+| Dependencies | `govulncheck` | `npm audit` in CI |
+| Dead code | `deadcode` | `@typescript-eslint/no-unused-vars` |
+| Unit tests | `go test ./...` | Vitest (jsdom) |
+| End-to-end | — | Playwright (`make e2e`) |
+
+Tool versions are pinned in the `Makefile` (`make tools`) and `web/package.json`,
+so a clean checkout lints identically on every machine. The gate is
+**fail-closed**: a finding is an error, never a warning.
 
 See [TASKS.md](TASKS.md) for roadmap and status.

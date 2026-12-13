@@ -1,12 +1,12 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
 
   let pin = $state('')
   let busy = $state(false)
   let error = $state('')
 
-  async function submit(event) {
+  async function submit(event: Event) {
     event.preventDefault()
     if (!pin) return
     busy = true
@@ -16,7 +16,7 @@
       app.authenticated = true
       app.toast('Unlocked', 'success')
     } catch (e) {
-      error = e.message
+      error = (e as Error).message
     } finally {
       busy = false
     }

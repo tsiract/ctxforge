@@ -66,3 +66,38 @@ func TestScanInvalidRoot(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// TestScanHashingResolvesThroughRoot is a regression test for the symlink-TOCTOU
+// hardening: files are hashed through an os.Root handle, and a symlink that
+// points outside the tree is recorded but never followed, so its target's
+// content can never be read or hashed.
+func TestScanHashingResolvesThroughRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "real.txt"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("top secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(root, "escape.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	inv, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := map[string]File{}
+	for _, f := range inv.Files {
+		byPath[f.Path] = f
+	}
+	real, ok := byPath["real.txt"]
+	if !ok || real.Kind != "file" || real.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("inside"))) {
+		t.Fatalf("regular file not hashed through the root handle: %+v", real)
+	}
+	esc, ok := byPath["escape.txt"]
+	if !ok || esc.Kind != "symlink" || esc.SHA256 != "" {
+		t.Fatalf("escaping symlink must be recorded, never followed or hashed: %+v", esc)
+	}
+}

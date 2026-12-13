@@ -1,8 +1,9 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import type { Integrations } from '../lib/types'
 
-  let cfg = $state({
+  let cfg = $state<Integrations>({
     jira: { baseUrl: '', email: '', token: '', hasToken: false, scopeId: 'default', scopeRoles: '' },
     confluence: { baseUrl: '', email: '', token: '', hasToken: false, scopeId: 'default', scopeRoles: '' }
   })
@@ -18,12 +19,12 @@
     try {
       cfg = await api.integrations()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loading = false
     }
   }
-  load()
+  void load()
 
   function payload() {
     return {
@@ -44,32 +45,38 @@
     }
   }
 
-  async function save(kind) {
+  async function save(kind: string) {
     saving = kind
     try {
-      await api.saveIntegrations(payload())
+      await api.saveIntegrations(payload() as Integrations)
       app.toast(`${kind} settings saved locally`, 'success')
       await load()
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       saving = ''
     }
   }
 
-  function rolesToArray(csv) {
-    return csv.split(',').map((r) => r.trim()).filter(Boolean)
+  function rolesToArray(csv: string) {
+    return csv
+      .split(',')
+      .map((r) => r.trim())
+      .filter(Boolean)
   }
 
   async function importJira() {
     if (!jiraKey.trim()) return
     busy = 'jira'
     try {
-      const res = await api.importJira({ key: jiraKey.trim(), scope: { id: cfg.jira.scopeId, roles: rolesToArray(cfg.jira.scopeRoles) } })
+      const res = (await api.importJira({
+        key: jiraKey.trim(),
+        scope: { id: cfg.jira.scopeId, roles: rolesToArray(cfg.jira.scopeRoles) }
+      })) as { id?: string }
       app.toast(`Indexed ${res.id}`, 'success')
       jiraKey = ''
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       busy = ''
     }
@@ -79,11 +86,14 @@
     if (!confId.trim()) return
     busy = 'confluence'
     try {
-      const res = await api.importConfluence({ id: confId.trim(), scope: { id: cfg.confluence.scopeId, roles: rolesToArray(cfg.confluence.scopeRoles) } })
+      const res = (await api.importConfluence({
+        id: confId.trim(),
+        scope: { id: cfg.confluence.scopeId, roles: rolesToArray(cfg.confluence.scopeRoles) }
+      })) as { id?: string }
       app.toast(`Indexed ${res.id}`, 'success')
       confId = ''
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       busy = ''
     }
@@ -118,7 +128,9 @@
           <input class="field" bind:value={cfg.jira.email} placeholder="you@company.com" />
         </label>
         <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">API token {cfg.jira.hasToken ? '(stored — leave blank to keep)' : ''}</span>
+          <span class="text-xs uppercase tracking-wide text-slate-400">
+            API token {cfg.jira.hasToken ? '(stored — leave blank to keep)' : ''}
+          </span>
           <input class="field" type="password" bind:value={cfg.jira.token} placeholder="••••••••" />
         </label>
         <div class="grid grid-cols-2 gap-3">
@@ -130,8 +142,17 @@
         </button>
         <div class="border-t border-slate-700/40 pt-4">
           <div class="flex gap-2">
-            <input class="field" bind:value={jiraKey} placeholder="PROJ-123" onkeydown={(e) => e.key === 'Enter' && importJira()} />
-            <button class="btn btn-ghost whitespace-nowrap" onclick={importJira} disabled={busy === 'jira' || !jiraKey.trim()}>
+            <input
+              class="field"
+              bind:value={jiraKey}
+              placeholder="PROJ-123"
+              onkeydown={(e) => e.key === 'Enter' && importJira()}
+            />
+            <button
+              class="btn btn-ghost whitespace-nowrap"
+              onclick={importJira}
+              disabled={busy === 'jira' || !jiraKey.trim()}
+            >
               {busy === 'jira' ? 'Importing…' : 'Import issue'}
             </button>
           </div>
@@ -156,7 +177,9 @@
           <input class="field" bind:value={cfg.confluence.email} placeholder="you@company.com" />
         </label>
         <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">API token {cfg.confluence.hasToken ? '(stored — leave blank to keep)' : ''}</span>
+          <span class="text-xs uppercase tracking-wide text-slate-400">
+            API token {cfg.confluence.hasToken ? '(stored — leave blank to keep)' : ''}
+          </span>
           <input class="field" type="password" bind:value={cfg.confluence.token} placeholder="••••••••" />
         </label>
         <div class="grid grid-cols-2 gap-3">
@@ -168,8 +191,17 @@
         </button>
         <div class="border-t border-slate-700/40 pt-4">
           <div class="flex gap-2">
-            <input class="field" bind:value={confId} placeholder="Page id" onkeydown={(e) => e.key === 'Enter' && importConfluence()} />
-            <button class="btn btn-ghost whitespace-nowrap" onclick={importConfluence} disabled={busy === 'confluence' || !confId.trim()}>
+            <input
+              class="field"
+              bind:value={confId}
+              placeholder="Page id"
+              onkeydown={(e) => e.key === 'Enter' && importConfluence()}
+            />
+            <button
+              class="btn btn-ghost whitespace-nowrap"
+              onclick={importConfluence}
+              disabled={busy === 'confluence' || !confId.trim()}
+            >
               {busy === 'confluence' ? 'Importing…' : 'Import page'}
             </button>
           </div>
@@ -177,7 +209,8 @@
       </section>
     </div>
     <p class="text-xs text-slate-500">
-      Secrets are stored in the local SQLite database under <code>.ai-context/</code> and are never sent to third parties by Context Forge itself.
+      Secrets are stored in the local SQLite database under <code>.ai-context/</code> and are never sent to third parties
+      by Context Forge itself.
     </p>
   {/if}
 </div>

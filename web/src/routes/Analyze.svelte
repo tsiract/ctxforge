@@ -1,8 +1,9 @@
-<script>
-  import { api } from '../lib/api.js'
-  import { app } from '../lib/app.svelte.js'
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import type { Models } from '../lib/types'
 
-  let models = $state({ embedding: [], chat: [] })
+  let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
   let loadingModels = $state(true)
   let engine = $state('ollama')
   let chatModel = $state('')
@@ -14,7 +15,7 @@
   let prompt = $state('')
 
   let running = $state(false)
-  let log = $state([])
+  let log = $state<string[]>([])
   let output = $state('')
 
   async function loadModels() {
@@ -24,12 +25,12 @@
       chatModel = models.chat[0] ?? ''
       embeddingModel = models.embedding[0] ?? ''
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       loadingModels = false
     }
   }
-  loadModels()
+  void loadModels()
 
   async function loadPrompt() {
     try {
@@ -42,12 +43,12 @@
         .replaceAll('{{scope}}', 'the whole repository')
         .replaceAll('{{extra}}', '')
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     }
   }
-  loadPrompt()
+  void loadPrompt()
 
-  function push(entry) {
+  function push(entry: string) {
     log = [...log, entry]
   }
 
@@ -69,7 +70,10 @@
           prompt,
           useRag,
           query: ragQuery,
-          roles: ragRoles.split(',').map((r) => r.trim()).filter(Boolean)
+          roles: ragRoles
+            .split(',')
+            .map((r) => r.trim())
+            .filter(Boolean)
         })
       })
       if (!res.ok || !res.body) {
@@ -87,9 +91,9 @@
         buffer = lines.pop() ?? ''
         for (const line of lines) {
           if (!line.trim()) continue
-          let evt
+          let evt: { type: string; data: string }
           try {
-            evt = JSON.parse(line)
+            evt = JSON.parse(line) as { type: string; data: string }
           } catch {
             continue
           }
@@ -100,7 +104,7 @@
       }
       app.toast('Analysis finished', 'success')
     } catch (e) {
-      app.toast(e.message, 'error')
+      app.toast((e as Error).message, 'error')
     } finally {
       running = false
     }
@@ -117,8 +121,18 @@
     <div class="card space-y-4 p-5 lg:col-span-1">
       <h2 class="font-semibold">Model</h2>
       <div class="flex gap-2">
-        <button class="chip {engine === 'ollama' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}" onclick={() => (engine = 'ollama')}>Ollama (local)</button>
-        <button class="chip {engine === 'agent' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}" onclick={() => (engine = 'agent')}>Agent CLI</button>
+        <button
+          class="chip {engine === 'ollama' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}"
+          onclick={() => (engine = 'ollama')}
+        >
+          Ollama (local)
+        </button>
+        <button
+          class="chip {engine === 'agent' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}"
+          onclick={() => (engine = 'agent')}
+        >
+          Agent CLI
+        </button>
       </div>
 
       {#if engine === 'ollama'}
@@ -184,7 +198,9 @@
           <span class="chip">{output.length} chars</span>
         {/if}
       </div>
-      <pre class="max-h-80 min-h-[8rem] overflow-auto whitespace-pre-wrap rounded-xl border border-slate-700/40 bg-slate-950/60 p-4 text-sm text-slate-200">{output || 'Run an analysis to see the model output here.'}</pre>
+      <pre
+        class="max-h-80 min-h-[8rem] overflow-auto whitespace-pre-wrap rounded-xl border border-slate-700/40 bg-slate-950/60 p-4 text-sm text-slate-200">{output ||
+          'Run an analysis to see the model output here.'}</pre>
 
       {#if log.length}
         <details class="rounded-xl border border-slate-700/40 bg-slate-900/40 p-3 text-xs text-slate-400">

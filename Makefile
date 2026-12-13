@@ -1,18 +1,22 @@
-.PHONY: dev ctxforge kill check build build-go web web-dev contributor test lint fmt deadcode vuln tools release clean
+.PHONY: dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean
 GO ?= go
 NPM ?= npm
 GOLANGCI_LINT ?= golangci-lint
 DEADCODE ?= deadcode
 GOVULNCHECK ?= govulncheck
+AIR ?= air
 
 # Quality-gate tools, pinned for deterministic results. `make tools` installs
 # exactly these versions into GOBIN ($(go env GOPATH)/bin by default).
 # golangci-lint must be recent enough to analyse a go1.26 module; v2.1.6 was
-# built with go1.24 and refuses the module's Go version.
+# built with go1.24 and refuses the module's Go version. `lint` runs gosec as
+# one of its linters, so no separate security binary is needed. `air` powers
+# the backend hot-reload in `make dev`.
 TOOLS := \
 	github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 \
 	golang.org/x/tools/cmd/deadcode@v0.54.0 \
-	golang.org/x/vuln/cmd/govulncheck@v1.11.0
+	golang.org/x/vuln/cmd/govulncheck@v1.11.0 \
+	github.com/air-verse/air@v1.61.7
 
 # Development: run the ctxforge backend (serve) and the Vite UI together with
 # live reload. Ctrl+C stops both. This is how you develop the tooling UI; the
@@ -31,11 +35,13 @@ ctxforge:
 kill:
 	@echo 'No Context Forge development processes to stop.'
 
-# Everyday gate: static checks + tests.
-check: lint test
+# Everyday gate: static checks (Go + TypeScript) + Go tests + frontend unit tests.
+check: lint lint-web test web-test
 
-# Full quality gate: static checks, dead code, vulnerabilities and tests.
-gate: lint deadcode vuln test
+# Full quality gate: static checks, dead code, vulnerabilities, Go tests and
+# frontend unit tests. `lint` runs gosec (the Go SAST gate); `lint-web` runs the
+# type-aware ESLint, Prettier and svelte-check checks for the frontend.
+gate: lint deadcode vuln lint-web test web-test
 
 # The Go binary embeds internal/webui/dist, so the UI is built first.
 build: web build-go
@@ -67,19 +73,56 @@ tools:
 test:
 	$(GO) test ./...
 
+# Run frontend unit tests (Vitest + jsdom + @testing-library/svelte).
+web-test:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run test
+
+# Run frontend unit tests with coverage report.
+web-coverage:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run test:coverage
+
+# Run Playwright e2e tests against the embedded SPA + real API. Builds the Go
+# binary and starts `ctxforge serve` on port 7718 (set CTXFORGE_E2E_PORT to
+# override). Requires `npx playwright install` once for the browser binary.
+e2e:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run e2e
+
 # Format the Go tree in place (gofmt + gofumpt + goimports, per .golangci.yml).
 fmt:
 	$(GOLANGCI_LINT) fmt
 
-# Static analysis: gofmt/gofumpt/goimports, govet, staticcheck, errcheck, unused
-# and misspell, configured in .golangci.yml.
+# Static analysis (Go): gofmt/gofumpt/goimports, govet, staticcheck, errcheck,
+# unused, misspell and gosec (security/SAST), configured in .golangci.yml.
 lint:
 	$(GOLANGCI_LINT) run ./...
 
+# Static analysis (frontend): type-aware ESLint (with the security rules),
+# Prettier formatting and svelte-check type checking. Deterministic — it uses
+# the committed eslint.config.js / .prettierrc.json / tsconfig.json, and fails
+# on any finding.
+lint-web:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) run lint
+	cd web && $(NPM) run format:check
+	cd web && $(NPM) run check
+
+# Dependency audit (frontend): fail on high or critical advisories from the npm
+# advisory database. Kept out of `gate` because it needs network access; CI runs
+# it on every change.
+audit-web:
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	cd web && $(NPM) audit --audit-level=high
+
 # Report functions that are unreachable from the CLI and MCP entry points.
 # -test counts test-only helpers (e.g. Server.Local, cli.Run) as reachable.
+# Some npm packages ship a Go helper under web/node_modules (e.g. flatted); it is
+# frontend JavaScript tooling, not our source, so it is excluded from the scan —
+# otherwise the gate reports dead code in a third-party dependency.
 deadcode:
-	$(DEADCODE) -test ./...
+	$(DEADCODE) -test $$($(GO) list ./... | grep -v '/web/node_modules/')
 
 # Scan for reachable vulnerabilities in the module graph.
 vuln:

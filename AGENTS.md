@@ -160,13 +160,13 @@ tool directory (see §9 and §11).
 
 - **Runes only.** Shared state in classes with `$state`; derive with
   `$derived` / `$derived.by`; props with `$props`.
-- **Routing** is the History-API router in `web/src/lib/router.svelte.js`.
+- **Routing** is the History-API router in `web/src/lib/router.svelte.ts`.
   Add a route by (a) adding a `nav` entry and (b) adding a `routes` entry in
   `web/src/App.svelte`. Patterns support `:id`. Navigation uses `pushState`
   wrapped in the **View Transition API** when available.
 - **Query params for filtering.** Read/apply filters through the URL
   (`?...`) so state is linkable; use `navigate()` to update, not ad-hoc globals.
-- **Theme** is light/dark/system (`web/src/lib/theme.svelte.js` + tokens in
+- **Theme** is light/dark/system (`web/src/lib/theme.svelte.ts` + tokens in
   `web/src/app.css`). System is the default. Contrast must be accessible in both
   themes. The anti-flash inline script in `web/index.html` sets the class before
   first paint — keep it in sync with the theme controller.
@@ -174,8 +174,11 @@ tool directory (see §9 and §11).
   classes (`.card`, `.btn`, `.field`, `.chip`, `.seg`, `.md`) defined in
   `app.css`. Use semantic CSS variables, not raw palette colors, so both themes
   work.
-- **No new heavy dependencies.** The Markdown renderer (`lib/markdown.js`) and the
-  JSON client (`lib/api.js`) are intentionally dependency-free.
+- **TypeScript.** The frontend is TypeScript: `.ts` / `.svelte.ts` modules and
+  `<script lang="ts">` blocks, checked by `svelte-check` and typed against
+  `web/src/lib/types.ts`. Import TS modules **without** the `.js` extension. The
+  Markdown renderer (`lib/markdown.ts`) and the JSON client (`lib/api.ts`) are
+  intentionally dependency-free.
 - **UX is step-by-step.** Multi-step flows (upload, queue, OCR choice) are
   explicit numbered steps with always-visible state.
 
@@ -242,19 +245,33 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 - **Prompt history is the audit log.** Prompts are generated per tool (see
   below); submitting one writes a `prompt.submit` **event**, and that event *is*
   the history. No prompt table, no saved-template store.
-- **Re-write to is an upgrade-only planner.** The `/rewrite` board (and
-  `ctxforge rewrite`) plans a migration to a curated optimized stack; it only
-  offers a target whose optimization tier is above the project's detected tier
-  in the same area and lists everything else as blocked with a reason, so a
-  downgrade is never proposed. It rewrites and executes no code. Board state is a
-  project file under `.ai-context/rewrite/` and every move writes a `rewrite.*`
-  audit event; the same rule is enforced in the package, the CLI and the API.
-- **A card is handed off to an AI, and the rewrite recreates a new folder.**
-  Handing a card off (`rewrite.handoff`) assigns it to an AI agent, queues the
-  work on the board (`state = queued` → `running` → `done`) and scaffolds the
-  new project into a fresh folder under `.ai-context/rewrite/out/<target>/` with
-  a `BRIEF.md` and a manifest. It **never edits the source project**: the source
-  is read for facts only and every artifact lands in the new folder.
+- **Re-write to is an upgrade-only planner with a four-column board.** The
+  `/rewrite` board (and `ctxforge rewrite`) plans a migration to a curated
+  optimized stack; it only offers a target whose optimization tier is above the
+  project's detected tier in the same area and lists everything else as blocked
+  with a reason, so a downgrade is never proposed. It rewrites and executes no
+  code. The board columns are **Evaluate → Todo → In Progress → Done** and its
+  state is a project file under `.ai-context/rewrite/`; every move writes a
+  `rewrite.*` audit event; the same rule is enforced in the package, the CLI and
+  the API.
+- **The user hands a ticket to the AI; the scheduler drives the rest.** The only
+  user moves are **Evaluate → Todo** (hand the ticket to the scheduler) and
+  **Done → In Progress** (a *reopen*, which requires a comment explaining the
+  problem and may attach images). The scheduler picks up every Todo ticket and
+  drives it, deterministically, through **analysis → implement → verification →
+  e2e → Done**; `ctxforge rewrite pickup` runs the same pass for an external host
+  (the bundled n8n `rewrite` template). Picking a ticket up scaffolds the new
+  project into a fresh folder under `.ai-context/rewrite/out/<target>/` with a
+  `BRIEF.md` and a manifest. It **never edits the source project**: the source is
+  read for facts only and every artifact lands in the new folder.
+- **The e2e stage is deterministic.** Whether the e2e stage (and its screenshot
+  list) applies is derived from the ticket's area: only a **front-end** ticket
+  gets it. ctxforge records exactly which targets a screenshot must cover
+  (`e2e/coverage.json`) and captures nothing itself — the external runner does.
+- **A new ticket warns it can alter the plan.** A user may create a ticket of
+  their own; while any curated (planned) ticket is not yet Done the UI warns that
+  adding one can alter the original rewriting plan. Once every curated ticket is
+  Done the warning is hidden.
 - **Tool-aware prompts.** The prompt studio adapts to the selected CLI/IDE:
   it emits that tool's idiom (e.g. Claude `/`-commands and prompt caching;
   Copilot prompt files) and lets the user toggle which of *their activated*
@@ -302,13 +319,16 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 
 ```sh
 make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
-make check          # golangci-lint + go test ./...
+make check          # golangci-lint + go test ./... + frontend unit tests
 make gate           # lint + deadcode + govulncheck + tests (full quality gate)
 make dev            # run the backend + live-reload UI together (development)
 make ctxforge ARGS="..."  # run the CLI from source, exactly like the built binary
 make build          # build UI then the Go binary into build/ctxforge
 make web            # build the Svelte UI into internal/webui/dist
 make web-dev        # Vite dev server alone (proxies /api and /v1 to serve on :7717)
+make web-test       # frontend unit tests (Vitest + jsdom)
+make web-coverage   # frontend unit tests with a coverage report
+make e2e            # Playwright end-to-end tests against the real server
 make contributor    # install the skill for your AI tool + gitignore its dir
 make release        # cross-compile release binaries
 ```

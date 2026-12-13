@@ -5,18 +5,18 @@
 class Router {
   path = $state(window.location.pathname || '/')
   search = $state(window.location.search || '')
-  params = $state({})
+  params = $state<Record<string, string>>({})
 
   constructor() {
     window.addEventListener('popstate', () => this.sync())
   }
 
-  sync() {
+  sync(): void {
     this.path = window.location.pathname || '/'
     this.search = window.location.search || ''
   }
 
-  full() {
+  full(): string {
     return this.path + this.search
   }
 }
@@ -27,9 +27,9 @@ export const router = new Router()
  * Navigate to a new path. Uses pushState (history preserved) unless replace.
  * Runs inside a View Transition for an app-like feel when supported.
  */
-export function navigate(to, { replace = false } = {}) {
+export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
   if (to === router.full()) return
-  const apply = () => {
+  const apply = (): void => {
     if (replace) window.history.replaceState({}, '', to)
     else window.history.pushState({}, '', to)
     router.sync()
@@ -45,14 +45,14 @@ export function navigate(to, { replace = false } = {}) {
  * Match the current path against a pattern like "/knowledge/:id".
  * Returns the extracted params or null when it does not match.
  */
-export function matchPath(path, pattern) {
+export function matchPath(path: string, pattern: string): Record<string, string> | null {
   const p = path.split('?')[0].replace(/\/+$/, '') || '/'
   const pat = pattern.replace(/\/+$/, '') || '/'
   if (pat === '/') return p === '/' ? {} : null
   const pp = pat.split('/').filter(Boolean)
   const cp = p.split('/').filter(Boolean)
   if (pp.length !== cp.length) return null
-  const params = {}
+  const params: Record<string, string> = {}
   for (let i = 0; i < pp.length; i++) {
     if (pp[i].startsWith(':')) params[pp[i].slice(1)] = decodeURIComponent(cp[i])
     else if (pp[i] !== cp[i]) return null
