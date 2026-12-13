@@ -186,7 +186,7 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := s.resolveSkillTool(r.URL.Query().Get("tool"))
-	if dirExists(filepath.Join(s.root, t.ProjectDirectory)) == false {
+	if !dirExists(filepath.Join(s.root, t.ProjectDirectory)) {
 		writeErr(w, http.StatusBadRequest, errors.New("the project does not use "+t.DisplayName))
 		return
 	}

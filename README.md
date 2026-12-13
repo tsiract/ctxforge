@@ -5,7 +5,7 @@
 # Context Forge
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat-square&logo=go" alt="Go Version" />
+  <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go" alt="Go Version" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License" />
   <img src="https://img.shields.io/badge/focus-reverse--engineering-6f42c1?style=flat-square" alt="Reverse Engineering" />
   <img src="https://img.shields.io/badge/RAG-Enabled-blueviolet?style=flat-square" alt="RAG Enabled" />
@@ -81,14 +81,16 @@ files are written only for the seven targets whose format is documented. An
 automation host such as n8n owns triggers and delivery; `integrations install`
 writes editable templates to `.ai-context/integrations/n8n/` that are never
 overwritten once edited. See
-[integration design and limitations](docs/integrations.md).
+[integration design and limitations](INTEGRATIONS.md).
 
-Detailed documentation and examples are available in [HOWTO.md](docs/HOWTO.md).
+Detailed documentation and examples are available in [HOWTO.md](HOWTO.md).
 
 ## Development
 
 ```sh
-make check
+make tools   # install the pinned quality-gate tools
+make check   # static analysis + tests
+make gate    # full quality gate: lint, dead code, vulnerabilities, tests
 make build
 ```
 

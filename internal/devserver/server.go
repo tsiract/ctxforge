@@ -107,9 +107,6 @@ func (s *Server) Close() error {
 // Local reports whether the server is bound to loopback only.
 func (s *Server) Local() bool { return s.local }
 
-// Host returns the bound host.
-func (s *Server) Host() string { return s.host }
-
 // Handler builds the full HTTP handler tree.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()

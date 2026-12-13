@@ -217,8 +217,10 @@ func parsePnpmLock(text string) ([]Version, bool) {
 	return v, truncated
 }
 
-var tomlName = regexp.MustCompile(`^\s*name\s*=\s*"([^"]+)"`)
-var tomlVersion = regexp.MustCompile(`^\s*version\s*=\s*"([^"]+)"`)
+var (
+	tomlName    = regexp.MustCompile(`^\s*name\s*=\s*"([^"]+)"`)
+	tomlVersion = regexp.MustCompile(`^\s*version\s*=\s*"([^"]+)"`)
+)
 
 // parseTOMLPackages reads [[package]] tables used by Cargo.lock and poetry.lock.
 func parseTOMLPackages(text string) ([]Version, bool) {
@@ -324,7 +326,8 @@ func parsePipfileLock(data []byte) ([]Version, bool) {
 	out := []Version{}
 	appendGroup := func(group map[string]struct {
 		Version string `json:"version"`
-	}) {
+	},
+	) {
 		names := make([]string, 0, len(group))
 		for n := range group {
 			names = append(names, n)

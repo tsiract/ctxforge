@@ -21,7 +21,7 @@ func TestInstallAllAndPreserve(t *testing.T) {
 				t.Fatalf("%v %v", created, err)
 			}
 			path := SkillPath(root, a)
-			if err := os.WriteFile(path, []byte("user edits"), 0600); err != nil {
+			if err := os.WriteFile(path, []byte("user edits"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = Install(root, a); err == nil {
@@ -37,6 +37,7 @@ func TestInstallAllAndPreserve(t *testing.T) {
 		})
 	}
 }
+
 func TestSymlinkBlocked(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("claude")
@@ -50,6 +51,7 @@ func TestSymlinkBlocked(t *testing.T) {
 		t.Fatal("verified symlink")
 	}
 }
+
 func TestArguments(t *testing.T) {
 	tests := []struct {
 		name, model, effort string
@@ -96,7 +98,7 @@ func TestManagedInstallAndConflict(t *testing.T) {
 	if err != nil || status != "current (managed)" {
 		t.Fatalf("%s %v", status, err)
 	}
-	os.WriteFile(SkillPath(root, a), []byte("my edits"), 0600)
+	_ = os.WriteFile(SkillPath(root, a), []byte("my edits"), 0o600)
 	if _, err = InstallManaged(root, a, "project"); err == nil {
 		t.Fatal("expected conflict")
 	}
@@ -105,6 +107,7 @@ func TestManagedInstallAndConflict(t *testing.T) {
 		t.Fatal("lost edits")
 	}
 }
+
 func TestExistingSkillNotAdopted(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("claude")
@@ -119,14 +122,15 @@ func TestExistingSkillNotAdopted(t *testing.T) {
 		t.Fatal("adopted old file")
 	}
 }
+
 func TestExistingSkillDirectoryNotModified(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("cursor")
 	dir := filepath.Dir(SkillPath(root, a))
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("user"), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "notes.md"), []byte("user"), 0o600)
 	if _, err := Install(root, a); err == nil {
 		t.Fatal("must not take over existing skill directory")
 	}
@@ -134,6 +138,7 @@ func TestExistingSkillDirectoryNotModified(t *testing.T) {
 		t.Fatal("wrote into existing skill directory")
 	}
 }
+
 func TestManagedManifestTampering(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("kiro")
@@ -141,7 +146,7 @@ func TestManagedManifestTampering(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := manifestPath(root, a)
-	os.WriteFile(path, []byte(`{"schema_version":1,"destination":"../../outside"}`), 0600)
+	_ = os.WriteFile(path, []byte(`{"schema_version":1,"destination":"../../outside"}`), 0o600)
 	if err := ValidateManaged(root, a, "project"); err == nil {
 		t.Fatal("accepted tampered manifest")
 	}
@@ -166,7 +171,7 @@ func TestReferenceFilesInstalledAndProtected(t *testing.T) {
 	if !strings.Contains(string(contents), "without reading the original implementation") {
 		t.Fatal("missing reconstruction reference")
 	}
-	if err = os.WriteFile(ref, []byte("my reference edits"), 0600); err != nil {
+	if err = os.WriteFile(ref, []byte("my reference edits"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err = Verify(root, a); err == nil {
@@ -183,6 +188,7 @@ func TestReferenceFilesInstalledAndProtected(t *testing.T) {
 		t.Fatal("user edit lost")
 	}
 }
+
 func TestMissingAndSymlinkedReferenceRejected(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("claude")
@@ -204,13 +210,14 @@ func TestMissingAndSymlinkedReferenceRejected(t *testing.T) {
 		t.Fatal("symlink reference accepted")
 	}
 }
+
 func TestPreviousSingleFileSkillPreserved(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("kiro")
 	path := SkillPath(root, a)
-	os.MkdirAll(filepath.Dir(path), 0700)
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	old := []byte("previous skill, possibly edited")
-	os.WriteFile(path, old, 0600)
+	_ = os.WriteFile(path, old, 0o600)
 	if _, err := Install(root, a); err == nil {
 		t.Fatal("expected upgrade conflict")
 	}
@@ -228,7 +235,7 @@ func TestUninstallManagedRemovesTrackedOnly(t *testing.T) {
 	}
 	dir := filepath.Dir(SkillPath(root, a))
 	untracked := filepath.Join(dir, "user-notes.md")
-	if err := os.WriteFile(untracked, []byte("keep me"), 0600); err != nil {
+	if err := os.WriteFile(untracked, []byte("keep me"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	status, err := UninstallManaged(root, a, "project")
@@ -252,7 +259,7 @@ func TestUninstallRefusesEditedFile(t *testing.T) {
 	if _, err := InstallManaged(root, a, "project"); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(SkillPath(root, a), []byte("my edits"), 0600)
+	_ = os.WriteFile(SkillPath(root, a), []byte("my edits"), 0o600)
 	if _, err := UninstallManaged(root, a, "project"); err == nil {
 		t.Fatal("uninstall removed an edited file")
 	}
@@ -303,7 +310,7 @@ func TestRepairPreservesEditsAndReports(t *testing.T) {
 	}
 	dir := filepath.Dir(SkillPath(root, a))
 	ref := filepath.Join(dir, "references", "02-capabilities-and-workflows.md")
-	if err := os.WriteFile(ref, []byte("edited"), 0600); err != nil {
+	if err := os.WriteFile(ref, []byte("edited"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	status, err := RepairManaged(root, a, "project")
@@ -321,7 +328,7 @@ func TestUpdateRefusesDirtyInstall(t *testing.T) {
 	if _, err := InstallManaged(root, a, "project"); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(SkillPath(root, a), []byte("edited"), 0600)
+	_ = os.WriteFile(SkillPath(root, a), []byte("edited"), 0o600)
 	if _, err := UpdateManaged(root, a, "project"); err == nil {
 		t.Fatal("update overwrote local edits")
 	}

@@ -15,7 +15,7 @@ import (
 
 func TestAnalyzeEndToEnd(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "main.py"), []byte("print('hello')"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "main.py"), []byte("print('hello')"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out, errout bytes.Buffer
@@ -30,6 +30,7 @@ func TestAnalyzeEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", inv)
 	}
 }
+
 func TestOutputDoesNotOverwrite(t *testing.T) {
 	root := t.TempDir()
 	dest := filepath.Join(t.TempDir(), "inventory.json")
@@ -49,6 +50,7 @@ func TestOutputDoesNotOverwrite(t *testing.T) {
 		t.Fatal("overwrote artifact")
 	}
 }
+
 func TestUnsupportedAndUsage(t *testing.T) {
 	var out, errout bytes.Buffer
 	if code := Run([]string{"security"}, &out, &errout); code != 2 || !strings.Contains(errout.String(), "unsupported") {
@@ -58,6 +60,7 @@ func TestUnsupportedAndUsage(t *testing.T) {
 		t.Fatal("expected usage error")
 	}
 }
+
 func TestOutputSymlinkParentRejected(t *testing.T) {
 	root := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
@@ -72,7 +75,7 @@ func TestOutputSymlinkParentRejected(t *testing.T) {
 
 func TestSymbolsAndValidate(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := filepath.Join(t.TempDir(), "inventory.json")
@@ -88,7 +91,7 @@ func TestSymbolsAndValidate(t *testing.T) {
 	if c := Run([]string{"validate", "--inventory", snapshot, root}, &out, &errout); c != 0 || !strings.Contains(out.String(), `"fresh": true`) {
 		t.Fatalf("%d %s %s", c, out.String(), errout.String())
 	}
-	os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc changed() {}\n"), 0600)
+	_ = os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc changed() {}\n"), 0o600)
 	out.Reset()
 	if c := Run([]string{"validate", "--inventory", snapshot, root}, &out, &errout); c != 1 || !strings.Contains(out.String(), `"kind": "modified"`) {
 		t.Fatalf("%d %s %s", c, out.String(), errout.String())
@@ -102,7 +105,7 @@ func TestInitAndInteractiveLaunch(t *testing.T) {
 	root := t.TempDir()
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "claude")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf 'AGENT:%s\\n' \"$@\"\n"), 0700); err != nil {
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf 'AGENT:%s\\n' \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -146,6 +149,7 @@ func TestMultiAgentInstall(t *testing.T) {
 		t.Fatalf("%d %s", c, out.String())
 	}
 }
+
 func TestAgentsValidation(t *testing.T) {
 	root := t.TempDir()
 	var out, errout bytes.Buffer
@@ -156,7 +160,7 @@ func TestAgentsValidation(t *testing.T) {
 	if c := Run([]string{"agents", "validate", "--agent", "claude", root}, &out, &errout); c != 0 || !strings.Contains(out.String(), "valid managed installation") {
 		t.Fatalf("%d %s", c, out.String())
 	}
-	os.WriteFile(filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "SKILL.md"), []byte("modified"), 0600)
+	_ = os.WriteFile(filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "SKILL.md"), []byte("modified"), 0o600)
 	out.Reset()
 	if c := Run([]string{"agents", "validate", "--agent", "claude", root}, &out, &errout); c != 1 {
 		t.Fatal("should detect modified skill")
@@ -184,10 +188,10 @@ func TestSkillExport(t *testing.T) {
 
 func TestExtractCommand(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "artisan"), []byte("#!/usr/bin/env php\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "artisan"), []byte("#!/usr/bin/env php\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "composer.json"), []byte(`{"require":{"laravel/framework":"^10.0"}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "composer.json"), []byte(`{"require":{"laravel/framework":"^10.0"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out, errout bytes.Buffer
@@ -235,7 +239,7 @@ func TestHistoryCommandOnGitRepo(t *testing.T) {
 	run("init", "-q")
 	run("config", "user.email", "t@example.com")
 	run("config", "user.name", "Tester")
-	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	run("add", ".")
@@ -276,10 +280,10 @@ func TestSearchGitAwareFlag(t *testing.T) {
 	run("config", "user.email", "t@example.com")
 	run("config", "user.name", "Tester")
 	run("config", "commit.gpgsign", "false")
-	if err := os.WriteFile(filepath.Join(root, "token.go"), []byte("package auth\n\nfunc RefreshToken() {}\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "token.go"), []byte("package auth\n\nfunc RefreshToken() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "notes.md"), []byte("# Notes\n\nunrelated prose\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "notes.md"), []byte("# Notes\n\nunrelated prose\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	run("add", ".")
@@ -386,7 +390,7 @@ func TestSetupIsIdempotentAndInstallsIntegrations(t *testing.T) {
 		t.Fatalf("workflow template missing: %v", err)
 	}
 	// A re-run must reuse the recorded agent and preserve an edited file.
-	if err := os.WriteFile(wf, append(first, []byte("\n// edited\n")...), 0600); err != nil {
+	if err := os.WriteFile(wf, append(first, []byte("\n// edited\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()

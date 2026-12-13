@@ -208,7 +208,7 @@ func (s *Store) SaveDocument(doc DocumentInfo, chunks []Chunk) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	qtx := s.q.WithTx(tx)
 
 	if err := qtx.DeleteChunksForDocument(ctx, doc.ID); err != nil {
@@ -273,7 +273,7 @@ func (s *Store) DeleteDocument(id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	qtx := s.q.WithTx(tx)
 	if err := qtx.DeleteChunksForDocument(ctx, id); err != nil {
 		return err

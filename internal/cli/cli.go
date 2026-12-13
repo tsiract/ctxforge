@@ -3,6 +3,8 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,12 +15,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"crypto/rand"
-	"encoding/hex"
 
 	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/contextapi"
@@ -37,7 +37,6 @@ import (
 	"github.com/tsiract/ctxforge/internal/store"
 	"github.com/tsiract/ctxforge/internal/subagents"
 	"github.com/tsiract/ctxforge/skills"
-	"sort"
 
 	"github.com/tsiract/ctxforge/internal/freshness"
 	"github.com/tsiract/ctxforge/internal/gostructure"
@@ -45,8 +44,9 @@ import (
 	"github.com/tsiract/ctxforge/internal/repository"
 )
 
-const version = "0.1.0-dev"
-const help = `Context Forge: reverse-engineering context for AI coding agents
+const (
+	version = "0.1.0-dev"
+	help    = `Context Forge: reverse-engineering context for AI coding agents
 
 Usage:
   ctxforge version
@@ -97,6 +97,7 @@ Dev serves the local web UI; it stays loopback-only unless a bind address and
 temporary PIN are given. Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
 `
+)
 
 func Run(args []string, out, errOut io.Writer) int {
 	return RunWithInput(args, strings.NewReader(""), out, errOut)
@@ -180,7 +181,7 @@ func writeExclusive(output string, data []byte, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "output parent must be a real directory, not a symlink")
 		return 1
 	}
-	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		fmt.Fprintf(errOut, "create output: %v\n", err)
 		return 1
@@ -461,6 +462,7 @@ func emitJSON(out io.Writer, value any) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(value)
 }
+
 func symbols(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("symbols", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -495,6 +497,7 @@ func symbols(args []string, out, errOut io.Writer) int {
 	}
 	return 0
 }
+
 func validate(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -579,6 +582,7 @@ func question(in io.Reader, out io.Writer, prompt string) (string, error) {
 	}
 	return "", fmt.Errorf("response too long")
 }
+
 func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Adapter, error) {
 	if len(choices) == 0 {
 		return agent.Adapter{}, fmt.Errorf("no supported agent CLI found on PATH")
@@ -598,6 +602,7 @@ func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Ad
 	}
 	return agent.Adapter{}, fmt.Errorf("unsupported selection %q", name)
 }
+
 func initSkill(args []string, in io.Reader, out, errOut io.Writer) int {
 	return runSetup("init", args, in, out, errOut)
 }
@@ -1141,6 +1146,7 @@ func integrationsInstall(args []string, out, errOut io.Writer) int {
 	}
 	return 0
 }
+
 func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	flags.SetOutput(errOut)

@@ -3,12 +3,13 @@ package skillbundle
 import (
 	"archive/zip"
 	"bytes"
-	"github.com/tsiract/ctxforge/skills"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tsiract/ctxforge/skills"
 )
 
 func TestArchiveDeterministicAndComplete(t *testing.T) {
@@ -51,6 +52,7 @@ func TestArchiveDeterministicAndComplete(t *testing.T) {
 		}
 	}
 }
+
 func TestWriteDoesNotOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "skill.zip")
@@ -70,6 +72,7 @@ func TestWriteDoesNotOverwrite(t *testing.T) {
 		t.Fatal("invalid suffix")
 	}
 }
+
 func TestSymlinkParentRejected(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "link")

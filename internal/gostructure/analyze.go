@@ -73,7 +73,7 @@ func Analyze(root string, inv repository.Inventory) (Report, error) {
 			return Report{}, fmt.Errorf("inspect Go file %q: %w", file.Path, err)
 		}
 		if !info.Mode().IsRegular() {
-			return Report{}, fmt.Errorf("Go file %q changed type", file.Path)
+			return Report{}, fmt.Errorf("go file %q changed type", file.Path)
 		}
 		if info.Size() > maxSourceBytes {
 			r.Issues = append(r.Issues, Issue{file.Path, "source exceeds 4 MiB limit"})
@@ -97,7 +97,7 @@ func Analyze(root string, inv repository.Inventory) (Report, error) {
 		}
 		sum := sha256.Sum256(data)
 		if hex.EncodeToString(sum[:]) != file.SHA256 {
-			return Report{}, fmt.Errorf("Go file %q changed during analysis", file.Path)
+			return Report{}, fmt.Errorf("go file %q changed during analysis", file.Path)
 		}
 		fs := token.NewFileSet()
 		tree, err := parser.ParseFile(fs, file.Path, data, parser.SkipObjectResolution)
@@ -166,6 +166,7 @@ func Analyze(root string, inv repository.Inventory) (Report, error) {
 	})
 	return r, nil
 }
+
 func receiverName(e ast.Expr) string {
 	switch v := e.(type) {
 	case *ast.Ident:
@@ -188,7 +189,8 @@ func safeImport(s string) bool {
 		return false
 	}
 	for _, c := range s {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~/+", c)) {
+		valid := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~/+", c)
+		if !valid {
 			return false
 		}
 	}

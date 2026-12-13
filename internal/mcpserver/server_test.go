@@ -18,10 +18,14 @@ func newTestServer(t *testing.T) *Server {
 		t.Fatalf("open store: %v", err)
 	}
 	seed := []store.DocumentInfo{
-		{ID: "gh-1", Source: "https://github.com/o/r/issues/1", Type: "github", CreatedAt: "2026-01-01T00:00:00Z",
-			Metadata: map[string]string{"provider": "github", "kind": "epic", "key": "o/r#1"}},
-		{ID: "gh-2", Source: "https://github.com/o/r/issues/2", Type: "github", CreatedAt: "2026-01-02T00:00:00Z",
-			Metadata: map[string]string{"provider": "github", "kind": "subtask", "parent": "o/r#1"}},
+		{
+			ID: "gh-1", Source: "https://github.com/o/r/issues/1", Type: "github", CreatedAt: "2026-01-01T00:00:00Z",
+			Metadata: map[string]string{"provider": "github", "kind": "epic", "key": "o/r#1"},
+		},
+		{
+			ID: "gh-2", Source: "https://github.com/o/r/issues/2", Type: "github", CreatedAt: "2026-01-02T00:00:00Z",
+			Metadata: map[string]string{"provider": "github", "kind": "subtask", "parent": "o/r#1"},
+		},
 	}
 	for _, d := range seed {
 		if err := st.SaveDocument(d, nil); err != nil {

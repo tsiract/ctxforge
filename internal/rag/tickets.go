@@ -203,22 +203,6 @@ func (c GitHubConnector) get(ctx context.Context, endpoint string) (*http.Respon
 	return httpClient.Do(req)
 }
 
-// Verify checks the token against /user.
-func (c GitHubConnector) Verify(ctx context.Context) error {
-	if c.Token == "" {
-		return fmt.Errorf("GitHub token is required")
-	}
-	resp, err := c.get(ctx, c.base()+"/user")
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GitHub rejected the token (status %d)", resp.StatusCode)
-	}
-	return nil
-}
-
 // FetchIssue returns a GitHub issue as a Document. ref is "owner/repo#number".
 func (c GitHubConnector) FetchIssue(ctx context.Context, ref string) (*Document, error) {
 	path, num, err := splitTicketRef(ref)
@@ -227,7 +211,7 @@ func (c GitHubConnector) FetchIssue(ctx context.Context, ref string) (*Document,
 	}
 	parts := strings.SplitN(path, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil, fmt.Errorf("GitHub ref must look like owner/repo#123, got %q", ref)
+		return nil, fmt.Errorf("github ref must look like owner/repo#123, got %q", ref)
 	}
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/issues/%s", c.base(), parts[0], parts[1], url.PathEscape(num))
 	resp, err := c.get(ctx, endpoint)
@@ -236,7 +220,7 @@ func (c GitHubConnector) FetchIssue(ctx context.Context, ref string) (*Document,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub returned status %d for %s", resp.StatusCode, ref)
+		return nil, fmt.Errorf("github returned status %d for %s", resp.StatusCode, ref)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -302,22 +286,6 @@ func (c GitLabConnector) get(ctx context.Context, endpoint string) (*http.Respon
 	return httpClient.Do(req)
 }
 
-// Verify checks the token against /user.
-func (c GitLabConnector) Verify(ctx context.Context) error {
-	if c.Token == "" {
-		return fmt.Errorf("GitLab token is required")
-	}
-	resp, err := c.get(ctx, c.base()+"/api/v4/user")
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GitLab rejected the token (status %d)", resp.StatusCode)
-	}
-	return nil
-}
-
 // FetchIssue returns a GitLab issue as a Document. ref is "group/project#iid".
 func (c GitLabConnector) FetchIssue(ctx context.Context, ref string) (*Document, error) {
 	path, iid, err := splitTicketRef(ref)
@@ -331,7 +299,7 @@ func (c GitLabConnector) FetchIssue(ctx context.Context, ref string) (*Document,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitLab returned status %d for %s", resp.StatusCode, ref)
+		return nil, fmt.Errorf("gitlab returned status %d for %s", resp.StatusCode, ref)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -394,26 +362,10 @@ func (c TrelloConnector) get(ctx context.Context, endpoint string, params url.Va
 	return httpClient.Do(req)
 }
 
-// Verify checks the key and token against /members/me.
-func (c TrelloConnector) Verify(ctx context.Context) error {
-	if c.Key == "" || c.Token == "" {
-		return fmt.Errorf("Trello key and token are required")
-	}
-	resp, err := c.get(ctx, "/1/members/me", url.Values{})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Trello rejected the credentials (status %d)", resp.StatusCode)
-	}
-	return nil
-}
-
 // FetchCard returns a Trello card as a Document.
 func (c TrelloConnector) FetchCard(ctx context.Context, cardID string) (*Document, error) {
 	if strings.TrimSpace(cardID) == "" {
-		return nil, fmt.Errorf("Trello card id is required")
+		return nil, fmt.Errorf("trello card id is required")
 	}
 	params := url.Values{
 		"fields": []string{"name,desc,url,closed,labels,idBoard,idList"},
@@ -426,7 +378,7 @@ func (c TrelloConnector) FetchCard(ctx context.Context, cardID string) (*Documen
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Trello returned status %d for %s", resp.StatusCode, cardID)
+		return nil, fmt.Errorf("trello returned status %d for %s", resp.StatusCode, cardID)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {

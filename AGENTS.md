@@ -4,7 +4,7 @@ Guidance for AI coding agents (and humans) working **on** the Context Forge
 repository. This file is the single source of truth for project rules. `CLAUDE.md`
 only points here so the rules never drift.
 
-If you change a rule in this file, keep the code and `README.md` / `docs/HOWTO.md`
+If you change a rule in this file, keep the code and `README.md` / `HOWTO.md`
 consistent with it.
 
 ---
@@ -94,7 +94,8 @@ internal/
   webui/                 embeds the built Svelte UI
 skills/ctxforge-analyze/ the canonical skill bundle (embeds into the binary)
 web/                     Svelte 5 + Vite source for the dev UI
-docs/                    HOWTO.md and integrations.md
+HOWTO.md                 usage guide for every project shape and client
+INTEGRATIONS.md          integration registry rules and extension guide
 ```
 
 The built UI is embedded from `internal/webui/dist` (committed). `make build`
@@ -288,7 +289,9 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 ## 12. Build, test, lint, release
 
 ```sh
-make check          # gofmt check + go vet + go test ./...
+make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
+make check          # golangci-lint + go test ./...
+make gate           # lint + deadcode + govulncheck + tests (full quality gate)
 make build          # build UI then the Go binary into build/ctxforge
 make web            # build the Svelte UI into internal/webui/dist
 make web-dev        # Vite dev server (proxies /api to ctxforge dev on :7717)
@@ -297,7 +300,11 @@ make release        # cross-compile release binaries
 ```
 
 - Always run `make check` (or `go test ./...`) before finishing a change.
-- Keep `gofmt` clean; `make lint` enforces it over `cmd internal skills`.
+- The static gate is **golangci-lint**, configured in `.golangci.yml`: gofmt,
+  gofumpt and goimports formatting, `go vet`, staticcheck, errcheck, unused and
+  misspell. It fails on any finding; run `make fmt` to format in place.
+- `make gate` adds the integrity checks: `deadcode` (unreachable functions) and
+  `govulncheck` (reachable vulnerabilities). CI runs these on every PR.
 - Run the Vite build (`npm run build` in `web/`) after touching the frontend so
   `internal/webui/dist` stays current.
 

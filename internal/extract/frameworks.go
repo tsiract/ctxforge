@@ -332,14 +332,18 @@ func inferPurpose(f Facts, c *collector) Purpose {
 	code := func() string { return fmt.Sprintf("%d source files by extension", codeFiles) }
 
 	if codeFiles == 0 && len(f.Documents) > 0 {
-		return Purpose{Kind: "documentation-only", Confidence: "medium",
+		return Purpose{
+			Kind: "documentation-only", Confidence: "medium",
 			Reasons:     []string{"no programming language files were found", fmt.Sprintf("%d documents found", len(f.Documents))},
-			Limitations: []string{"Documents can describe a system that lives in another repository; confirm with the owner."}}
+			Limitations: []string{"Documents can describe a system that lives in another repository; confirm with the owner."},
+		}
 	}
 	if name := first("monorepo"); name != "" {
-		return Purpose{Kind: "monorepo", Confidence: "high",
+		return Purpose{
+			Kind: "monorepo", Confidence: "high",
 			Reasons:     []string{"workspace declaration in " + name, code()},
-			Limitations: []string{"One workspace declaration does not prove every unit is deployable or independent."}}
+			Limitations: []string{"One workspace declaration does not prove every unit is deployable or independent."},
+		}
 	}
 
 	shapes := []string{}
@@ -353,34 +357,50 @@ func inferPurpose(f Facts, c *collector) Purpose {
 
 	switch {
 	case len(shapes) > 1:
-		return Purpose{Kind: "multi-platform", Confidence: confidenceOf(shapes, high),
+		return Purpose{
+			Kind: "multi-platform", Confidence: confidenceOf(shapes, high),
 			Reasons:     []string{"platform kinds found: " + strings.Join(shapes, ", "), code()},
-			Limitations: []string{"One project can contain several products; split the rebuild per deployable unit."}}
+			Limitations: []string{"One project can contain several products; split the rebuild per deployable unit."},
+		}
 	case len(shapes) == 1 && cliEvidence == "" && (shapes[0] != "web-application" || libraryEvidence == ""):
-		return Purpose{Kind: shapes[0], Confidence: confidenceOf(shapes, high),
-			Reasons: []string{"platform kind " + shapes[0] + " reported by extract", code()}}
+		return Purpose{
+			Kind: shapes[0], Confidence: confidenceOf(shapes, high),
+			Reasons: []string{"platform kind " + shapes[0] + " reported by extract", code()},
+		}
 	case cliEvidence != "" && len(shapes) == 0:
-		return Purpose{Kind: "cli-tool", Confidence: "high",
+		return Purpose{
+			Kind: "cli-tool", Confidence: "high",
 			Reasons:     []string{"executable entry declared in " + cliEvidence, code()},
-			Limitations: []string{"Commands, flags and exit codes are not read; use the root flags and the help text."}}
+			Limitations: []string{"Commands, flags and exit codes are not read; use the root flags and the help text."},
+		}
 	case libraryEvidence != "" && len(shapes) == 0:
-		return Purpose{Kind: "library", Confidence: "medium",
-			Reasons: []string{"package entry point declared in " + libraryEvidence, "no application shape was detected", code()}}
+		return Purpose{
+			Kind: "library", Confidence: "medium",
+			Reasons: []string{"package entry point declared in " + libraryEvidence, "no application shape was detected", code()},
+		}
 	case kinds["library-or-service"] && codeFiles > 0:
-		return Purpose{Kind: "library-or-service", Confidence: "medium",
+		return Purpose{
+			Kind: "library-or-service", Confidence: "medium",
 			Reasons:     append([]string{"a library or service marker was found; no user-facing application shape was detected", code()}, manifestReasons(f)...),
-			Limitations: []string{"A manifest alone does not show whether this is a library, a service or a command-line tool."}}
+			Limitations: []string{"A manifest alone does not show whether this is a library, a service or a command-line tool."},
+		}
 	case kinds["deployment"]:
-		return Purpose{Kind: "infrastructure", Confidence: "medium",
+		return Purpose{
+			Kind: "infrastructure", Confidence: "medium",
 			Reasons:     []string{"deployment or infrastructure markers found", code()},
-			Limitations: []string{"Deployed state and environment values are not observed."}}
+			Limitations: []string{"Deployed state and environment values are not observed."},
+		}
 	case len(shapes) == 1:
-		return Purpose{Kind: shapes[0], Confidence: confidenceOf(shapes, high),
-			Reasons: []string{"platform kind " + shapes[0] + " reported by extract", code()}}
+		return Purpose{
+			Kind: shapes[0], Confidence: confidenceOf(shapes, high),
+			Reasons: []string{"platform kind " + shapes[0] + " reported by extract", code()},
+		}
 	case codeFiles > 0:
-		return Purpose{Kind: "unknown", Confidence: "low",
+		return Purpose{
+			Kind: "unknown", Confidence: "low",
 			Reasons:     append([]string{"code found without a recognised application shape", code()}, manifestReasons(f)...),
-			Limitations: []string{"Purpose is still unknown; ask the owner or read the entry points before you write specifications."}}
+			Limitations: []string{"Purpose is still unknown; ask the owner or read the entry points before you write specifications."},
+		}
 	}
 	return Purpose{Kind: "unknown", Confidence: "low", Reasons: []string{"no code, manifest or document evidence"}}
 }

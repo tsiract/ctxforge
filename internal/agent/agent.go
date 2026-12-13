@@ -23,6 +23,7 @@ func All() []Adapter {
 	}
 	return adapters
 }
+
 func Find(name string) (Adapter, bool) {
 	for _, a := range All() {
 		if a.Name == name {
@@ -31,6 +32,7 @@ func Find(name string) (Adapter, bool) {
 	}
 	return Adapter{}, false
 }
+
 func Available() []Adapter {
 	var result []Adapter
 	for _, a := range All() {
@@ -42,6 +44,7 @@ func Available() []Adapter {
 	}
 	return result
 }
+
 func SkillPath(root string, a Adapter) string {
 	return filepath.Join(root, a.Directory, "skills", "ctxforge-analyze", "SKILL.md")
 }
@@ -68,7 +71,7 @@ func Install(root string, a Adapter) (bool, error) {
 		dir = filepath.Join(dir, part)
 		info, err = os.Lstat(dir)
 		if os.IsNotExist(err) {
-			if err = os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+			if err = os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 				return false, err
 			}
 			info, err = os.Lstat(dir)
@@ -102,7 +105,7 @@ func Install(root string, a Adapter) (bool, error) {
 		parent := dir
 		for _, part := range parts[:len(parts)-1] {
 			parent = filepath.Join(parent, part)
-			err = os.Mkdir(parent, 0700)
+			err = os.Mkdir(parent, 0o700)
 			if err != nil && !os.IsExist(err) {
 				return false, err
 			}
@@ -112,7 +115,7 @@ func Install(root string, a Adapter) (bool, error) {
 			}
 		}
 		path := filepath.Join(parent, parts[len(parts)-1])
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return false, fmt.Errorf("create skill file %s: %w", path, err)
 		}
@@ -127,6 +130,7 @@ func Install(root string, a Adapter) (bool, error) {
 	}
 	return true, nil
 }
+
 func Verify(root string, a Adapter) error {
 	dir := root
 	info, err := os.Lstat(dir)
@@ -207,7 +211,7 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 		}
 		if effort != "" {
 			if !oneOf(effort, "low", "medium", "high", "max") {
-				return nil, fmt.Errorf("Claude effort must be low, medium, high, or max")
+				return nil, fmt.Errorf("claude effort must be low, medium, high, or max")
 			}
 			args = append(args, "--effort", effort)
 		}
@@ -218,7 +222,7 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 		}
 		if effort != "" {
 			if !oneOf(effort, "minimal", "low", "medium", "high", "xhigh") {
-				return nil, fmt.Errorf("Codex effort must be minimal, low, medium, high, or xhigh")
+				return nil, fmt.Errorf("codex effort must be minimal, low, medium, high, or xhigh")
 			}
 			args = append(args, "-c", `model_reasoning_effort="`+effort+`"`)
 		}
@@ -245,6 +249,7 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 	}
 	return args, nil
 }
+
 func oneOf(value string, choices ...string) bool {
 	for _, s := range choices {
 		if value == s {

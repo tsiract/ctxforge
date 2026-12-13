@@ -13,10 +13,10 @@ func TestScanInventoryAndExclusions(t *testing.T) {
 	root := t.TempDir()
 	for p, content := range map[string]string{"src/main.go": "package main\n", "package.json": "{}", ".git/config": "hidden", ".ai-context/old.json": "hidden"} {
 		path := filepath.Join(root, p)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -42,10 +42,11 @@ func TestScanInventoryAndExclusions(t *testing.T) {
 		t.Fatal("inventory is not deterministic")
 	}
 }
+
 func TestScanSymlinksNotFollowed(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "private"), []byte("secret"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(outside, "private"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
@@ -59,6 +60,7 @@ func TestScanSymlinksNotFollowed(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", inv.Files)
 	}
 }
+
 func TestScanInvalidRoot(t *testing.T) {
 	if _, err := Scan(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("expected error")

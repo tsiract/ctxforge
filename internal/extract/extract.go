@@ -88,8 +88,10 @@ type Totals struct {
 	Truncated bool  `json:"truncated"`
 }
 
-const maxTopicFiles = 25
-const maxRead = 1 << 20
+const (
+	maxTopicFiles = 25
+	maxRead       = 1 << 20
+)
 
 // Options bounds the scan so a large repository stays cheap.
 type Options struct {
@@ -590,12 +592,12 @@ func (d *detector) see(p, base, ext string) {
 	if ext == ".bun" || base == "bun.lock" || base == "bun.lockb" || base == "bunfig.toml" {
 		d.add("bun-project", "Bun project", "library-or-service", "medium", p, "Bun marker found; runtime and deploy target not proven")
 	}
-	switch {
-	case ext == ".tsx" || ext == ".jsx":
+	switch ext {
+	case ".tsx", ".jsx":
 		d.add("react", "React front end", "web-application", "low", p, "component file extension; rendering model not proven")
-	case ext == ".svelte":
+	case ".svelte":
 		d.add("svelte", "Svelte front end", "web-application", "low", p, "component file extension; rendering model not proven")
-	case ext == ".vue":
+	case ".vue":
 		d.add("vue", "Vue front end", "web-application", "low", p, "component file extension; rendering model not proven")
 	}
 	switch base {

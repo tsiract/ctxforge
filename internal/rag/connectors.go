@@ -43,7 +43,7 @@ func (c JiraConnector) auth() atlassianAuth {
 // Verify checks that the credentials are accepted.
 func (c JiraConnector) Verify(ctx context.Context) error {
 	if c.BaseURL == "" || c.APIToken == "" {
-		return fmt.Errorf("Jira base URL and token are required")
+		return fmt.Errorf("jira base URL and token are required")
 	}
 	resp, err := c.auth().get(ctx, strings.TrimRight(c.BaseURL, "/")+"/rest/api/3/myself")
 	if err != nil {
@@ -51,7 +51,7 @@ func (c JiraConnector) Verify(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Jira rejected the credentials (status %d)", resp.StatusCode)
+		return fmt.Errorf("jira rejected the credentials (status %d)", resp.StatusCode)
 	}
 	return nil
 }
@@ -65,7 +65,7 @@ func (c JiraConnector) FetchIssue(ctx context.Context, key string) (*Document, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Jira returned status %d for %s", resp.StatusCode, key)
+		return nil, fmt.Errorf("jira returned status %d for %s", resp.StatusCode, key)
 	}
 	var data struct {
 		Fields struct {
@@ -165,7 +165,7 @@ func (c ConfluenceConnector) auth() atlassianAuth {
 // Verify checks that the credentials are accepted.
 func (c ConfluenceConnector) Verify(ctx context.Context) error {
 	if c.BaseURL == "" || c.APIToken == "" {
-		return fmt.Errorf("Confluence base URL and token are required")
+		return fmt.Errorf("confluence base URL and token are required")
 	}
 	resp, err := c.auth().get(ctx, strings.TrimRight(c.BaseURL, "/")+"/wiki/rest/api/user/current")
 	if err != nil {
@@ -173,7 +173,7 @@ func (c ConfluenceConnector) Verify(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Confluence rejected the credentials (status %d)", resp.StatusCode)
+		return fmt.Errorf("confluence rejected the credentials (status %d)", resp.StatusCode)
 	}
 	return nil
 }
@@ -187,7 +187,7 @@ func (c ConfluenceConnector) FetchPage(ctx context.Context, pageID string) (*Doc
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Confluence returned status %d for %s", resp.StatusCode, pageID)
+		return nil, fmt.Errorf("confluence returned status %d for %s", resp.StatusCode, pageID)
 	}
 	var data struct {
 		Title string `json:"title"`

@@ -1,13 +1,38 @@
-<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Context Forge">
   <defs>
-    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#4facfe;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#00f2fe;stop-opacity:1" />
+    <linearGradient id="cf-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7c3aed" />
+      <stop offset="52%" stop-color="#5b21b6" />
+      <stop offset="100%" stop-color="#4338ca" />
     </linearGradient>
+    <linearGradient id="cf-sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.20" />
+      <stop offset="58%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="cf-spark" x1="0%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="45%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <radialGradient id="cf-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.60" />
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <rect width="200" height="200" rx="40" fill="url(#grad1)" />
-  <path d="M60 60 L140 60 L140 140 L60 140 Z" fill="none" stroke="white" stroke-width="8" stroke-linejoin="round" />
-  <path d="M80 90 L120 90 M80 110 L110 110" stroke="white" stroke-width="8" stroke-linecap="round" />
-  <circle cx="140" cy="140" r="25" fill="white" />
-  <path d="M132 132 L148 148 M148 132 L132 148" stroke="#4facfe" stroke-width="4" stroke-linecap="round" />
+
+  <rect x="0" y="0" width="200" height="200" rx="44" fill="url(#cf-bg)" />
+  <rect x="0" y="0" width="200" height="200" rx="44" fill="url(#cf-sheen)" />
+
+  <!-- Forge glow behind the spark -->
+  <circle cx="154" cy="52" r="30" fill="url(#cf-glow)" />
+
+  <!-- Layered context: one solid plate over two lower layers -->
+  <polygon points="100,54 156,78 100,102 44,78" fill="#ffffff" fill-opacity="0.96" />
+  <g fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 96 L100 120 L156 96" stroke-opacity="0.52" />
+    <path d="M44 118 L100 142 L156 118" stroke-opacity="0.28" />
+  </g>
+
+  <!-- Forge spark -->
+  <path d="M154 37 Q157 49 169 52 Q157 55 154 67 Q151 55 139 52 Q151 49 154 37 Z" fill="url(#cf-spark)" />
 </svg>

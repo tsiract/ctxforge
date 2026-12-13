@@ -71,7 +71,7 @@
 
 - [x] README explains the CLI fact workflow, search, pack and the client table, and points to HOWTO.md.
 - [x] HOWTO.md covers Laravel, iOS app and game, Tauri, Node.js/Bun/Lambda, front ends, design and tracker tools, unfamiliar codebases, Windows/Linux/macOS, and all nineteen clients.
-- [x] Removed duplicate client and install prose from `docs/integrations.md`; that file now holds registry rules, subagent and n8n guidance, and extension guidance.
+- [x] Removed duplicate client and install prose from `INTEGRATIONS.md`; that file now holds registry rules, subagent and n8n guidance, and extension guidance. The duplicate `docs/HOWTO.md` was removed; the single `HOWTO.md` at the root is canonical.
 - [ ] Add a recorded example run per client once real client versions are available; the current HOWTO describes the procedure, not a verified session.
 
 ## Acceptance principles
