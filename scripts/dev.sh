@@ -30,8 +30,7 @@ case "$project" in
 esac
 
 # The API port is owned by the served project's ctxforge.config.json (gitignored;
-# copy ctxforge.config.json.example to create it). CTXFORGE_API_PORT overrides it
-# for one run.
+# `ctxforge init` writes it). CTXFORGE_API_PORT overrides it for one run.
 port="${CTXFORGE_API_PORT:-}"
 if [ -z "$port" ]; then
 	port=$(CTXFORGE_CFG="$project/ctxforge.config.json" node -e 'const fs=require("fs");let p;try{p=JSON.parse(fs.readFileSync(process.env.CTXFORGE_CFG,"utf8")).port}catch{};process.stdout.write(String(p||7717))' 2>/dev/null || echo 7717)

@@ -90,3 +90,38 @@ func TestLoadEnvFile(t *testing.T) {
 func TestLoadEnvFileMissingIsSilent(t *testing.T) {
 	LoadEnvFile(t.TempDir()) // must not panic or set anything
 }
+
+func TestScaffoldWritesOnlyMissingFiles(t *testing.T) {
+	root := t.TempDir()
+	created, err := Scaffold(root)
+	if err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	if len(created) != 2 {
+		t.Fatalf("expected two files written, got %v", created)
+	}
+	// The scaffolded config must load back to the documented defaults.
+	cfg, err := Load(root)
+	if err != nil {
+		t.Fatalf("load scaffolded config: %v", err)
+	}
+	if cfg != Defaults() {
+		t.Fatalf("scaffolded config is not the default, got %+v", cfg)
+	}
+	// A second run must not overwrite an edited file.
+	edited := []byte("# edited\n")
+	if err := os.WriteFile(filepath.Join(root, EnvFileName), edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	created, err = Scaffold(root)
+	if err != nil {
+		t.Fatalf("rescaffold: %v", err)
+	}
+	if len(created) != 0 {
+		t.Fatalf("rescaffold should write nothing, wrote %v", created)
+	}
+	got, err := os.ReadFile(filepath.Join(root, EnvFileName))
+	if err != nil || string(got) != string(edited) {
+		t.Fatalf("scaffold overwrote the file: %v %q", err, got)
+	}
+}

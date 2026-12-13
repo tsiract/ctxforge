@@ -11,7 +11,7 @@ Context Forge has two parts.
 
 The skill works for any language and platform. It has one entry file, nineteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
-Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, reading a Figma design, or reading a live Jira, Confluence or GitHub project, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
+Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, or reading a live Jira, Confluence or GitHub project, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
 ## Install
 
@@ -53,7 +53,7 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
 | `ctxforge agents detect` | Offline evidence of installed AI clients |
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
-| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Figma, Atlassian, GitHub) as JSON |
+| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub) as JSON |
 | `ctxforge skills inspect rea` | One option's purpose, install step, endpoint, documentation and limitations |
 | `ctxforge skills suggest` | Which external option fits this project, with the evidence that recommended it |
 
@@ -161,13 +161,16 @@ tracker tokens — live in a gitignored `ctxforge.env`. The `ctxforge.` prefix
 keeps both from colliding with a project's own `config.json` or `.env`. Both
 files belong to the **project you serve**: the directory you pass to `ctxforge
 serve`, or the one `make dev PROJECT=...` targets. Both are optional (a clean
-checkout uses the built-in defaults) and both have a committed `.example`. A
-**real environment variable always wins** over a line in `ctxforge.env`.
+checkout and CI use the built-in defaults), and **`ctxforge init` writes both
+into the project when they are missing**, so there is nothing to copy by hand —
+a file that already exists is left untouched. A **real environment variable
+always wins** over a line in `ctxforge.env`.
 
-```sh
-cp ctxforge.config.json.example ctxforge.config.json    # {"host","port","webPort","e2ePort"}
-cp ctxforge.env.example ctxforge.env                    # OLLAMA_URL and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens
-```
+`ctxforge.config.json` holds the shared shape — `{"host","port","webPort","e2ePort"}`
+(host `127.0.0.1`, port `7717`, web `5173`, e2e `7718`). `ctxforge.env` starts as
+a commented template — `OLLAMA_URL` and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_
+tokens, plus a commented `CTXFORGE_PIN` and `CTXFORGE_API_KEY` you can uncomment
+to bypass the serve prompt.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
@@ -188,6 +191,38 @@ embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated o
 loopback only; bound to a network address, the UI requires a session unlocked
 with the PIN, and `/v1` and `/mcp` require `--key`. URLs use the History API, so
 every page is bookmarkable and browser back/forward works.
+
+## Subagents, automation, history and prompts
+
+Beyond the analysis commands, `ctxforge` mirrors the CLI and the UI for the
+supporting work. All of it is local and none of it runs project code.
+
+- **Subagents** are optional helper agents a main agent delegates to. The roles
+  (researcher, documenter, coder, reviewer, operator) live in the skill as a
+  portable contract written to `.ai-context/agents/roles.md`; native files are
+  written only for the targets whose format is documented. Model tiers
+  (`small`, `balanced`, `large`, `inherit`) map to the tool's own models.
+- **Automation host integrations** are importable n8n workflow templates; the
+  host owns triggers and delivery while `ctxforge` stays the local compute step.
+  `integrations install` writes editable templates to
+  `.ai-context/integrations/n8n/` that are never overwritten once edited.
+- **Git-aware history** reads commits with a bundled Go Git library (no external
+  `git`, read-only) to record when files were created, changed or deleted, and
+  to boost active files.
+- **Tool-aware prompts** render each CLI/IDE its own idiom
+  (`ctxforge prompt show --tool NAME`); the prompt history is the audit log.
+
+```sh
+ctxforge subagents list                          # roles and per-target support
+ctxforge subagents install --agent claude --main-model sonnet --set coder=haiku
+ctxforge integrations list                       # n8n workflow templates
+ctxforge integrations install --name search,pack
+ctxforge history --format json                   # git-aware file history
+ctxforge prompt show --tool claude               # tool-aware analysis prompt
+```
+
+See [integration design and limitations](INTEGRATIONS.md) for the registry rules
+and the extension guide.
 
 ## What it does: a project nobody on the team knows
 
@@ -353,20 +388,21 @@ These tools are **not** repository folders. The tool has no way to read them, an
 
 **What it gives you.** The skill does not *find* a Figma file by itself. It tells the AI where to look, what each source can prove, and how to record it so another team can use it. A tracker and a wiki give intent and wording. Only the code gives observed behavior.
 
-## What it does: external skills (REA, Figma, Atlassian, GitHub)
+## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub)
 
 Context Forge ships **one** skill. For a capability that is not context creation
-— reading a source-less artifact, a Figma design, or a live Jira, Confluence or
-GitHub project — it points the AI at a **third-party skill or MCP server** you
-install and authorize, instead of adding another Context Forge command. That
-keeps Context Forge small and lets you swap an option without waiting for it to
-catch up.
+— reading a source-less artifact, porting an app to Rust, a Figma design, or a
+live Jira, Confluence or GitHub project — it points the AI at a **third-party
+skill or MCP server** you install and authorize, instead of adding another
+Context Forge command. That keeps Context Forge small and lets you swap an
+option without waiting for it to catch up.
 
-**The catalog.** `ctxforge skills list` prints four recommended options:
+**The catalog.** `ctxforge skills list` prints five recommended options:
 
 | Id | Option | Kind | Recommended when |
 | --- | --- | --- | --- |
 | `rea` | REA — Reverse Engineer Anything | skill + MCP | a source-less artifact must be read (binary, library, installer, managed PE, APK/IPA, JS/ASAR bundle, game archive) |
+| `rust-anything` | Rust Anything | skill + MCP | an app must be ported to Rust piece by piece, checked against the original |
 | `figma` | Figma MCP server | MCP | a Figma design is the source of a user interface |
 | `atlassian` | Atlassian MCP server | MCP | a live Jira, Confluence or Bitbucket project is in scope |
 | `github` | GitHub MCP server | MCP | live GitHub issues, pull requests or code search are needed |
@@ -468,6 +504,25 @@ The tool gives the same facts on all three systems. Detection of installed AI cl
 3. Run `ctxforge analyze --agent kiro`.
 4. Choose reasoning effort in Kiro's `/model` menu if needed.
 5. Read `api-contracts.md`; it lists the UI-to-native commands. Confirm each command has a documented permission and check.
+
+## Code quality, security and compliance
+
+Every change must pass the same deterministic gate in CI
+(`.github/workflows/ci.yml`); `make gate` runs all of it locally. Tool versions
+are pinned in the `Makefile` (`make tools`) and `web/package.json`, so a clean
+checkout lints identically on every machine. The gate is **fail-closed**: a
+finding is an error, never a warning.
+
+| Area | Go | Frontend (TypeScript) |
+| --- | --- | --- |
+| Formatting | `gofmt` + `gofumpt` + `goimports` | Prettier (`.prettierrc.json`) |
+| Linting | `golangci-lint` (staticcheck, errcheck, unused, misspell) | ESLint flat config, type-aware |
+| Types | `go vet` | `svelte-check` + `tsc` (strict) |
+| Security (SAST) | `gosec` (built into golangci-lint) | `eslint-plugin-security` |
+| Dependencies | `govulncheck` | `npm audit` in CI |
+| Dead code | `deadcode` | `@typescript-eslint/no-unused-vars` |
+| Unit tests | `go test ./...` | Vitest (jsdom) |
+| End-to-end | — | Playwright (`make e2e`) |
 
 ## Known gaps
 

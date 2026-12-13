@@ -104,13 +104,14 @@ distribution artifact.
 Mcp serves the store to an MCP client over stdio, for a client that launches the
 process rather than dialling /mcp.
 Defaults for host and port come from the served project's optional
-ctxforge.config.json (see ctxforge.config.json.example); secrets and overrides
-come from its optional ctxforge.env (see ctxforge.env.example). Both are
-gitignored, and a real environment variable wins.
+ctxforge.config.json; secrets and overrides come from its optional ctxforge.env.
+Init writes both when they are missing. Both are gitignored, and a real
+environment variable wins.
 Skill prints Context Forge's own bundle. Skills lists the third-party skills and
 MCP servers Context Forge recommends instead of reimplementing (REA for a
-source-less artifact, Figma, Atlassian, GitHub) and, with suggest, detects which
-fit the current project. Skills installs nothing; you install and authorize each.
+source-less artifact, rust-anything for a Rust migration, Figma, Atlassian,
+GitHub) and, with suggest, detects which fit the current project. Skills
+installs nothing; you install and authorize each.
 Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
 `
@@ -744,7 +745,22 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 		fmt.Fprintf(out, "Skill already current: %s\n", agent.SkillPath(root, a))
 	}
 
-	// 2. Ensure the local state directory exists.
+	// 2. Scaffold the shared configuration files from the bundled templates,
+	//    writing only the ones that are missing so a user's edits are kept.
+	scaffolded, err := config.Scaffold(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if len(scaffolded) > 0 {
+		for _, p := range scaffolded {
+			fmt.Fprintf(out, "Wrote config: %s\n", p)
+		}
+	} else {
+		fmt.Fprintf(out, "Config already present: %s, %s\n", config.FileName, config.EnvFileName)
+	}
+
+	// 3. Ensure the local state directory exists.
 	stateDir, err := ensureStateDir(root)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -752,7 +768,7 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 	}
 	fmt.Fprintf(out, "Local state: %s\n", stateDir)
 
-	// 3. Install bundled integration templates without overwriting edits.
+	// 4. Install bundled integration templates without overwriting edits.
 	added, err := integrations.Install(root, nil)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -766,7 +782,7 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 		fmt.Fprintf(out, "Integrations already present: %s\n", integrations.Dir(root))
 	}
 
-	// 4. Write the portable subagent role contract, plus native subagent files
+	// 5. Write the portable subagent role contract, plus native subagent files
 	//    for a target that supports them. An earlier selection is reused.
 	cfg, err := subagents.LoadOrConfig(root)
 	if err != nil {
@@ -780,7 +796,7 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 	}
 	fmt.Fprintf(out, "Subagent roles: %d files written (%s support)\n", len(sub), sup.Target)
 
-	// 5. Record the setup so a later run can reuse the agent.
+	// 6. Record the setup so a later run can reuse the agent.
 	if err := saveSetupState(root, a); err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2584,7 +2600,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		if pin == "" {
 			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without a UI PIN.")
-			fmt.Fprintln(errOut, "Set CTXFORGE_PIN in ctxforge.env (see ctxforge.env.example) or run interactively to be prompted.")
+			fmt.Fprintln(errOut, "Set CTXFORGE_PIN in ctxforge.env (written by `ctxforge init`) or run interactively to be prompted.")
 			return 2
 		}
 		if strings.TrimSpace(*key) == "" {

@@ -47,6 +47,7 @@ func TestSuggestMatchesBySignal(t *testing.T) {
 		{"artifact-only", []string{"binary-artifact"}, []string{"rea"}},
 		{"game-archive", []string{"game-archive"}, []string{"rea"}},
 		{"xbox", []string{"xbox-series"}, []string{"rea"}},
+		{"port-to-rust", []string{"go-project"}, []string{"rust-anything"}},
 		{"design", []string{"figma"}, []string{"figma"}},
 		{"design-topic", []string{"design-and-product-sources"}, []string{"figma"}},
 		{"tracker", []string{"jira", "confluence"}, []string{"atlassian"}},

@@ -10,9 +10,10 @@ to catch up.
 
 Use this reference whenever a task needs a capability Context Forge does not
 have: reverse-engineering a **source-less artifact** (an executable, library,
-installer or game archive), reading a **Figma** design, or reading a live
-**Jira**, **Confluence** or **GitHub** project. Recommend the external option
-instead of inventing a Context Forge command for it.
+installer or game archive), **porting an app to Rust**, reading a **Figma**
+design, or reading a live **Jira**, **Confluence** or **GitHub** project.
+Recommend the external option instead of inventing a Context Forge command for
+it.
 
 ## The catalog is data, not a skill
 
@@ -37,7 +38,8 @@ evidence rules as the rest of this skill:
 
 - the **purpose kind** and each **platform id** (`binary-artifact`,
   `native-binary`, `binary-package`, `game-archive`, `xbox-series`, `game`,
-  `desktop-app`, `dotnet`, `qt`, `unity`, `unreal`, …);
+  `desktop-app`, `dotnet`, `qt`, `unity`, `unreal`, `go-project`,
+  `python-project`, `javascript-package`, …);
 - **config files** that name a host (`.github/…` → GitHub, `.gitlab-ci.yml` →
   GitLab);
 - the **external-tools evidence** and **documents** that name a design or
@@ -54,6 +56,7 @@ user before anything is installed.
 | Option | Kind | Recommend it when | What it adds |
 | --- | --- | --- | --- |
 | **REA — Reverse Engineer Anything** | skill + MCP | a **source-less artifact** must be read: native binary or library (`.exe`, `.dll`, `.so`, `.dylib`, `.wasm`), managed .NET PE, Android APK / iOS IPA, Apple bundle, JavaScript/Electron/ASAR bundle, or game archive | disassembly, byte/metadata and runtime-observation routes for a target with no source; the evidence type is `static`/`runtime` |
+| **Rust Anything (port to Rust)** | skill + MCP | an app in a **supported source language** (TypeScript, JavaScript, Python, Go, Ruby, Java, C, PHP, C#, Kotlin, PowerShell, Swift) could be **ported to Rust** | records the original's behavior and replays the same inputs against the Rust port, so a migration is checked unit by unit instead of rewritten blind |
 | **Figma MCP server** | MCP | a **Figma** design is the source of a user interface | structured components, variables, layout and FigJam data, so a UI is rebuilt from the design, not a screenshot |
 | **Atlassian MCP server** | MCP | a live **Jira** or **Confluence** (or Bitbucket) project is in scope | permission-scoped live reads of issues and pages; Context Forge's offline `ctxforge rag` connectors stay the source for an air-gapped index |
 | **GitHub MCP server** | MCP | the project lives on **GitHub** and live issues, pull requests or code search are needed | live repository access from the AI tool, with OAuth or a token |

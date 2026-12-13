@@ -118,9 +118,9 @@ rebuilds `web/` first, so the binary works without a Node toolchain.
 - **One local config.** Settings the Go server and the Svelte tooling must agree
   on (host, API port, Vite dev port, e2e port) come from a gitignored
   `ctxforge.config.json` in the **served project**, loaded by `internal/config`
-  (committed template: `ctxforge.config.json.example`) and read by
+  (scaffolded from a bundled template by `ctxforge init`) and read by
   Vite/Playwright through `web/ctxconfig.ts`. Secrets and per-machine overrides
-  come from a gitignored `ctxforge.env` (template: `ctxforge.env.example`); a real
+  come from a gitignored `ctxforge.env`, written the same way; a real
   environment variable wins over the file. The `ctxforge.` prefix keeps both from
   colliding with a project's own `config.json` or `.env`. `ctxforge serve <DIR>`
   and `make dev PROJECT=<DIR>` read the config from that project directory, not

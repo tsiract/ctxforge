@@ -70,6 +70,31 @@ func All() []Option {
 			Verification: "official repository and documentation reviewed 2026-12-13; installed behavior not tested",
 		},
 		{
+			ID:          "rust-anything",
+			DisplayName: "Rust Anything (port to Rust)",
+			Kind:        KindBoth,
+			Vendor:      "Community (erkamyaman/rust-anything)",
+			Purpose:     "Port an existing app — or a single hot function — to Rust piece by piece, checked against the original at every step: it records how the original behaves, replays the same inputs against the Rust port and shows where the two differ. Works with TypeScript, JavaScript, Python, Go, Ruby, Java, C, PHP, C#, Kotlin, PowerShell and Swift.",
+			Triggers: []string{
+				"javascript-package", "nodejs-backend", "bun-project",
+				"go-project", "python-project", "ruby-project",
+				"java-maven", "java-gradle", "dotnet", "php-composer",
+				"android", "swift-package",
+			},
+			Install: "Install the CLI (cargo install rust-anything, or npm install -g rust-anything for a prebuilt binary) and run `rust-anything setup`, which adds it to Claude Code, Codex, Cursor, Gemini CLI and OpenCode. It offers both a CLI and a local MCP server; import the skill from `skills/rust-anything/SKILL.md` in the official repository.",
+			Documentation: []string{
+				"https://github.com/erkamyaman/rust-anything",
+				"https://rustanything.ai/",
+			},
+			Limitations: []string{
+				"Recording runs the original's real code: work on a copy and point a server at a test database.",
+				"It needs the Rust toolchain and the original's own runtimes; a CI or cloud session must have the binary on PATH before the agent starts.",
+				"A passing gate means the port cleared the configured behavior, build and test checks for the recorded inputs; untested inputs can still differ.",
+			},
+			VerifiedDate: "2026-12-13",
+			Verification: "official repository and README reviewed 2026-12-13; installed behavior not tested",
+		},
+		{
 			ID:          "figma",
 			DisplayName: "Figma MCP server (Dev Mode)",
 			Kind:        KindMCP,

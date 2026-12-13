@@ -7,13 +7,15 @@
 // with a ctxforge. prefix so they never collide with a project's own config.json
 // or .env:
 //
-//   - ctxforge.config.json — non-secret settings shared by every process. The
-//     committed ctxforge.config.json.example documents its shape; when it is
-//     absent the built-in defaults are used, so a clean checkout and CI behave
-//     exactly as before.
+//   - ctxforge.config.json — non-secret settings shared by every process. When
+//     it is absent the built-in defaults are used, so a clean checkout and CI
+//     behave exactly as before.
 //   - ctxforge.env — secrets and overrides for the services the user configures
-//     (tracker tokens, the Ollama URL). The committed ctxforge.env.example
-//     documents its shape. Real environment variables always win over the file.
+//     (tracker tokens, the Ollama URL). Real environment variables always win
+//     over the file.
+//
+// `ctxforge init` writes both from the bundled templates (Scaffold) so a project
+// starts with a ready-to-edit configuration; Load and LoadEnvFile read them.
 package config
 
 import (

@@ -1,8 +1,8 @@
 // Shared configuration for the Svelte dev tooling (Vite and Playwright).
 //
 // The host and ports are owned by the repository-root ctxforge.config.json —
-// the same gitignored file the Go server reads (see ctxforge.config.json.example)
-// — so `serve`, the Vite proxy and Playwright cannot drift apart. The ctxforge.
+// the same gitignored file the Go server reads (written by `ctxforge init`) —
+// so `serve`, the Vite proxy and Playwright cannot drift apart. The ctxforge.
 // prefix keeps it from colliding with a project's own config.json. Each value
 // falls back to an environment variable (for CI and one-off overrides) and
 // finally to the same default the Go `internal/config` package uses. A clean

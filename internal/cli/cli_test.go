@@ -489,6 +489,40 @@ func TestSetupIsIdempotentAndInstallsIntegrations(t *testing.T) {
 	}
 }
 
+func TestSetupScaffoldsConfigOnce(t *testing.T) {
+	root := t.TempDir()
+	var out, errout bytes.Buffer
+	if code := Run([]string{"setup", "--agent", "claude", root}, &out, &errout); code != 0 {
+		t.Fatalf("setup: %d %s", code, errout.String())
+	}
+	cfgPath := filepath.Join(root, "ctxforge.config.json")
+	envPath := filepath.Join(root, "ctxforge.env")
+	cfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("ctxforge.config.json not scaffolded: %v", err)
+	}
+	if !bytes.Contains(cfg, []byte(`"port": 7717`)) {
+		t.Fatalf("scaffolded config lacks the default port: %s", cfg)
+	}
+	if _, err := os.ReadFile(envPath); err != nil {
+		t.Fatalf("ctxforge.env not scaffolded: %v", err)
+	}
+	// A user edit survives a re-run: setup never overwrites a config file.
+	edited := []byte("# edited\n")
+	if err := os.WriteFile(envPath, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"setup", root}, &out, &errout); code != 0 {
+		t.Fatalf("setup rerun: %d %s", code, errout.String())
+	}
+	got, err := os.ReadFile(envPath)
+	if err != nil || !bytes.Equal(got, edited) {
+		t.Fatalf("setup overwrote ctxforge.env: %v %q", err, got)
+	}
+}
+
 func TestSkillsCommand(t *testing.T) {
 	var out, errout bytes.Buffer
 
