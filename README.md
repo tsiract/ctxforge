@@ -14,6 +14,8 @@
 
 Context Forge is mainly a **context-creation** project, and mainly a **reverse-engineering** one. It installs a shared skill that turns an existing system — source repository or shipped artifact — into evidence-backed, technology-neutral specifications another team can rebuild **without the original code**.
 
+> **The flow:** `init` installs the skill → `analyze` runs the agent → the agent uses `extract`/`search`/`pack` as evidence → writes `reconstruction/` specs → the analysis asks `questions` you answer → `rag` adds external knowledge → `dev`/`serve`/`mcp` expose it all → `rewrite` plans an upgrade and hands the recreation to an AI in a fresh folder.
+
 ## Core Features
 
 - **Reverse-engineering pattern (REA-aligned)**: every claim is labeled observed, inferred or unknown; a finding ledger and an index/wiring layer let an AI trace any statement to its evidence and never guess.
