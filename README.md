@@ -170,4 +170,5 @@ Tool versions are pinned in the `Makefile` (`make tools`) and `web/package.json`
 so a clean checkout lints identically on every machine. The gate is
 **fail-closed**: a finding is an error, never a warning.
 
-See [TASKS.md](TASKS.md) for roadmap and status.
+See the "Known gaps" section in [HOWTO.md](HOWTO.md) for the current limits and
+what is deliberately out of scope.

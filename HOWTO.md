@@ -40,6 +40,8 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge extract --output .ai-context/evidence/facts.json` | JSON facts: platforms, languages, manifests, dependency groups, topics, documents, config files |
 | `ctxforge extract --tag laravel` | Same facts; exit code 1 and `No evidence for tag "laravel"` when absent |
 | `ctxforge extract --max-files 5000` | Bounded scan for very large trees; `totals.truncated` says the result is partial |
+| `ctxforge extract --format text` | A short human summary of the same facts: purpose, languages, platforms, counts |
+| `ctxforge extract --diff .ai-context/evidence/facts.json` | What changed since that facts file was written; JSON by default, `--format text` for a short report |
 | `ctxforge search --query "refund" --limit 20` | Files ranked by word similarity to the query; a lead, not a finding |
 | `ctxforge search --query "refund" --no-cache` | Same result, no cache file written |
 | `ctxforge pack --budget 200000 --output FILE` | One reading document with selected files and the files left out |
@@ -50,7 +52,7 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge agents detect` | Offline evidence of installed AI clients |
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
 
-`extract` reads file names, small text files and dependency manifests. It never parses, compiles or runs project code. It gives the same facts on Windows, Linux and macOS; paths always use `/`.
+`extract` reads file names, small text files, dependency manifests and a bounded set of source files for declared endpoint patterns and pinned versions. It never compiles or executes project code. It gives the same facts on Windows, Linux and macOS; paths always use `/`.
 
 Three fields answer "what is this project?" without reading code:
 
@@ -290,12 +292,12 @@ For any shape, the answer to "will it rebuild my project?" is the same: the skil
 | --- | --- | --- | --- |
 | Install binary | copy `ctxforge.exe`, add folder to `PATH` | copy to a `PATH` folder, `chmod +x` | copy to a `PATH` folder, `chmod +x` |
 | Skill install | `.claude\skills\ctxforge-analyze\SKILL.md` | same, with `/` | same, with `/` |
-| Agent detection | PATH lookup only; registry and Start Menu are **not** inspected | PATH and known IDE folders | PATH, `/Applications` entries for known clients |
+| Agent detection | PATH, known install folders and Start Menu shortcuts; the Windows registry is **not** read | PATH and known IDE folders | PATH, `/Applications` entries for known clients |
 | File paths in facts | reported with `/` | `/` | `/` |
 | Permissions | no special step | no special step | macOS may ask for folder access; grant the project folder only |
 | Hard links and symlinks | symlinks recorded, never followed | same | same |
 
-The tool gives the same facts on all three systems. Detection of installed AI clients is weaker on Windows because the registry is not read.
+The tool gives the same facts on all three systems. Detection of installed AI clients is weaker on Windows because the Windows registry is not read; on every system an executable candidate is evidence, not proof of version, sign-in or skill support.
 
 ## What changes with the AI client
 
@@ -340,14 +342,42 @@ The tool gives the same facts on all three systems. Detection of installed AI cl
 
 ## Known gaps
 
-These are real limits of this version. They are listed in [TASKS.md](TASKS.md).
+These are real limits of this version. Nothing here is hidden: the tool reports
+what it did not do, and the skill labels every unknown as unknown. Items that
+are deliberately out of scope carry **(out of scope)** and a reason, so a
+missing feature is never mistaken for a bug.
 
-- The extractor reads names and manifests only. It does not parse source syntax in any language.
-- Platform and framework detection uses markers. An uncommon framework can be missed, and a declared framework is not proof that the code uses it.
-- Search and pack use words and paths, not meaning. They do not replace reading the code.
-- Client detection is offline and partial. It does not prove a client version, sign-in or skill support.
+**Fact extraction**
+
+- `extract` reads file names, manifests, pinned versions and a bounded set of source files for declared endpoint patterns. It does not parse full source syntax or build a call graph, so a route is text evidence and does not prove the route is mounted or reachable.
+- Platform and framework detection uses markers and declared dependencies. An uncommon framework can be missed, and a declared framework is intent, not proof that the code uses it.
+- Search and pack are lexical: they match words, identifiers and paths, not meaning. A relevant file that uses different words ranks low.
+- There is no model-based semantic search. The concept lexicon only covers curated synonyms; real semantic matching needs a model, a download or an API, which this tool deliberately avoids **(out of scope)**.
+- Design, tracker and wiki tools (Figma, Jira, Trello, Confluence) are recorded as reference files only. `extract` does not read their content; the skill tells the agent to use an export or a connected app that you allow **(out of scope)**.
+
+**AI client integration**
+
+- Only Claude, Codex, Copilot and Kiro have a supported launch. Every other target is installed but you open the chat yourself; automatic prompt injection is not implemented.
+- Launch flags for the remaining clients are added only after the installed version is checked, so today they report that no launch is supported **(out of scope until a version is confirmed)**.
+- Installation and skill invocation are not verified against a real version of every registered target, including skill-discovery refresh and precedence **(out of scope; needs each product installed)**.
+- Native rules, commands and hooks are not generated. Only the portable agent and subagent files are written; native files are added only where the format and version are confirmed **(out of scope per target)**.
+- Client detection is offline and partial: it reads PATH, known install folders and Start Menu shortcuts, never the Windows registry. An executable candidate is evidence, not proof of version, sign-in or skill support. The Windows registry and editor-extension relationships are not inspected.
+- There is no recorded example session per client; this guide describes the procedure, not a verified run against each product **(out of scope)**.
+
+**Distribution**
+
+- `make release` cross-compiles but does not sign, notarize or publish binaries, and there is no cross-platform installer. Signed release automation is out of scope.
+- No update channel is implemented for the binary or the skill bundle.
+
+**Validation**
+
 - Filesystem writes are not hardened against hostile concurrent changes.
-- Release binaries are not signed or published.
+- No independent team has been asked to rebuild a sampled capability from the generated documents alone; that end-to-end check is not part of this repository **(out of scope)**.
+- The "re-write to" planner does not yet give per-target effort estimates or an ordered task breakdown.
+- No license has been selected. Ask the owner before adding one.
+
+A documented gap narrows what you can claim, never what the tool hides. Every
+item above is reported in the facts, in the command help, or in the skill.
 
 ## Next steps
 

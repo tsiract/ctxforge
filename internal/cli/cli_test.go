@@ -224,6 +224,79 @@ func TestExtractCommand(t *testing.T) {
 	}
 }
 
+func TestExtractFormatTextAndDiff(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "artisan"), []byte("#!/usr/bin/env php\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "composer.json"), []byte(`{"require":{"laravel/framework":"^10.0"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+
+	// --format text prints a short human summary, not JSON.
+	if code := Run([]string{"extract", "--format", "text", root}, &out, &errout); code != 0 {
+		t.Fatalf("text: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "purpose:") || !strings.Contains(out.String(), "files scanned:") {
+		t.Fatalf("unexpected text summary: %s", out.String())
+	}
+	if strings.Contains(out.String(), `"classification"`) {
+		t.Fatalf("text format leaked JSON: %s", out.String())
+	}
+
+	// An unknown format is a usage error.
+	out.Reset()
+	if code := Run([]string{"extract", "--format", "yaml", root}, &out, &errout); code != 2 {
+		t.Fatalf("bad format should be 2, got %d", code)
+	}
+
+	// Write a baseline, then diff the same tree against it: no changes.
+	factsPath := filepath.Join(t.TempDir(), "facts.json")
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"extract", "--output", factsPath, root}, &out, &errout); code != 0 {
+		t.Fatalf("baseline: %d %s", code, errout.String())
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"extract", "--diff", factsPath, root}, &out, &errout); code != 0 {
+		t.Fatalf("diff: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"changes": []`) {
+		t.Fatalf("expected an empty change list: %s", out.String())
+	}
+
+	// A new document appears in the diff.
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# App\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"extract", "--diff", factsPath, "--format", "text", root}, &out, &errout); code != 0 {
+		t.Fatalf("text diff: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "Facts diff:") || !strings.Contains(out.String(), "README.md") {
+		t.Fatalf("expected README.md in the diff: %s", out.String())
+	}
+
+	// A missing or malformed diff file is an error.
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"extract", "--diff", filepath.Join(t.TempDir(), "absent.json"), root}, &out, &errout); code != 1 {
+		t.Fatalf("missing diff file should be 1, got %d", code)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"extract", "--diff", bad, root}, &out, &errout); code != 1 {
+		t.Fatalf("malformed diff file should be 1, got %d", code)
+	}
+}
+
 func TestHistoryCommandOnGitRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

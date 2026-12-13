@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -58,7 +59,7 @@ Usage:
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
   ctxforge questions list|show|add|answer ... [DIRECTORY]
   ctxforge rewrite catalog|suggest|board|plan|add|move|handoff|state|remove ... [DIRECTORY]
-  ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]
+  ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [--format json|text] [--diff FILE] [DIRECTORY]
   ctxforge history [--format json|text] [--max-commits N] [DIRECTORY]
   ctxforge search --query TEXT [--limit N] [--cache FILE] [--git] [DIRECTORY]
   ctxforge pack [--output FILE] [--budget N] [--query TEXT] [DIRECTORY]
@@ -199,12 +200,14 @@ func writeExclusive(output string, data []byte, out, errOut io.Writer) int {
 func extract(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("extract", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	output := flags.String("output", "", "create JSON facts at this path (must not already exist)")
+	output := flags.String("output", "", "create the result at this path (must not already exist)")
 	maxFiles := flags.Int("max-files", 20000, "stop after this many files; 0 scans all (large trees cost time)")
 	present := true
 	tagList := flags.String("tag", "", "comma-separated language or platform tags to match; empty disables checking")
+	format := flags.String("format", "json", "output format: json or text")
+	diffFile := flags.String("diff", "", "compare against a facts JSON written earlier and report the differences")
 	flags.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: ctxforge extract [--output FILE] [--max-files N] [--tag NAME,...] [DIRECTORY]")
+		fmt.Fprintln(errOut, "Usage: ctxforge extract [--output FILE] [--max-files N] [--tag NAME,...] [--format json|text] [--diff FILE] [DIRECTORY]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -213,7 +216,7 @@ func extract(args []string, out, errOut io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || *maxFiles < 0 {
+	if flags.NArg() > 1 || *maxFiles < 0 || (*format != "json" && *format != "text") {
 		flags.Usage()
 		return 2
 	}
@@ -238,12 +241,42 @@ func extract(args []string, out, errOut io.Writer) int {
 			}
 		}
 	}
-	data, err := json.MarshalIndent(facts, "", "  ")
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
+	var diff *extractpkg.Diff
+	if *diffFile != "" {
+		prevData, readErr := os.ReadFile(*diffFile)
+		if readErr != nil {
+			fmt.Fprintf(errOut, "read diff file: %v\n", readErr)
+			return 1
+		}
+		var prev extractpkg.Facts
+		if jsonErr := json.Unmarshal(prevData, &prev); jsonErr != nil {
+			fmt.Fprintf(errOut, "parse diff file: %v\n", jsonErr)
+			return 1
+		}
+		d := extractpkg.Compare(prev, facts)
+		diff = &d
 	}
-	data = append(data, '\n')
+	var buf bytes.Buffer
+	if *format == "text" {
+		if diff != nil {
+			fmt.Fprint(&buf, extractpkg.RenderDiff(*diff))
+		} else {
+			fmt.Fprint(&buf, extractpkg.Summary(facts))
+		}
+	} else {
+		var payload any = facts
+		if diff != nil {
+			payload = *diff
+		}
+		data, marshalErr := json.MarshalIndent(payload, "", "  ")
+		if marshalErr != nil {
+			fmt.Fprintln(errOut, marshalErr)
+			return 1
+		}
+		buf.Write(data)
+		buf.WriteByte('\n')
+	}
+	data := buf.Bytes()
 	if *output == "" {
 		if _, err = out.Write(data); err != nil {
 			fmt.Fprintln(errOut, err)
