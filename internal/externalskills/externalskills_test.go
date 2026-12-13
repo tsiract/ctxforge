@@ -52,6 +52,10 @@ func TestSuggestMatchesBySignal(t *testing.T) {
 		{"design-topic", []string{"design-and-product-sources"}, []string{"figma"}},
 		{"tracker", []string{"jira", "confluence"}, []string{"atlassian"}},
 		{"github", []string{"github"}, []string{"github"}},
+		{"unity-engine", []string{"unity"}, []string{"unity"}},
+		{"unreal-engine", []string{"unreal"}, []string{"unreal"}},
+		{"godot-engine", []string{"godot"}, []string{"godot"}},
+		{"qt-app", []string{"qt"}, []string{"qt"}},
 		{"empty", nil, nil},
 		{"unrelated", []string{"web-application"}, nil},
 	}

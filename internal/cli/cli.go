@@ -110,8 +110,9 @@ environment variable wins.
 Skill prints Context Forge's own bundle. Skills lists the third-party skills and
 MCP servers Context Forge recommends instead of reimplementing (REA for a
 source-less artifact, rust-anything for a Rust migration, Figma, Atlassian,
-GitHub) and, with suggest, detects which fit the current project. Skills
-installs nothing; you install and authorize each.
+GitHub, and the Unity, Unreal, Godot and Qt editor MCP servers) and, with
+suggest, detects which fit the current project. Skills installs nothing; you
+install and authorize each.
 Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
 `

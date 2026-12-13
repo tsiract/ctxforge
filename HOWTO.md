@@ -11,7 +11,7 @@ Context Forge has two parts.
 
 The skill works for any language and platform. It has one entry file, nineteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
-Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, or reading a live Jira, Confluence or GitHub project, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
+Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, or inspecting a running Unity, Unreal, Godot or Qt app, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
 ## Install
 
@@ -53,7 +53,7 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
 | `ctxforge agents detect` | Offline evidence of installed AI clients |
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
-| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub) as JSON |
+| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub, Unity, Unreal, Godot, Qt) as JSON |
 | `ctxforge skills inspect rea` | One option's purpose, install step, endpoint, documentation and limitations |
 | `ctxforge skills suggest` | Which external option fits this project, with the evidence that recommended it |
 
@@ -388,16 +388,17 @@ These tools are **not** repository folders. The tool has no way to read them, an
 
 **What it gives you.** The skill does not *find* a Figma file by itself. It tells the AI where to look, what each source can prove, and how to record it so another team can use it. A tracker and a wiki give intent and wording. Only the code gives observed behavior.
 
-## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub)
+## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub, engines)
 
 Context Forge ships **one** skill. For a capability that is not context creation
-— reading a source-less artifact, porting an app to Rust, a Figma design, or a
-live Jira, Confluence or GitHub project — it points the AI at a **third-party
-skill or MCP server** you install and authorize, instead of adding another
-Context Forge command. That keeps Context Forge small and lets you swap an
-option without waiting for it to catch up.
+— reading a source-less artifact, porting an app to Rust, a Figma design, a
+live Jira, Confluence or GitHub project, or inspecting a running Unity, Unreal,
+Godot or Qt app — it points the AI at a **third-party skill or MCP server** you
+install and authorize, instead of adding another Context Forge command. That
+keeps Context Forge small and lets you swap an option without waiting for it to
+catch up.
 
-**The catalog.** `ctxforge skills list` prints five recommended options:
+**The catalog.** `ctxforge skills list` prints nine recommended options:
 
 | Id | Option | Kind | Recommended when |
 | --- | --- | --- | --- |
@@ -406,6 +407,10 @@ option without waiting for it to catch up.
 | `figma` | Figma MCP server | MCP | a Figma design is the source of a user interface |
 | `atlassian` | Atlassian MCP server | MCP | a live Jira, Confluence or Bitbucket project is in scope |
 | `github` | GitHub MCP server | MCP | live GitHub issues, pull requests or code search are needed |
+| `unity` | MCP for Unity | MCP | a **Unity** project must be inspected or exercised in the editor |
+| `unreal` | Unreal MCP (Epic Games) | MCP | an **Unreal Engine** project must be inspected or driven in the editor |
+| `godot` | Godot MCP | MCP | a **Godot** project must be run or inspected |
+| `qt` | Sonde (Qt application MCP) | skill + MCP | a running **Qt** application must be inspected |
 
 **AI steps.**
 1. Run `ctxforge skills suggest`. It runs `extract`, matches the facts against

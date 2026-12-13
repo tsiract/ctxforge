@@ -11,9 +11,10 @@ to catch up.
 Use this reference whenever a task needs a capability Context Forge does not
 have: reverse-engineering a **source-less artifact** (an executable, library,
 installer or game archive), **porting an app to Rust**, reading a **Figma**
-design, or reading a live **Jira**, **Confluence** or **GitHub** project.
-Recommend the external option instead of inventing a Context Forge command for
-it.
+design, reading a live **Jira**, **Confluence** or **GitHub** project, or
+inspecting and driving a running **Unity**, **Unreal**, **Godot** or **Qt**
+application. Recommend the external option instead of inventing a Context Forge
+command for it.
 
 ## The catalog is data, not a skill
 
@@ -38,7 +39,7 @@ evidence rules as the rest of this skill:
 
 - the **purpose kind** and each **platform id** (`binary-artifact`,
   `native-binary`, `binary-package`, `game-archive`, `xbox-series`, `game`,
-  `desktop-app`, `dotnet`, `qt`, `unity`, `unreal`, `go-project`,
+  `desktop-app`, `dotnet`, `qt`, `unity`, `unreal`, `godot`, `go-project`,
   `python-project`, `javascript-package`, …);
 - **config files** that name a host (`.github/…` → GitHub, `.gitlab-ci.yml` →
   GitLab);
@@ -60,6 +61,10 @@ user before anything is installed.
 | **Figma MCP server** | MCP | a **Figma** design is the source of a user interface | structured components, variables, layout and FigJam data, so a UI is rebuilt from the design, not a screenshot |
 | **Atlassian MCP server** | MCP | a live **Jira** or **Confluence** (or Bitbucket) project is in scope | permission-scoped live reads of issues and pages; Context Forge's offline `ctxforge rag` connectors stay the source for an air-gapped index |
 | **GitHub MCP server** | MCP | the project lives on **GitHub** and live issues, pull requests or code search are needed | live repository access from the AI tool, with OAuth or a token |
+| **MCP for Unity** | MCP | a **Unity** project must be inspected or exercised in the editor | drives the Unity Editor — scenes, GameObjects, C# scripts, assets, tests, builds — over a local MCP server |
+| **Unreal MCP (Epic Games)** | MCP | an **Unreal Engine** project must be inspected or driven in the editor | Epic's built-in MCP plugin (UE 5.8+) spawns actors, builds Blueprints and materials and runs automation tests; a community server covers 5.7 and older |
+| **Godot MCP** | MCP | a **Godot** project must be run or inspected | launches the Godot editor, runs the project in debug mode and captures its output; community server |
+| **Sonde (Qt application MCP)** | skill + MCP | a running **Qt** application must be inspected | sees the live QObject, widget and Qt Quick trees and drives the app with synthetic input; a community probe you link into a build you control |
 
 `ctxforge skills inspect ID` prints the exact install step, endpoint,
 documentation links and honest limitations for each option; always read it
