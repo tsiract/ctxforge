@@ -2,7 +2,7 @@
 //
 // It exposes the Context Forge knowledge store as tools so an AI assistant can
 // retrieve project context and cite it. It also documents how to call the
-// external HTTP Context API (package contextapi) for clients that prefer HTTP.
+// external HTTP Context API (package server) for clients that prefer HTTP.
 package mcpserver
 
 import (
@@ -64,7 +64,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	base := cfg.APIBase
 	if base == "" {
-		base = "http://127.0.0.1:7718"
+		base = "http://127.0.0.1:7717"
 	}
 	return &Server{
 		store:      st,

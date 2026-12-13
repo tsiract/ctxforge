@@ -34,7 +34,7 @@ func newTestServer(t *testing.T) *Server {
 	}
 	st.Close()
 
-	srv, err := New(Config{StorePath: path, APIBase: "http://127.0.0.1:7718"})
+	srv, err := New(Config{StorePath: path, APIBase: "http://127.0.0.1:7717"})
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}

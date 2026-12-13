@@ -1,4 +1,4 @@
-package contextapi
+package server
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"github.com/tsiract/ctxforge/internal/store"
 )
 
-func newTestServer(t *testing.T, key string) *Server {
+func newV1Server(t *testing.T, key string) *Server {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ctxforge.db")
 	st, err := store.Open(path)
@@ -35,14 +35,14 @@ func newTestServer(t *testing.T, key string) *Server {
 	}
 	st.Close()
 
-	srv, err := New(Config{StorePath: path, APIKey: key})
+	srv, err := New(Config{StorePath: path, Addr: "127.0.0.1:7717", APIKey: key})
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
 	return srv
 }
 
-func do(t *testing.T, srv *Server, method, path, key string) *httptest.ResponseRecorder {
+func doV1(t *testing.T, srv *Server, method, path, key string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
 	if key != "" {
@@ -53,10 +53,10 @@ func do(t *testing.T, srv *Server, method, path, key string) *httptest.ResponseR
 	return rec
 }
 
-func TestHealthNeedsNoAuth(t *testing.T) {
-	srv := newTestServer(t, "secret")
+func TestV1HealthNeedsNoAuth(t *testing.T) {
+	srv := newV1Server(t, "secret")
 	defer srv.Close()
-	rec := do(t, srv, http.MethodGet, "/v1/health", "")
+	rec := doV1(t, srv, http.MethodGet, "/v1/health", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("health status = %d, want 200", rec.Code)
 	}
@@ -69,24 +69,24 @@ func TestHealthNeedsNoAuth(t *testing.T) {
 	}
 }
 
-func TestAuthEnforced(t *testing.T) {
-	srv := newTestServer(t, "secret")
+func TestV1AuthEnforced(t *testing.T) {
+	srv := newV1Server(t, "secret")
 	defer srv.Close()
-	if rec := do(t, srv, http.MethodGet, "/v1/documents", ""); rec.Code != http.StatusUnauthorized {
+	if rec := doV1(t, srv, http.MethodGet, "/v1/documents", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("missing key status = %d, want 401", rec.Code)
 	}
-	if rec := do(t, srv, http.MethodGet, "/v1/documents", "wrong"); rec.Code != http.StatusUnauthorized {
+	if rec := doV1(t, srv, http.MethodGet, "/v1/documents", "wrong"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong key status = %d, want 401", rec.Code)
 	}
-	if rec := do(t, srv, http.MethodGet, "/v1/documents", "secret"); rec.Code != http.StatusOK {
+	if rec := doV1(t, srv, http.MethodGet, "/v1/documents", "secret"); rec.Code != http.StatusOK {
 		t.Fatalf("valid key status = %d, want 200", rec.Code)
 	}
 }
 
-func TestDescribeListsEndpoints(t *testing.T) {
-	srv := newTestServer(t, "")
+func TestV1DescribeListsEndpoints(t *testing.T) {
+	srv := newV1Server(t, "")
 	defer srv.Close()
-	rec := do(t, srv, http.MethodGet, "/v1", "")
+	rec := doV1(t, srv, http.MethodGet, "/v1", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("describe status = %d", rec.Code)
 	}
@@ -100,10 +100,10 @@ func TestDescribeListsEndpoints(t *testing.T) {
 	}
 }
 
-func TestTicketsGrouping(t *testing.T) {
-	srv := newTestServer(t, "")
+func TestV1TicketsGrouping(t *testing.T) {
+	srv := newV1Server(t, "")
 	defer srv.Close()
-	rec := do(t, srv, http.MethodGet, "/v1/tickets", "")
+	rec := doV1(t, srv, http.MethodGet, "/v1/tickets", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("tickets status = %d", rec.Code)
 	}
@@ -122,13 +122,13 @@ func TestTicketsGrouping(t *testing.T) {
 	}
 }
 
-func TestDocumentByID(t *testing.T) {
-	srv := newTestServer(t, "")
+func TestV1DocumentByID(t *testing.T) {
+	srv := newV1Server(t, "")
 	defer srv.Close()
-	if rec := do(t, srv, http.MethodGet, "/v1/documents/gh-1", ""); rec.Code != http.StatusOK {
+	if rec := doV1(t, srv, http.MethodGet, "/v1/documents/gh-1", ""); rec.Code != http.StatusOK {
 		t.Fatalf("document status = %d", rec.Code)
 	}
-	if rec := do(t, srv, http.MethodGet, "/v1/documents/missing", ""); rec.Code != http.StatusNotFound {
+	if rec := doV1(t, srv, http.MethodGet, "/v1/documents/missing", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing document status = %d, want 404", rec.Code)
 	}
 }

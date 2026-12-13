@@ -100,51 +100,54 @@ Jira uses `issuetype` and `parent`; GitHub uses issue types, the `epic` label,
 Trello uses labels, an `[EPIC]`/`EPIC:` title marker or a `Parent:` line. Use the
 kind to place each ticket at the right level when you rebuild.
 
-### Context API and MCP server
+### One server: build, serve and dev
 
-The same store is exposed to your own AI.
+The web UI + human API (`/api`) and the machine Context API (`/v1`) are one
+server, run in production by `serve` and for development by `dev`.
 
 ```sh
-ctxforge serve                                   # HTTP Context API on 127.0.0.1:7718
-ctxforge serve --host 0.0.0.0 --key "choose-a-secret"
+ctxforge build                                   # compile the UI + Go binary into build/ctxforge
+ctxforge serve                                   # production server on 127.0.0.1:7717
+ctxforge serve --host 0.0.0.0 --pin P --key K    # network bind needs both a UI PIN and an API key
 ctxforge mcp                                     # MCP server (stdio)
-ctxforge mcp --api http://127.0.0.1:7718
+ctxforge mcp --api http://127.0.0.1:7717
 ```
 
-Context API endpoints under `/v1`: `GET /v1/health`, `GET /v1`,
-`GET /v1/documents`, `GET /v1/documents/{id}`, `GET /v1/tickets`,
-`POST /v1/search`, `POST /v1/index`. When a key is set, send it as
-`Authorization: Bearer <KEY>` or `X-API-Key: <KEY>`; `/v1/health` stays open.
-The MCP server exposes tools `search_context`, `list_documents`,
+`build` compiles the Svelte UI and the Go binary that embeds it, so `serve`
+starts fast with no Node toolchain. Context API endpoints under `/v1`:
+`GET /v1/health`, `GET /v1`, `GET /v1/documents`, `GET /v1/documents/{id}`,
+`GET /v1/tickets`, `POST /v1/search`, `POST /v1/index`. When a key is set, send
+it as `Authorization: Bearer <KEY>` or `X-API-Key: <KEY>`; `/v1/health` stays
+open. The MCP server exposes tools `search_context`, `list_documents`,
 `get_document`, `ticket_index` and `context_api`.
 
 ### Local web UI (`ctxforge dev`)
 
-`dev` starts a local web UI (Svelte 5 + Tailwind, SQLite-backed) for managing
-knowledge, connectors, models and prompts. It never sends data to a third-party
-cloud.
+`dev` runs the same server for development and additionally starts the Vite dev
+server, so the UI reloads live while `/api` and `/v1` are served by the Go
+process. It never sends data to a third-party cloud.
 
 ```sh
-ctxforge dev                       # loopback only, no auth
+ctxforge dev                       # loopback only, live-reload UI
 ctxforge dev --port 8080 /path/to/project
-ctxforge dev --host 0.0.0.0 --pin "choose-a-temp-password"
-ctxforge dev --ollama http://127.0.0.1:11434
+ctxforge dev --host 0.0.0.0 --pin "choose-a-temp-password" --key "choose-a-secret"
 ```
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--host` | `127.0.0.1` | Bind address. Non-loopback requires `--pin`. |
+| `--host` | `127.0.0.1` | Bind address. Non-loopback requires `--pin` and `--key`. |
 | `--port` | `7717` | HTTP port. |
-| `--pin` | _(empty)_ | Temporary password. Ignored on loopback; required for network binds. |
+| `--pin` | _(empty)_ | Temporary UI password. Ignored on loopback; required for network binds. |
+| `--key` | _(empty)_ | Machine API bearer key for `/v1`. Required for network binds. |
 | `--ollama` | `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
 | `--store` | `<root>/.ai-context/ctxforge.db` | SQLite knowledge store path. |
 
 The UI covers a dashboard/progress view, a knowledge view (text, PDF and image
 upload plus Jira/Confluence import), integrations sign-in, model selection (chat,
 embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated on
-loopback only; bound to a network address, every API route requires a session
-unlocked with `--pin`. URLs use the History API, so every page is bookmarkable
-and browser back/forward works.
+loopback only; bound to a network address, the UI requires a session unlocked
+with `--pin` and `/v1` requires `--key`. URLs use the History API, so every page
+is bookmarkable and browser back/forward works.
 
 ## What it does: a project nobody on the team knows
 

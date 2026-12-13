@@ -41,7 +41,7 @@ web:
 	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
 	cd web && $(NPM) run build
 
-# Run the Vite dev server (proxies /api to ctxforge dev on :7717).
+# Run the Vite dev server (proxies /api and /v1 to ctxforge dev on :7717).
 web-dev:
 	cd web && $(NPM) run dev
 

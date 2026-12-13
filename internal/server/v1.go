@@ -1,11 +1,4 @@
-// Package contextapi exposes the local Context Forge knowledge store over HTTP
-// so an external AI tool can retrieve project context. It is read-mostly and
-// guarded by a bearer token when one is configured.
-//
-// The API is the integration point for tools that are not MCP-aware. MCP-aware
-// clients use the sibling mcpserver package; that server points callers back
-// here (via the "context_api" tool) when they want raw HTTP access.
-package contextapi
+package server
 
 import (
 	"context"
@@ -22,79 +15,11 @@ import (
 	"github.com/tsiract/ctxforge/internal/store"
 )
 
-// Version is reported by health and describe so clients can detect change.
+// Version is the Context API version reported by health and describe.
 const Version = "v1"
 
-// Config configures the external context API.
-type Config struct {
-	StorePath      string
-	OllamaURL      string
-	EmbeddingModel string
-	APIKey         string // when empty the API is unauthenticated (loopback use)
-	Root           string
-}
-
-// Server serves project context over HTTP.
-type Server struct {
-	store      *store.Store
-	pipeline   *rag.Pipeline
-	embedModel string
-	apiKey     string
-	root       string
-}
-
-// New opens the store and prepares the API. It resolves the Ollama URL from the
-// store when the caller does not supply one.
-func New(cfg Config) (*Server, error) {
-	st, err := store.Open(cfg.StorePath)
-	if err != nil {
-		return nil, err
-	}
-	ollamaURL := cfg.OllamaURL
-	if ollamaURL == "" {
-		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
-			ollamaURL = v
-		}
-	}
-	if ollamaURL == "" {
-		ollamaURL = "http://localhost:11434"
-	}
-	model := cfg.EmbeddingModel
-	if model == "" {
-		if v, err := st.GetKV("embeddingModel", ""); err == nil && v != "" {
-			model = v
-		}
-	}
-	if model == "" {
-		model = "nomic-embed-text"
-	}
-	return &Server{
-		store:      st,
-		pipeline:   rag.NewPipeline(ollamaURL),
-		embedModel: model,
-		apiKey:     cfg.APIKey,
-		root:       cfg.Root,
-	}, nil
-}
-
-// Close releases the store.
-func (s *Server) Close() error { return s.store.Close() }
-
-// Handler builds the API routes.
-func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/health", s.handleHealth)
-	mux.HandleFunc("GET /v1", s.auth(s.handleDescribe))
-	mux.HandleFunc("GET /v1/documents", s.auth(s.handleDocuments))
-	mux.HandleFunc("GET /v1/documents/{id}", s.auth(s.handleDocument))
-	mux.HandleFunc("GET /v1/tickets", s.auth(s.handleTickets))
-	mux.HandleFunc("POST /v1/search", s.auth(s.handleSearch))
-	mux.HandleFunc("POST /v1/index", s.auth(s.handleIndex))
-	return mux
-}
-
-// auth enforces the bearer token when one is configured.
-func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
+// bearer enforces the API key on the machine API when one is configured.
+func (s *Server) bearer(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.apiKey != "" {
 			key := apiKeyFrom(r)
@@ -114,17 +39,7 @@ func apiKeyFrom(r *http.Request) string {
 	return strings.TrimSpace(r.Header.Get("X-API-Key"))
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]any{"error": err.Error()})
-}
-
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleV1Health(w http.ResponseWriter, r *http.Request) {
 	chunks, err := s.store.CountChunks()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -135,14 +50,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version":         Version,
 		"chunks":          chunks,
 		"authenticated":   s.apiKey != "",
-		"embedding_model": s.embedModel,
+		"embedding_model": s.embeddingModel(),
 	})
 }
 
-// Describe returns a machine-readable description of the API, including how to
-// authenticate and what each endpoint returns. This is what an integrating AI
-// reads to learn how to call the API for more context.
-func (s *Server) handleDescribe(w http.ResponseWriter, r *http.Request) {
+// handleV1Describe returns a machine-readable description of the API, including
+// how to authenticate and what each endpoint returns. This is what an
+// integrating AI reads to learn how to call the API for more context.
+func (s *Server) handleV1Describe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name":    "Context Forge Context API",
 		"version": Version,
@@ -164,7 +79,7 @@ func (s *Server) handleDescribe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleDocuments(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleV1Documents(w http.ResponseWriter, r *http.Request) {
 	docs, err := s.store.ListDocuments()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -173,7 +88,7 @@ func (s *Server) handleDocuments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, docs)
 }
 
-func (s *Server) handleDocument(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleV1Document(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	docs, err := s.store.ListDocuments()
 	if err != nil {
@@ -192,7 +107,7 @@ func (s *Server) handleDocument(w http.ResponseWriter, r *http.Request) {
 // ticketTypes are the document types that carry a hierarchy.
 var ticketTypes = map[string]bool{"jira": true, "github": true, "gitlab": true, "trello": true}
 
-func (s *Server) handleTickets(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleV1Tickets(w http.ResponseWriter, r *http.Request) {
 	docs, err := s.store.ListDocuments()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -219,14 +134,8 @@ func (s *Server) handleTickets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"tickets": tickets, "groups": groups})
 }
 
-type searchRequest struct {
-	Text  string   `json:"text"`
-	Roles []string `json:"roles"`
-	Limit int      `json:"limit"`
-}
-
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	var body searchRequest
+func (s *Server) handleV1Search(w http.ResponseWriter, r *http.Request) {
+	var body queryRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid search request"))
 		return
@@ -240,7 +149,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(ctx, s.embedModel, body.Text)
+	vec, err := s.pipeline.Ollama.Embed(ctx, s.embeddingModel(), body.Text)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -263,7 +172,7 @@ type indexRequest struct {
 	Metadata map[string]string `json:"metadata"`
 }
 
-func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleV1Index(w http.ResponseWriter, r *http.Request) {
 	var body indexRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid index request"))
@@ -288,7 +197,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	opts := rag.DefaultBuildOptions()
-	opts.EmbeddingModel = s.embedModel
+	opts.EmbeddingModel = s.embeddingModel()
 	info, err := s.pipeline.Persist(ctx, s.store, doc, opts)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)

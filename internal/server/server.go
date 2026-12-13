@@ -1,9 +1,18 @@
-// Package devserver serves the local Context Forge UI and its JSON API.
+// Package server serves the whole Context Forge application from one handler
+// tree: the local web UI and its human JSON API under /api, and the machine
+// Context API under /v1.
 //
-// Authorization model: when the server binds to loopback only it is open to the
-// local machine. When it binds to any other address it requires a temporary PIN,
-// printed by the CLI, before it issues a session cookie.
-package devserver
+// The two faces authenticate per path:
+//
+//   - /api and the SPA are the human UI. When the server binds to loopback only
+//     they are open to the local machine; on any other address the browser must
+//     first send a temporary PIN and receives a short-lived session cookie.
+//   - /v1 is the machine Context API. It requires a bearer key when one is
+//     configured; /v1/health is always public.
+//
+// `ctxforge dev` runs this server in development mode (loopback, Vite HMR);
+// `ctxforge serve` runs it for production behind the embedded, prebuilt UI.
+package server
 
 import (
 	"context"
@@ -29,22 +38,24 @@ const (
 	sessionTTL    = 12 * time.Hour
 )
 
-// Config configures a dev server instance.
+// Config configures a server instance.
 type Config struct {
 	Root      string // project root scanned by extract
 	Addr      string // host:port to bind
-	PIN       string // required when Addr is not loopback
+	PIN       string // required for the UI when Addr is not loopback
+	APIKey    string // required for /v1 when Addr is not loopback
 	OllamaURL string // initial Ollama URL when no setting is stored
 	StorePath string // SQLite database path
 }
 
-// Server holds the runtime state for the dev UI.
+// Server holds the runtime state for both faces of the application.
 type Server struct {
 	root     string
 	addr     string
 	host     string
 	local    bool
 	pin      string
+	apiKey   string
 	store    *store.Store
 	pipeline *rag.Pipeline
 	dist     fs.FS
@@ -83,6 +94,7 @@ func New(cfg Config) (*Server, error) {
 		host:     host,
 		local:    IsLoopback(host),
 		pin:      cfg.PIN,
+		apiKey:   cfg.APIKey,
 		store:    st,
 		pipeline: rag.NewPipeline(ollamaURL),
 		dist:     dist,
@@ -171,6 +183,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/skills/{path...}", s.protected(s.handleSkillGet))
 	mux.HandleFunc("PUT /api/skills/{path...}", s.protected(s.handleSkillPut))
 	mux.HandleFunc("DELETE /api/skills/{path...}", s.protected(s.handleSkillDelete))
+
+	// Machine Context API for external tools and AI agents. It is read-mostly
+	// and guarded by a bearer key when one is configured; health is public.
+	mux.HandleFunc("GET /v1/health", s.handleV1Health)
+	mux.HandleFunc("GET /v1", s.bearer(s.handleV1Describe))
+	mux.HandleFunc("GET /v1/documents", s.bearer(s.handleV1Documents))
+	mux.HandleFunc("GET /v1/documents/{id}", s.bearer(s.handleV1Document))
+	mux.HandleFunc("GET /v1/tickets", s.bearer(s.handleV1Tickets))
+	mux.HandleFunc("POST /v1/search", s.bearer(s.handleV1Search))
+	mux.HandleFunc("POST /v1/index", s.bearer(s.handleV1Index))
 
 	// Everything else is the SPA.
 	mux.HandleFunc("/", s.serveUI)
