@@ -1,0 +1,36 @@
+# air configuration for `make dev` — hot-reload of the Go backend.
+#
+# air watches the Go sources (and the embedded skill Markdown) and, on change,
+# rebuilds ./cmd/ctxforge and restarts it. Because the deferred-job scheduler and
+# the audit-log writer both run inside the `serve` process, restarting the
+# process reloads them too. The Vite dev server handles frontend HMR separately
+# (see scripts/dev.sh); the built UI is not needed in development.
+#
+# `make dev` runs:  air -- serve --port <port> <project>
+# where <port> comes from the served project's ctxforge.config.json (or
+# CTXFORGE_API_PORT) and <project> is the directory being served, so both are
+# passed straight through to the binary.
+root = "."
+tmp_dir = ".air"
+
+[build]
+  # No -trimpath here: it would invalidate the build cache that `go build ./...`
+  # and `go test ./...` populate, forcing a full recompile of every dependency
+  # on each change. Dev builds favour cache hits over a smaller binary.
+  cmd = "go build -o build/ctxforge ./cmd/ctxforge"
+  bin = "build/ctxforge"
+  # Rebuild when Go code or the embedded skill Markdown changes. The skill
+  # bundle and the schema are compiled into the binary via go:embed.
+  include_ext = ["go", "md"]
+  # Never watch the frontend (Vite handles it), build output, VCS or generated
+  # context. Watching node_modules or .ai-context would thrash the rebuild loop.
+  exclude_dir = ["web", "build", ".git", ".ai-context", "node_modules", "testdata", "dist"]
+  # Test files do not affect the running binary.
+  exclude_regex = ["_test\\.go"]
+  delay = 300
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = 500
+
+[misc]
+  clean_on_exit = true

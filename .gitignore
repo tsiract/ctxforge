@@ -1,0 +1,43 @@
+/build/
+/dist/
+.ai-context/
+
+# Local configuration shared by the Go server and the Svelte dev tooling, written
+# by `ctxforge init`. The ctxforge. prefix keeps these from colliding with a
+# project's own config.json or .env.
+/ctxforge.config.json
+/ctxforge.env
+
+# air hot-reload working directory for `make dev`.
+/.air/
+
+# Frontend dependencies and caches. The built UI in internal/webui/dist is
+# committed so `go build` and `go embed` work without a Node toolchain.
+web/node_modules/
+web/.vite/
+# Playwright e2e artifacts (traces, screenshots, reports).
+web/test-results/
+web/playwright-report/
+
+# Local UI screenshots captured for review; never committed.
+.preview/
+
+# AI tool directories populated by `ctxforge init` / `make contributor`.
+# Generated skills are local to each contributor and never committed.
+/.claude/
+/.agents/
+/.cursor/
+/.trae/
+/.kiro/
+/.gemini/
+/.opencode/
+/.crush/
+/.qwen/
+/.augment/
+/.cline/
+/.kilocode/
+/.factory/
+/.warp/
+/.devin/
+# Copilot shares .github with CI, so only its skills are ignored.
+/.github/skills/

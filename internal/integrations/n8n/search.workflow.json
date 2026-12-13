@@ -1,0 +1,67 @@
+{
+  "name": "ctxforge: lexical search",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ctxforge/search",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c7f0a100-0001-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "ctxforge-search"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Build one safe shell command from the webhook body.\n// Single-quote the values so spaces and metacharacters cannot break out.\nconst q = (v) => \"'\".concat(String(v).replace(/'/g, \"'\\\\''\"), \"'\");\nconst input = $input.first().json;\nconst dir = input.directory || \"/path/to/project\";\nconst query = input.query || \"\";\nconst git = input.git === false ? \"\" : \"--git\";\nconst limit = Number.isInteger(input.limit) ? input.limit : 10;\nreturn [{ json: { command: [\"cd\", q(dir), \"&&\", \"ctxforge\", \"search\", git, \"--limit\", String(limit), \"--query\", q(query)].filter(Boolean).join(\" \") } }];"
+      },
+      "id": "c7f0a100-0002-4000-8000-000000000002",
+      "name": "Build command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.command }}"
+      },
+      "id": "c7f0a100-0003-4000-8000-000000000003",
+      "name": "Run ctxforge",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.stdout }}"
+      },
+      "id": "c7f0a100-0004-4000-8000-000000000004",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Build command", "type": "main", "index": 0 }]]
+    },
+    "Build command": {
+      "main": [[{ "node": "Run ctxforge", "type": "main", "index": 0 }]]
+    },
+    "Run ctxforge": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "POST { query, directory?, limit?, git? } and receive ctxforge search JSON. The server must have ctxforge on PATH and the project directory readable."
+  },
+  "tags": []
+}

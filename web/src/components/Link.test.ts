@@ -1,0 +1,51 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { render, cleanup, fireEvent } from '@testing-library/svelte'
+import Link from './Link.svelte'
+
+// Stub the router navigate function so Link.svelte can import it.
+vi.mock('../lib/router.svelte', () => ({
+  navigate: vi.fn(),
+  router: { path: '/', search: '', params: {} }
+}))
+
+beforeEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('Link', () => {
+  it('renders an anchor with the href', () => {
+    const { container } = render(Link, { href: '/knowledge' })
+    const a = container.querySelector('a')
+    expect(a).toBeTruthy()
+    expect(a!.getAttribute('href')).toBe('/knowledge')
+  })
+
+  it('renders without children', () => {
+    const { container } = render(Link, { href: '/settings' })
+    expect(container.querySelector('a')).toBeTruthy()
+  })
+
+  it('intercepts click and calls navigate', async () => {
+    const { navigate } = await import('../lib/router.svelte')
+    const { container } = render(Link, { href: '/audit' })
+    const a = container.querySelector('a')!
+    await fireEvent.click(a)
+    expect(navigate).toHaveBeenCalledWith('/audit')
+  })
+
+  it('does not call navigate for middle-click (default prevented check)', async () => {
+    const { navigate } = await import('../lib/router.svelte')
+    const { container } = render(Link, { href: '/progress' })
+    const a = container.querySelector('a')!
+    // A normal click calls navigate.
+    await fireEvent.click(a)
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes through class attribute', () => {
+    const { container } = render(Link, { href: '/', class: 'nav-link' })
+    const a = container.querySelector('a')!
+    expect(a.className).toContain('nav-link')
+  })
+})

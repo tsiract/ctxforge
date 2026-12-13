@@ -1,0 +1,2736 @@
+// Package cli provides the command-line interface.
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/tsiract/ctxforge/internal/agent"
+	"github.com/tsiract/ctxforge/internal/config"
+	"github.com/tsiract/ctxforge/internal/detection"
+	"github.com/tsiract/ctxforge/internal/externalskills"
+	extractpkg "github.com/tsiract/ctxforge/internal/extract"
+	"github.com/tsiract/ctxforge/internal/githistory"
+	"github.com/tsiract/ctxforge/internal/integrations"
+	"github.com/tsiract/ctxforge/internal/mcpserver"
+	packpkg "github.com/tsiract/ctxforge/internal/pack"
+	"github.com/tsiract/ctxforge/internal/questions"
+	"github.com/tsiract/ctxforge/internal/registry"
+	"github.com/tsiract/ctxforge/internal/rewrite"
+	"github.com/tsiract/ctxforge/internal/server"
+	"github.com/tsiract/ctxforge/internal/similar"
+	"github.com/tsiract/ctxforge/internal/skillbundle"
+	"github.com/tsiract/ctxforge/internal/store"
+	"github.com/tsiract/ctxforge/internal/subagents"
+	"github.com/tsiract/ctxforge/skills"
+
+	"github.com/tsiract/ctxforge/internal/freshness"
+	"github.com/tsiract/ctxforge/internal/gostructure"
+	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/repository"
+)
+
+const (
+	version = "0.1.0-dev"
+	help    = `Context Forge: reverse-engineering context for AI coding agents
+
+Usage:
+  ctxforge version
+  ctxforge skill list|inspect|export ...
+  ctxforge skills list|inspect|suggest ... [DIRECTORY]
+  ctxforge agents list|inspect|detect|install|validate|update|repair|uninstall ...
+  ctxforge subagents list|inspect|install ...
+  ctxforge integrations list|inspect|install ...
+  ctxforge init [--agent NAME] [DIRECTORY]
+  ctxforge setup [--agent NAME] [DIRECTORY]
+  ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
+  ctxforge questions list|show|add|answer ... [DIRECTORY]
+  ctxforge rewrite catalog|suggest|board|plan|add|move|handoff|state|remove ... [DIRECTORY]
+  ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [--format json|text] [--diff FILE] [DIRECTORY]
+  ctxforge history [--format json|text] [--max-commits N] [DIRECTORY]
+  ctxforge search --query TEXT [--limit N] [--cache FILE] [--git] [DIRECTORY]
+  ctxforge pack [--output FILE] [--budget N] [--query TEXT] [DIRECTORY]
+  ctxforge inventory [--output FILE] [DIRECTORY]
+  ctxforge symbols [DIRECTORY]
+  ctxforge validate --inventory FILE [DIRECTORY]
+  ctxforge prompt show [--tool NAME] [--json] [DIRECTORY]
+  ctxforge rag upload --file PATH [--type TYPE] [--scope ID:ROLE,...] [--ollama URL]
+  ctxforge rag jira --key KEY [--scope ID:ROLE,...] [--ollama URL]
+  ctxforge rag confluence --id ID [--scope ID:ROLE,...] [--ollama URL]
+  ctxforge rag github --ref OWNER/REPO#N [--token TOKEN] [--scope ID:ROLE,...]
+  ctxforge rag gitlab --ref GROUP/PROJECT#IID [--token TOKEN] [--scope ID:ROLE,...]
+  ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
+  ctxforge rag query --text TEXT [--roles ROLE,...] [--ollama URL]
+  ctxforge serve [--host HOST] [--port N] [--key KEY] [--store FILE] [DIRECTORY]
+  ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]
+
+Init installs the bundled skill in the current project. Analyze launches an agent.
+Questions stores the analysis's clarifications under .ai-context/questions/; the
+analysis raises them and the user answers them (CLI and the tooling UI share the
+same files). Extract reports language-neutral project facts as JSON for the skill to cite.
+Rewrite plans a migration to an optimized stack: it only offers upgrades over
+the detected stack and never proposes a downgrade. It records a Kanban board
+under .ai-context/rewrite/ and rewrites no code. Handing a card off to an AI
+scaffolds the new project into a fresh folder under .ai-context/rewrite/out/ and
+never edits the source project.
+Search ranks files by lexical similarity and caches the index locally; --git
+nudges the ranking with local history.
+Pack writes one bounded context document; it runs no project code.
+Inventory emits JSON or creates FILE without overwriting it.
+Rag indexes files, tickets and pages for retrieval (local Ollama). Ticket
+connectors label each item epic/parent/subtask so containers are distinguishable.
+Serve runs the server: the web UI, the human API, the machine Context API (/v1)
+and MCP over HTTP (/mcp) from one process. To develop the tooling UI or build
+from source, use the Makefile (make dev, make build); this binary is the
+distribution artifact.
+Mcp serves the store to an MCP client over stdio, for a client that launches the
+process rather than dialling /mcp.
+Defaults for host and port come from the served project's optional
+ctxforge.config.json; secrets and overrides come from its optional ctxforge.env.
+Init writes both when they are missing. Both are gitignored, and a real
+environment variable wins.
+Skill prints Context Forge's own bundle. Skills lists the third-party skills and
+MCP servers Context Forge recommends instead of reimplementing (REA for a
+source-less artifact, rust-anything for a Rust migration, Figma, Atlassian,
+GitHub, and the Unity, Unreal, Godot and Qt editor MCP servers) and, with
+suggest, detects which fit the current project. Skills installs nothing; you
+install and authorize each.
+Commands send data only to services you configure.
+Agent launch may transmit project data; confirmation is required.
+`
+)
+
+func Run(args []string, out, errOut io.Writer) int {
+	return RunWithInput(args, strings.NewReader(""), out, errOut)
+}
+
+func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
+	// Load the optional ctxforge.env first so tracker tokens and OLLAMA_URL are
+	// available to every command. Real environment variables win over the file.
+	config.LoadEnvFile(".")
+	if len(args) == 0 {
+		fmt.Fprint(out, help)
+		return 0
+	}
+	switch args[0] {
+	case "help", "--help", "-h":
+		fmt.Fprint(out, help)
+		return 0
+	case "version":
+		if len(args) != 1 {
+			fmt.Fprintln(errOut, "version accepts no arguments")
+			return 2
+		}
+		fmt.Fprintln(out, version)
+		return 0
+	case "skill":
+		return skillCommand(args[1:], out, errOut)
+	case "skills":
+		return skillsCommand(args[1:], out, errOut)
+	case "agents":
+		return agents(args[1:], out, errOut)
+	case "subagents":
+		return subagentsCommand(args[1:], out, errOut)
+	case "integrations":
+		return integrationsCommand(args[1:], out, errOut)
+	case "init":
+		return initSkill(args[1:], in, out, errOut)
+	case "setup":
+		return setup(args[1:], in, out, errOut)
+	case "analyze":
+		return launch(args[1:], in, out, errOut)
+	case "questions":
+		return questionsCommand(args[1:], out, errOut)
+	case "rewrite":
+		return rewriteCommand(args[1:], out, errOut)
+	case "extract":
+		return extract(args[1:], out, errOut)
+	case "history":
+		return history(args[1:], out, errOut)
+	case "search":
+		return search(args[1:], out, errOut)
+	case "pack":
+		return pack(args[1:], out, errOut)
+	case "inventory":
+		return inventory(args[1:], out, errOut)
+	case "symbols":
+		return symbols(args[1:], out, errOut)
+	case "validate":
+		return validate(args[1:], out, errOut)
+	case "prompt":
+		return promptCommand(args[1:], out, errOut)
+	case "rag":
+		return ragCommand(args[1:], out, errOut)
+	case "serve":
+		return serve(args[1:], in, out, errOut)
+	case "mcp":
+		return mcp(args[1:], in, out, errOut)
+	default:
+		fmt.Fprintf(errOut, "unsupported command %q; see ctxforge help\n", args[0])
+		return 2
+	}
+}
+
+// writeExclusive creates a new file and refuses to replace an existing one.
+func writeExclusive(output string, data []byte, out, errOut io.Writer) int {
+	// The caller must explicitly create the parent directory; no existing file is replaced.
+	// Refuse symlinks as the final parent, including the standard .ai-context directory.
+	parent := filepath.Dir(output)
+	info, err := os.Lstat(parent)
+	if err != nil {
+		fmt.Fprintf(errOut, "output directory: %v\n", err)
+		return 1
+	}
+	if !info.IsDir() {
+		fmt.Fprintln(errOut, "output parent must be a real directory, not a symlink")
+		return 1
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		fmt.Fprintf(errOut, "create output: %v\n", err)
+		return 1
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(output)
+		fmt.Fprintf(errOut, "write output: %v\n", errors.Join(writeErr, closeErr))
+		return 1
+	}
+	fmt.Fprintf(out, "Created %s\n", output)
+	return 0
+}
+
+func extract(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("extract", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	output := flags.String("output", "", "create the result at this path (must not already exist)")
+	maxFiles := flags.Int("max-files", 20000, "stop after this many files; 0 scans all (large trees cost time)")
+	present := true
+	tagList := flags.String("tag", "", "comma-separated language or platform tags to match; empty disables checking")
+	format := flags.String("format", "json", "output format: json or text")
+	diffFile := flags.String("diff", "", "compare against a facts JSON written earlier and report the differences")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge extract [--output FILE] [--max-files N] [--tag NAME,...] [--format json|text] [--diff FILE] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 || *maxFiles < 0 || (*format != "json" && *format != "text") {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: *maxFiles})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if *tagList != "" {
+		for _, wanted := range strings.Split(*tagList, ",") {
+			wanted = strings.TrimSpace(wanted)
+			if wanted == "" {
+				continue
+			}
+			if !extractpkg.HasTag(facts, wanted) {
+				present = false
+				fmt.Fprintf(out, "No evidence for tag %q\n", wanted)
+			}
+		}
+	}
+	var diff *extractpkg.Diff
+	if *diffFile != "" {
+		prevData, readErr := os.ReadFile(*diffFile)
+		if readErr != nil {
+			fmt.Fprintf(errOut, "read diff file: %v\n", readErr)
+			return 1
+		}
+		var prev extractpkg.Facts
+		if jsonErr := json.Unmarshal(prevData, &prev); jsonErr != nil {
+			fmt.Fprintf(errOut, "parse diff file: %v\n", jsonErr)
+			return 1
+		}
+		d := extractpkg.Compare(prev, facts)
+		diff = &d
+	}
+	var buf bytes.Buffer
+	if *format == "text" {
+		if diff != nil {
+			fmt.Fprint(&buf, extractpkg.RenderDiff(*diff))
+		} else {
+			fmt.Fprint(&buf, extractpkg.Summary(facts))
+		}
+	} else {
+		var payload any = facts
+		if diff != nil {
+			payload = *diff
+		}
+		data, marshalErr := json.MarshalIndent(payload, "", "  ")
+		if marshalErr != nil {
+			fmt.Fprintln(errOut, marshalErr)
+			return 1
+		}
+		buf.Write(data)
+		buf.WriteByte('\n')
+	}
+	data := buf.Bytes()
+	if *output == "" {
+		if _, err = out.Write(data); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if !present {
+			return 1
+		}
+		return 0
+	}
+	code := writeExclusive(*output, data, out, errOut)
+	if code != 0 {
+		return code
+	}
+	if !present {
+		return 1
+	}
+	return 0
+}
+
+// search ranks files by lexical similarity. The index is one local cache file.
+func search(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("search", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	query := flags.String("query", "", "text to find related files for")
+	limit := flags.Int("limit", 10, "maximum hits")
+	maxFiles := flags.Int("max-files", 20000, "stop after this many files")
+	cache := flags.String("cache", "", "cache file (default .ai-context/cache/similar.json)")
+	noCache := flags.Bool("no-cache", false, "do not read or write the index cache")
+	gitAware := flags.Bool("git", false, "nudge the ranking with the local Git history (recency); reads the repository only, no network")
+	gitWeight := flags.Float64("git-weight", 0.5, "how strongly history nudges the ranking when --git is set (0 disables)")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge search --query TEXT [--limit N] [--max-files N] [--cache FILE] [--no-cache] [--git] [--git-weight F] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*query) == "" || *limit <= 0 || *maxFiles < 0 || *gitWeight < 0 || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	opts := similar.Options{MaxFiles: *maxFiles, Cache: *cache}
+	if *noCache {
+		opts.Cache = filepath.Join(os.TempDir(), "ctxforge-nocache-"+randomSuffix(), "similar.json")
+	}
+	ix, err := similar.Build(root, opts)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !*noCache {
+		cachePath := opts.Cache
+		if cachePath == "" {
+			cachePath = similar.CachePath(root)
+		}
+		if err = similar.Save(ix, cachePath); err != nil {
+			fmt.Fprintf(errOut, "cache not written: %v\n", err)
+		}
+	}
+	// With --git, rank a wider pool so a recently changed file just below the
+	// lexical cut can still enter the final list.
+	pool := *limit
+	if *gitAware {
+		if pool = *limit * 4; pool < 50 {
+			pool = 50
+		}
+	}
+	hits := ix.Query(*query, pool)
+	gitNote := ""
+	if *gitAware {
+		h, gerr := githistory.Read(root, githistory.Options{})
+		switch {
+		case gerr != nil:
+			fmt.Fprintf(errOut, "git signal skipped: %v\n", gerr)
+			gitNote = "requested but the local history could not be read"
+		default:
+			if w := h.Weights(*gitWeight); w == nil {
+				gitNote = "no usable local history; ranking left lexical"
+			} else {
+				hits = similar.Boost(hits, func(p string) float64 {
+					if v, ok := w[p]; ok {
+						return v
+					}
+					return 1
+				})
+				gitNote = fmt.Sprintf("ranking nudged by recent local changes (git-weight %.2f)", *gitWeight)
+			}
+		}
+		if len(hits) > *limit {
+			hits = hits[:*limit]
+		}
+	}
+	if err = emitJSON(out, struct {
+		Query      string        `json:"query"`
+		Hits       []similar.Hit `json:"hits"`
+		Stats      similar.Stats `json:"stats"`
+		Method     string        `json:"method"`
+		Git        string        `json:"git,omitempty"`
+		Limitation string        `json:"limitation"`
+	}{*query, hits, ix.Stats, ix.Method, gitNote, "Ranking is lexical (shared words and identifiers) expanded by a built-in synonym lexicon: a query word also matches files that use a related word (for example auth/login). It is a thesaurus, not embeddings, and it does not prove a file is relevant."}); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+func randomSuffix() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "tmp"
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// pack writes one bounded context document for an agent to read.
+func pack(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("pack", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	output := flags.String("output", "", "create the document at this path (must not already exist)")
+	budget := flags.Int("budget", 200000, "maximum bytes of file contents")
+	query := flags.String("query", "", "optional text that ranks files by similarity")
+	maxFiles := flags.Int("max-files", 20000, "stop after this many files")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge pack [--output FILE] [--budget N] [--query TEXT] [--max-files N] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *budget < 4000 || *maxFiles < 0 || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	res, err := packpkg.Build(root, packpkg.Options{Budget: *budget, Query: *query, MaxFiles: *maxFiles})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	var buf strings.Builder
+	if err = packpkg.Write(&buf, root, res); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if *output == "" {
+		if _, err = io.WriteString(out, buf.String()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	}
+	return writeExclusive(*output, []byte(buf.String()), out, errOut)
+}
+
+func inventory(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("inventory", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	output := flags.String("output", "", "create JSON inventory at this path (must not already exist)")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge inventory [--output FILE] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "inventory accepts at most one directory")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	inv, err := repository.Scan(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	data, err := json.MarshalIndent(inv, "", "  ")
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	data = append(data, '\n')
+	if *output == "" {
+		if _, err = out.Write(data); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	}
+	return writeExclusive(*output, data, out, errOut)
+}
+
+// emitJSON writes a single machine-readable document.
+func emitJSON(out io.Writer, value any) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(value)
+}
+
+func symbols(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("symbols", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	flags.Usage = func() { fmt.Fprintln(errOut, "Usage: ctxforge symbols [DIRECTORY]") }
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "symbols accepts at most one directory")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	inv, err := repository.Scan(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	report, err := gostructure.Analyze(root, inv)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if err := emitJSON(out, report); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+func validate(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("validate", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	inventory := flags.String("inventory", "", "previous inventory JSON file")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge validate --inventory FILE [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *inventory == "" || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	f, err := os.Open(*inventory)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 64<<20+1))
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		fmt.Fprintln(errOut, errors.Join(err, closeErr))
+		return 1
+	}
+	if len(data) > 64<<20 {
+		fmt.Fprintln(errOut, "inventory exceeds 64 MiB")
+		return 1
+	}
+	var old repository.Inventory
+	if err = json.Unmarshal(data, &old); err != nil {
+		fmt.Fprintln(errOut, "invalid inventory JSON")
+		return 1
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	current, err := repository.Scan(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	result, err := freshness.Compare(old, current)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if err = emitJSON(out, result); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !result.Fresh {
+		return 1
+	}
+	return 0
+}
+
+// Read one byte at a time so prompts do not buffer input intended for the agent.
+func question(in io.Reader, out io.Writer, prompt string) (string, error) {
+	fmt.Fprint(out, prompt)
+	var b [1]byte
+	var line strings.Builder
+	for line.Len() < 4096 {
+		n, err := in.Read(b[:])
+		if n > 0 {
+			if b[0] == '\n' {
+				return strings.TrimSpace(line.String()), nil
+			}
+			line.WriteByte(b[0])
+		}
+		if err != nil {
+			return "", fmt.Errorf("input ended before response")
+		}
+		if n == 0 {
+			return "", fmt.Errorf("input unavailable")
+		}
+	}
+	return "", fmt.Errorf("response too long")
+}
+
+// isInteractive reports whether in is a terminal, so a command that needs a
+// secret can prompt instead of blocking on a pipe that will never answer.
+func isInteractive(in io.Reader) bool {
+	f, ok := in.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// promptSecret reads a secret from a terminal without echoing it. Callers gate
+// on isInteractive; a non-terminal falls back to a plain line read so a piped
+// run still works, accepting that the fallback cannot hide the echo.
+func promptSecret(in io.Reader, out io.Writer, prompt string) (string, error) {
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		fmt.Fprint(out, prompt)
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(out)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+	return question(in, out, prompt)
+}
+
+func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Adapter, error) {
+	if len(choices) == 0 {
+		return agent.Adapter{}, fmt.Errorf("no supported agent CLI found on PATH")
+	}
+	fmt.Fprintln(out, "Available agents:")
+	for _, a := range choices {
+		fmt.Fprintf(out, "  %s\n", a.Name)
+	}
+	name, err := question(in, out, "Agent: ")
+	if err != nil {
+		return agent.Adapter{}, err
+	}
+	for _, a := range choices {
+		if a.Name == name {
+			return a, nil
+		}
+	}
+	return agent.Adapter{}, fmt.Errorf("unsupported selection %q", name)
+}
+
+func initSkill(args []string, in io.Reader, out, errOut io.Writer) int {
+	return runSetup("init", args, in, out, errOut)
+}
+
+// setup re-runs the preparation steps. It is safe to call repeatedly: it
+// refreshes the skill only when missing, creates only missing state, and never
+// overwrites files a user has changed.
+func setup(args []string, in io.Reader, out, errOut io.Writer) int {
+	return runSetup("setup", args, in, out, errOut)
+}
+
+func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet(verb, flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "claude, codex, copilot, cursor, trae, or kiro")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintf(errOut, "%s accepts at most one directory\n", verb)
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+
+	// Resolve the agent: an explicit flag wins, then the previous setup, then a
+	// prompt. Reusing the recorded agent keeps a re-run non-interactive.
+	var a agent.Adapter
+	var ok bool
+	if *name != "" {
+		a, ok = agent.Find(*name)
+		if !ok {
+			fmt.Fprintln(errOut, "unsupported agent:", *name)
+			return 2
+		}
+	} else if prev, err := loadSetupState(root); err == nil && prev.Agent != "" {
+		if a, ok = agent.Find(prev.Agent); ok {
+			fmt.Fprintf(out, "Reusing agent %s from the previous setup.\n", a.Name)
+		}
+	}
+	if !ok {
+		var err error
+		a, err = selectAgent(in, out, agent.All())
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+
+	// 1. Install the skill bundle, or leave an existing copy untouched.
+	created, err := agent.Install(root, a)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if created {
+		fmt.Fprintf(out, "Installed skill: %s\n", agent.SkillPath(root, a))
+	} else {
+		fmt.Fprintf(out, "Skill already current: %s\n", agent.SkillPath(root, a))
+	}
+
+	// 2. Scaffold the shared configuration files from the bundled templates,
+	//    writing only the ones that are missing so a user's edits are kept.
+	scaffolded, err := config.Scaffold(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if len(scaffolded) > 0 {
+		for _, p := range scaffolded {
+			fmt.Fprintf(out, "Wrote config: %s\n", p)
+		}
+	} else {
+		fmt.Fprintf(out, "Config already present: %s, %s\n", config.FileName, config.EnvFileName)
+	}
+
+	// 3. Ensure the local state directory exists.
+	stateDir, err := ensureStateDir(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Local state: %s\n", stateDir)
+
+	// 4. Install bundled integration templates without overwriting edits.
+	added, err := integrations.Install(root, nil)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if len(added) > 0 {
+		for _, r := range added {
+			fmt.Fprintf(out, "Installed integration: %s\n", r.Path)
+		}
+	} else {
+		fmt.Fprintf(out, "Integrations already present: %s\n", integrations.Dir(root))
+	}
+
+	// 5. Write the portable subagent role contract, plus native subagent files
+	//    for a target that supports them. An earlier selection is reused.
+	cfg, err := subagents.LoadOrConfig(root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	sub, sup, err := subagents.Install(root, a.Name, "project", cfg)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Subagent roles: %d files written (%s support)\n", len(sub), sup.Target)
+
+	// 6. Record the setup so a later run can reuse the agent.
+	if err := saveSetupState(root, a); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "%s complete. Re-run `ctxforge setup` any time.\n", verb)
+	return 0
+}
+
+// setupRecord is the on-disk record of the last setup. It is disposable state,
+// not configuration; deleting it only means the next setup asks for an agent.
+type setupRecord struct {
+	Schema    int    `json:"schema"`
+	Version   string `json:"ctxforge_version"`
+	Agent     string `json:"agent"`
+	SkillPath string `json:"skill_path"`
+	Updated   string `json:"updated"`
+}
+
+func setupStatePath(root string) string {
+	return filepath.Join(root, ".ai-context", "setup.json")
+}
+
+func loadSetupState(root string) (setupRecord, error) {
+	data, err := os.ReadFile(setupStatePath(root))
+	if err != nil {
+		return setupRecord{}, err
+	}
+	var rec setupRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return setupRecord{}, err
+	}
+	return rec, nil
+}
+
+func saveSetupState(root string, a agent.Adapter) error {
+	rec := setupRecord{
+		Schema: 1, Version: version, Agent: a.Name,
+		SkillPath: agent.SkillPath(root, a), Updated: time.Now().UTC().Format(time.RFC3339),
+	}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(setupStatePath(root), append(data, '\n'), 0o600)
+}
+
+// ensureStateDir creates <root>/.ai-context and refuses a non-directory or
+// symlink at that path.
+func ensureStateDir(root string) (string, error) {
+	dir := filepath.Join(root, ".ai-context")
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", fmt.Errorf("create state directory: %w", err)
+		}
+		return dir, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("state path is not a directory: %s", dir)
+	}
+	return dir, nil
+}
+
+// history summarizes the local Git history in a bounded way. It reads the
+// repository with go-git and never fetches a remote or runs repository code.
+func history(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("history", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	format := flags.String("format", "json", "output format: json or text")
+	output := flags.String("output", "", "write output to FILE instead of stdout")
+	maxCommits := flags.Int("max-commits", 2000, "stop after this many commits")
+	maxFiles := flags.Int("max-files", 5000, "stop after this many files")
+	noCache := flags.Bool("no-cache", false, "do not read or write the cache")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge history [--format json|text] [--output FILE] [--max-commits N] [--max-files N] [--no-cache] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if (*format != "json" && *format != "text") || *maxCommits <= 0 || *maxFiles <= 0 || flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	opts := githistory.Options{MaxCommits: *maxCommits, MaxFiles: *maxFiles}
+	if *noCache {
+		opts.Cache = filepath.Join(os.TempDir(), "ctxforge-nocache-"+randomSuffix(), "githistory.json")
+	}
+	h, err := githistory.Read(root, opts)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !*noCache {
+		cachePath := opts.Cache
+		if cachePath == "" {
+			cachePath = githistory.CachePath(root)
+		}
+		if err = githistory.Save(h, cachePath); err != nil {
+			fmt.Fprintf(errOut, "cache not written: %v\n", err)
+		}
+	}
+	var data []byte
+	if *format == "text" {
+		var buf strings.Builder
+		historyText(&buf, h)
+		data = []byte(buf.String())
+	} else if data, err = json.MarshalIndent(h, "", "  "); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	} else {
+		data = append(data, '\n')
+	}
+	if *output == "" {
+		if _, err = out.Write(data); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	}
+	return writeExclusive(*output, data, out, errOut)
+}
+
+func historyText(out io.Writer, h *githistory.History) {
+	if !h.Available {
+		fmt.Fprintf(out, "Git history: unavailable (%s)\n", h.Reason)
+		return
+	}
+	fmt.Fprintf(out, "Git history\n  branch %s at %s\n", h.Branch, shortHash(h.Head))
+	fmt.Fprintf(out, "  commits walked: %d, authors: %d, files: %d\n", h.Commits, h.Authors, len(h.Files))
+	if h.FirstCommit != "" {
+		fmt.Fprintf(out, "  first commit: %s, last commit: %s\n", h.FirstCommit, h.LastCommit)
+	}
+	if h.Truncated {
+		fmt.Fprintln(out, "  (truncated by the configured bounds)")
+	}
+	for _, f := range h.Files {
+		created := f.Created
+		if created == "" {
+			created = "unknown"
+		}
+		fmt.Fprintf(out, "  %-8s %s  created=%s modified=%s commits=%d\n", f.Status, f.Path, created, f.Modified, f.Commits)
+	}
+}
+
+func shortHash(h string) string {
+	if len(h) > 12 {
+		return h[:12]
+	}
+	return h
+}
+
+// agentsManage updates a clean managed install, repairs missing files, or
+// uninstalls the files this tool wrote and nobody edited.
+func agentsManage(op string, args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("agents "+op, flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "target identifier")
+	scope := flags.String("scope", "project", "project or user")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *name == "" || (*scope != "project" && *scope != "user") || flags.NArg() > 1 || (*scope == "user" && flags.NArg() > 0) {
+		fmt.Fprintf(errOut, "Usage: ctxforge agents %s --agent NAME [--scope project|user] [DIRECTORY]\n", op)
+		return 2
+	}
+	a, ok := agent.Find(*name)
+	if !ok {
+		fmt.Fprintln(errOut, "unknown target")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if *scope == "user" {
+		var err error
+		root, err = os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		t, _ := registry.Find(*name)
+		a.Directory = t.UserDirectory
+	}
+	r := installResult{Target: a.Name, Scope: *scope, Path: agent.SkillPath(root, a)}
+	var err error
+	switch op {
+	case "update":
+		r.Status, err = agent.UpdateManaged(root, a, *scope)
+	case "repair":
+		r.Status, err = agent.RepairManaged(root, a, *scope)
+	case "uninstall":
+		r.Status, err = agent.UninstallManaged(root, a, *scope)
+	}
+	if err != nil {
+		r.Status = "refused"
+		r.Error = err.Error()
+	}
+	if e := emitJSON(out, r); e != nil {
+		fmt.Fprintln(errOut, e)
+		return 1
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+func subagentsCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge subagents list | inspect TARGET | install --agent TARGET [--scope project|user] [--main-model M] [--set ROLE=MODEL] [--dry-run] [DIRECTORY]")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := emitJSON(out, struct {
+			SchemaVersion int                 `json:"schema_version"`
+			Roles         []subagents.Role    `json:"roles"`
+			Targets       []subagents.Support `json:"targets"`
+		}{subagents.SchemaVersion, subagents.Roles(), subagents.SupportList()}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge subagents inspect TARGET")
+			return 2
+		}
+		if err := emitJSON(out, subagents.SupportFor(args[1])); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "install":
+		return subagentsInstall(args[1:], out, errOut)
+	default:
+		fmt.Fprintln(errOut, "unsupported subagents command:", args[0])
+		return 2
+	}
+}
+
+func subagentsInstall(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("subagents install", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "target identifier with documented subagent support")
+	scope := flags.String("scope", "project", "project or user")
+	mainModel := flags.String("main-model", "", "model for the main agent")
+	set := flags.String("set", "", "comma-separated ROLE=MODEL overrides")
+	dry := flags.Bool("dry-run", false, "show plan without writing")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *name == "" || (*scope != "project" && *scope != "user") || flags.NArg() > 1 || (*scope == "user" && flags.NArg() > 0) {
+		fmt.Fprintln(errOut, "Usage: ctxforge subagents install --agent TARGET [--scope project|user] [--main-model M] [--set ROLE=MODEL] [--dry-run] [DIRECTORY]")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	cfgRoot := root
+	if *scope == "user" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		cfgRoot = home
+	}
+	cfg, err := subagents.LoadOrConfig(cfgRoot)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if *mainModel != "" {
+		cfg.MainModel = *mainModel
+	}
+	for _, pair := range strings.Split(*set, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		parts := strings.SplitN(pair, "=", 2)
+		if len(parts) != 2 {
+			fmt.Fprintf(errOut, "invalid --set %q; want ROLE=MODEL\n", pair)
+			return 2
+		}
+		roleID := strings.TrimSpace(parts[0])
+		if _, ok := subagents.RoleByID(roleID); !ok {
+			fmt.Fprintf(errOut, "unknown role %q\n", roleID)
+			return 2
+		}
+		cfg.Roles[roleID] = subagents.RoleSetting{Model: strings.TrimSpace(parts[1])}
+	}
+	var results []subagents.Result
+	var sup subagents.Support
+	if *dry {
+		results, sup, err = subagents.Plan(root, *name, *scope, cfg)
+	} else {
+		results, sup, err = subagents.Install(root, *name, *scope, cfg)
+	}
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	status := "installed"
+	if *dry {
+		status = "planned"
+	}
+	if err = emitJSON(out, struct {
+		Status              string             `json:"status"`
+		Target              string             `json:"target"`
+		Scope               string             `json:"scope"`
+		NativeSubagentFiles bool               `json:"native_subagent_files"`
+		Note                string             `json:"note"`
+		Files               []subagents.Result `json:"files"`
+	}{status, *name, *scope, sup.Native, sup.Note, results}); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+func integrationsCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge integrations list | inspect NAME | install [--name NAMES|all] [--dry-run] [DIRECTORY]")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := emitJSON(out, struct {
+			Host      string                  `json:"host"`
+			Schema    int                     `json:"schema_version"`
+			Templates []integrations.Template `json:"templates"`
+		}{integrations.Host, integrations.SchemaVersion, integrations.Templates()}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge integrations inspect NAME")
+			return 2
+		}
+		t, ok := integrations.Find(args[1])
+		if !ok {
+			fmt.Fprintln(errOut, "unknown template")
+			return 2
+		}
+		content, err := integrations.Content(args[1])
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err = emitJSON(out, struct {
+			Template integrations.Template `json:"template"`
+			Workflow json.RawMessage       `json:"workflow"`
+		}{t, json.RawMessage(content)}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "install":
+		return integrationsInstall(args[1:], out, errOut)
+	default:
+		fmt.Fprintln(errOut, "unsupported integrations command:", args[0])
+		return 2
+	}
+}
+
+func integrationsInstall(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("integrations install", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("name", "all", "comma-separated template names, or all")
+	dry := flags.Bool("dry-run", false, "show plan without writing")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "Usage: ctxforge integrations install [--name NAMES|all] [--dry-run] [DIRECTORY]")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	var selected []string
+	if strings.TrimSpace(*name) != "" {
+		selected = strings.Split(*name, ",")
+	}
+	var results []integrations.Result
+	var err error
+	if *dry {
+		results, err = integrations.Plan(root, selected)
+	} else {
+		results, err = integrations.Install(root, selected)
+	}
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if err = emitJSON(out, struct {
+		Host   string                `json:"host"`
+		Dir    string                `json:"directory"`
+		DryRun bool                  `json:"dry_run"`
+		Files  []integrations.Result `json:"files"`
+		Note   string                `json:"note"`
+	}{integrations.Host, integrations.Dir(root), *dry, results, "Import each file into n8n, set the project directory and any delivery URL, then review before activating. The templates run ctxforge through the host's command executor, which has shell access on that host."}); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+func launch(args []string, in io.Reader, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("analyze", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "installed CLI: claude, codex, copilot, or kiro")
+	model := flags.String("model", "", "agent model ID (default: agent setting)")
+	effort := flags.String("effort", "", "reasoning effort, where supported")
+	yes := flags.Bool("yes", false, "consent to launching the agent and possible data transmission")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		fmt.Fprintln(errOut, "analyze accepts at most one directory")
+		return 2
+	}
+	var a agent.Adapter
+	var ok bool
+	var err error
+	if *name == "" {
+		if *yes {
+			fmt.Fprintln(errOut, "--yes requires --agent")
+			return 2
+		}
+		a, err = selectAgent(in, out, agent.Available())
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	} else {
+		a, ok = agent.Find(*name)
+		if !ok {
+			fmt.Fprintln(errOut, "unsupported agent:", *name)
+			return 2
+		}
+	}
+	if a.Executable == "" {
+		fmt.Fprintln(errOut, "Selected target has no supported CLI launch here; open its IDE chat and ask it to use ctxforge-analyze")
+		return 1
+	}
+	exe, err := exec.LookPath(a.Executable)
+	if err != nil {
+		fmt.Fprintf(errOut, "agent CLI %s not found on PATH\n", a.Executable)
+		return 1
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if err = agent.Verify(root, a); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if !*yes && *model == "" {
+		*model, err = question(in, out, "Model ID (blank for agent default): ")
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+	if !*yes && *effort == "" && (a.Name == "claude" || a.Name == "codex") {
+		*effort, err = question(in, out, "Effort level (blank for agent default): ")
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+	if a.Name == "kiro" || a.Name == "copilot" {
+		fmt.Fprintln(out, "Choose reasoning effort in the agent's /model menu if supported.")
+	}
+	argv, err := agent.Args(a, *model, *effort)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Launching %s in %s. The agent may read project files, run tools subject to its permissions, and transmit data to its provider. Review its permissions and costs.\n", a.Name, root)
+	if !*yes {
+		answer, err := question(in, out, "Proceed? [y/N] ")
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+			fmt.Fprintln(out, "Cancelled.")
+			return 1
+		}
+	}
+	cmd := exec.Command(exe, argv...)
+	cmd.Dir = root
+	cmd.Stdin = in
+	cmd.Stdout = out
+	cmd.Stderr = errOut
+	if err = cmd.Run(); err != nil {
+		fmt.Fprintf(errOut, "agent exited: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func agents(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge agents list|inspect|detect|install")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := emitJSON(out, registry.All()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge agents inspect NAME")
+			return 2
+		}
+		t, ok := registry.Find(args[1])
+		if !ok {
+			fmt.Fprintln(errOut, "unknown target")
+			return 2
+		}
+		if err := emitJSON(out, t); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "detect":
+		if len(args) != 1 {
+			fmt.Fprintln(errOut, "Usage: ctxforge agents detect")
+			return 2
+		}
+		if err := emitJSON(out, detection.Detect(detection.Current())); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "install":
+		return agentsInstall(args[1:], out, errOut)
+	case "validate":
+		return agentsValidate(args[1:], out, errOut)
+	case "update":
+		return agentsManage("update", args[1:], out, errOut)
+	case "repair":
+		return agentsManage("repair", args[1:], out, errOut)
+	case "uninstall":
+		return agentsManage("uninstall", args[1:], out, errOut)
+	default:
+		fmt.Fprintln(errOut, "unsupported agents command:", args[0])
+		return 2
+	}
+}
+
+type installResult struct {
+	Target string `json:"target"`
+	Scope  string `json:"scope"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+func agentsInstall(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("agents install", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	names := flags.String("agent", "", "comma-separated targets, or all")
+	detected := flags.Bool("detected", false, "select targets with detected executable evidence")
+	scope := flags.String("scope", "project", "project or user")
+	dry := flags.Bool("dry-run", false, "show plan without writing")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 || (*names == "") == (!*detected) || (*scope != "project" && *scope != "user") {
+		fmt.Fprintln(errOut, "Usage: ctxforge agents install (--agent NAMES|--detected) [--scope project|user] [--dry-run] [DIRECTORY]")
+		return 2
+	}
+	if *scope == "user" && flags.NArg() != 0 {
+		fmt.Fprintln(errOut, "user scope does not accept a project directory")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if *scope == "user" {
+		var err error
+		root, err = os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	}
+	selected := map[string]bool{}
+	if *detected {
+		for _, r := range detection.Detect(detection.Current()) {
+			if r.InstalledEvidence {
+				selected[r.ID] = true
+			}
+		}
+	} else if *names == "all" {
+		for _, t := range registry.All() {
+			selected[t.ID] = true
+		}
+	} else {
+		for _, n := range strings.Split(*names, ",") {
+			if _, ok := registry.Find(n); !ok {
+				fmt.Fprintf(errOut, "unknown target %q\n", n)
+				return 2
+			}
+			selected[n] = true
+		}
+	}
+	if len(selected) == 0 {
+		fmt.Fprintln(errOut, "no targets selected; no supported executables detected")
+		return 1
+	}
+	results := []installResult{}
+	failed := false
+	for _, t := range registry.All() {
+		if !selected[t.ID] {
+			continue
+		}
+		a, _ := agent.Find(t.ID)
+		if *scope == "user" {
+			a.Directory = t.UserDirectory
+		}
+		r := installResult{Target: t.ID, Scope: *scope, Path: agent.SkillPath(root, a)}
+		var err error
+		if *dry {
+			r.Status, err = agent.Plan(root, a)
+		} else {
+			r.Status, err = agent.InstallManaged(root, a, *scope)
+		}
+		if err != nil {
+			failed = true
+			r.Status = "conflict or error"
+			r.Error = err.Error()
+		}
+		results = append(results, r)
+	}
+	if err := emitJSON(out, results); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
+func agentsValidate(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("agents validate", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	name := flags.String("agent", "", "target identifier")
+	scope := flags.String("scope", "project", "project or user")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *name == "" || (*scope != "project" && *scope != "user") || flags.NArg() > 1 || (*scope == "user" && flags.NArg() > 0) {
+		fmt.Fprintln(errOut, "Usage: ctxforge agents validate --agent NAME [--scope project|user] [DIRECTORY]")
+		return 2
+	}
+	a, ok := agent.Find(*name)
+	if !ok {
+		fmt.Fprintln(errOut, "unknown target")
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	if *scope == "user" {
+		var err error
+		root, err = os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		t, _ := registry.Find(*name)
+		a.Directory = t.UserDirectory
+	}
+	r := installResult{Target: a.Name, Scope: *scope, Path: agent.SkillPath(root, a), Status: "valid managed installation"}
+	err := agent.ValidateManaged(root, a, *scope)
+	if err != nil {
+		r.Status = "invalid or unmanaged"
+		r.Error = err.Error()
+	}
+	if e := emitJSON(out, r); e != nil {
+		fmt.Fprintln(errOut, e)
+		return 1
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+// questionsCommand manages the clarifications the analysis raises and the user
+// answers. Questions live as files under .ai-context/questions/ so the CLI, the
+// tooling UI and the agent all read and write the same source of truth. The
+// analysis creates questions; only "answer" is a user action.
+func questionsCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge questions list | show ID | add --question TEXT [--id ID] ... | answer ID --answer TEXT [DIRECTORY]")
+		return 2
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "list":
+		flags := flag.NewFlagSet("questions list", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		if err := flags.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if flags.NArg() > 1 {
+			fmt.Fprintln(errOut, "questions list accepts at most one directory")
+			return 2
+		}
+		root := "."
+		if flags.NArg() == 1 {
+			root = flags.Arg(0)
+		}
+		qs, err := questions.List(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, qs); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "show":
+		flags := flag.NewFlagSet("questions show", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		if err := flags.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if flags.NArg() < 1 || flags.NArg() > 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge questions show ID [DIRECTORY]")
+			return 2
+		}
+		root := "."
+		if flags.NArg() == 2 {
+			root = flags.Arg(1)
+		}
+		q, err := questions.Get(root, flags.Arg(0))
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, q); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "add":
+		flags := flag.NewFlagSet("questions add", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		id := flags.String("id", "", "stable local id (letters, digits, -_. )")
+		text := flags.String("question", "", "the exact decision requested")
+		why := flags.String("why", "", "why it matters to an independent rebuild")
+		priority := flags.String("priority", "optional", "blocking or optional")
+		affects := flags.String("affects", "", "affected documents, components or capabilities")
+		refs := flags.String("references", "", "evidence ids and inspected paths")
+		if err := flags.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if *text == "" || flags.NArg() > 1 {
+			fmt.Fprintln(errOut, "Usage: ctxforge questions add --question TEXT [--id ID] [--why TEXT] [--priority blocking|optional] [--affects TEXT] [--references TEXT] [DIRECTORY]")
+			return 2
+		}
+		root := "."
+		if flags.NArg() == 1 {
+			root = flags.Arg(0)
+		}
+		q, err := questions.Add(root, questions.Question{
+			ID: *id, Question: *text, Why: *why, Priority: *priority, Affects: *affects, References: *refs,
+		})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Recorded question %s\n", q.ID)
+		return 0
+	case "answer":
+		flags := flag.NewFlagSet("questions answer", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		ans := flags.String("answer", "", "the user's answer")
+		respondent := flags.String("respondent", "", "who answered")
+		status := flags.String("status", "answered", "answered, unknown, deferred, superseded or resolved")
+		if err := flags.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if flags.NArg() < 1 || flags.NArg() > 2 || *ans == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge questions answer ID --answer TEXT [--respondent NAME] [--status answered|unknown|deferred|superseded|resolved] [DIRECTORY]")
+			return 2
+		}
+		root := "."
+		if flags.NArg() == 2 {
+			root = flags.Arg(1)
+		}
+		q, err := questions.Answer(root, flags.Arg(0), *ans, *respondent, *status)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Answered %s (%s)\n", q.ID, q.Status)
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported questions command:", sub)
+		return 2
+	}
+}
+
+// stringList collects a repeatable string flag, e.g. --image a.png --image b.png.
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
+func rewriteCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge rewrite catalog | suggest [DIRECTORY] | board [DIRECTORY] | plan [DIRECTORY] | add --target ID [--note TEXT] [DIRECTORY] | ticket --title TEXT [--area AREA] [--note TEXT] [DIRECTORY] | move --target ID --column ID [DIRECTORY] | pickup [--agent ID] [DIRECTORY] | reopen --target ID --comment TEXT [--image FILE ...] [DIRECTORY] | remove --target ID [DIRECTORY]")
+		return 2
+	}
+	sub, rest := args[0], args[1:]
+	// catalog and suggest read facts; board, plan and the mutations read and
+	// write the board file. All of them take at most one trailing directory.
+	parseRoot := func(name string, flags *flag.FlagSet) (string, int) {
+		if err := flags.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return "", 0
+			}
+			return "", 2
+		}
+		if flags.NArg() > 1 {
+			fmt.Fprintf(errOut, "rewrite %s accepts at most one directory\n", name)
+			return "", 2
+		}
+		if flags.NArg() == 1 {
+			return flags.Arg(0), -1
+		}
+		return ".", -1
+	}
+	switch sub {
+	case "catalog":
+		flags := flag.NewFlagSet("rewrite catalog", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		if _, code := parseRoot("catalog", flags); code >= 0 {
+			return code
+		}
+		if err := emitJSON(out, rewrite.Catalog()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "suggest":
+		flags := flag.NewFlagSet("rewrite suggest", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		root, code := parseRoot("suggest", flags)
+		if code >= 0 {
+			return code
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, rewrite.Suggest(facts)); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "board":
+		flags := flag.NewFlagSet("rewrite board", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		root, code := parseRoot("board", flags)
+		if code >= 0 {
+			return code
+		}
+		b, err := rewrite.Load(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, b); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "plan":
+		flags := flag.NewFlagSet("rewrite plan", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		root, code := parseRoot("plan", flags)
+		if code >= 0 {
+			return code
+		}
+		b, err := rewrite.Load(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err := emitJSON(out, rewrite.Plan(b)); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "add":
+		flags := flag.NewFlagSet("rewrite add", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "catalog target id to add")
+		note := flags.String("note", "", "why this target; defaults to the suggestion reason")
+		root, code := parseRoot("add", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite add --target ID [--note TEXT] [DIRECTORY]")
+			return 2
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if _, err := rewrite.AddCard(root, facts, *target, *note); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Added %s to %s\n", *target, rewrite.ColumnEvaluate)
+		return 0
+	case "ticket":
+		flags := flag.NewFlagSet("rewrite ticket", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		title := flags.String("title", "", "ticket title")
+		area := flags.String("area", "", "area: backend, data, frontend, mobile, edge or desktop")
+		note := flags.String("note", "", "extra detail for the ticket")
+		root, code := parseRoot("ticket", flags)
+		if code >= 0 {
+			return code
+		}
+		if *title == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite ticket --title TEXT [--area AREA] [--note TEXT] [DIRECTORY]")
+			return 2
+		}
+		_, id, err := rewrite.AddTicket(root, *title, *area, *note)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Created %s in %s\n", id, rewrite.ColumnEvaluate)
+		return 0
+	case "move":
+		flags := flag.NewFlagSet("rewrite move", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already on the board")
+		column := flags.String("column", "", "destination column id")
+		root, code := parseRoot("move", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *column == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite move --target ID --column ID [DIRECTORY]")
+			return 2
+		}
+		if _, err := rewrite.MoveCard(root, *target, *column); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Moved %s to %s\n", *target, *column)
+		return 0
+	case "pickup":
+		flags := flag.NewFlagSet("rewrite pickup", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		agent := flags.String("agent", "", "AI tool the ticket is handed to; recorded on the board")
+		root, code := parseRoot("pickup", flags)
+		if code >= 0 {
+			return code
+		}
+		// The scheduler's deterministic half: advance every Todo ticket through
+		// analysis, implement, verification and — for a front-end ticket — e2e.
+		// It is the command an external host (the n8n workflow) schedules.
+		board, err := rewrite.Load(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		ids := rewrite.TodoIDs(board)
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		results := make([]rewrite.PipelineResult, 0, len(ids))
+		for _, id := range ids {
+			res, err := rewrite.RunTicket(root, facts, id, *agent)
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				return 1
+			}
+			results = append(results, res)
+		}
+		if err := emitJSON(out, results); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "reopen":
+		flags := flag.NewFlagSet("rewrite reopen", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "Done ticket to reopen")
+		comment := flags.String("comment", "", "what went wrong; required")
+		var imagePaths stringList
+		flags.Var(&imagePaths, "image", "image file to attach (repeatable)")
+		root, code := parseRoot("reopen", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *comment == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite reopen --target ID --comment TEXT [--image FILE ...] [DIRECTORY]")
+			return 2
+		}
+		images := make([]rewrite.Attachment, 0, len(imagePaths))
+		for _, path := range imagePaths {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				return 1
+			}
+			images = append(images, rewrite.Attachment{Name: filepath.Base(path), Data: data})
+		}
+		if _, err := rewrite.ReopenCard(root, *target, *comment, images); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Reopened %s into %s\n", *target, rewrite.ColumnDoing)
+		return 0
+	case "remove":
+		flags := flag.NewFlagSet("rewrite remove", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already on the board")
+		root, code := parseRoot("remove", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite remove --target ID [DIRECTORY]")
+			return 2
+		}
+		if _, err := rewrite.RemoveCard(root, *target); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Removed %s\n", *target)
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported rewrite command:", sub)
+		return 2
+	}
+}
+
+func skillCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge skill list | inspect ctxforge-analyze | export --output FILE.zip")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := emitJSON(out, []string{skillbundle.Slug}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 || args[1] != skillbundle.Slug {
+			fmt.Fprintln(errOut, "Usage: ctxforge skill inspect ctxforge-analyze")
+			return 2
+		}
+		files, err := skills.Files()
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		names := make([]string, 0, len(files))
+		for n := range files {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if err = emitJSON(out, struct {
+			Slug  string   `json:"slug"`
+			Files []string `json:"files"`
+		}{skillbundle.Slug, names}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "export":
+		f := flag.NewFlagSet("skill export", flag.ContinueOnError)
+		f.SetOutput(errOut)
+		output := f.String("output", "", "new .zip output file")
+		if err := f.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if *output == "" || f.NArg() != 0 {
+			fmt.Fprintln(errOut, "Usage: ctxforge skill export --output FILE.zip")
+			return 2
+		}
+		sum, err := skillbundle.Write(*output)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		if err = emitJSON(out, struct {
+			Slug   string `json:"slug"`
+			Path   string `json:"path"`
+			SHA256 string `json:"sha256"`
+		}{skillbundle.Slug, *output, sum}); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported skill command:", args[0])
+		return 2
+	}
+}
+
+// skillsCommand lists the third-party skills and MCP servers ctxforge can
+// recommend instead of reimplementing, and detects which fit a project. It
+// installs nothing: the user installs and authorizes each option.
+func skillsCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge skills list | inspect ID | suggest [--max-files N] [--text] [DIRECTORY]")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			fmt.Fprintln(errOut, "Usage: ctxforge skills list")
+			return 2
+		}
+		if err := emitJSON(out, externalskills.All()); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "Usage: ctxforge skills inspect ID")
+			return 2
+		}
+		o, ok := externalskills.Find(args[1])
+		if !ok {
+			fmt.Fprintf(errOut, "unknown skill %q\n", args[1])
+			return 2
+		}
+		if err := emitJSON(out, o); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	case "suggest":
+		flags := flag.NewFlagSet("skills suggest", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		maxFiles := flags.Int("max-files", 20000, "stop after this many files")
+		asText := flags.Bool("text", false, "print a short text list instead of JSON")
+		flags.Usage = func() {
+			fmt.Fprintln(errOut, "Usage: ctxforge skills suggest [--max-files N] [--text] [DIRECTORY]")
+			flags.PrintDefaults()
+		}
+		if err := flags.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if flags.NArg() > 1 || *maxFiles < 0 {
+			flags.Usage()
+			return 2
+		}
+		root := "."
+		if flags.NArg() == 1 {
+			root = flags.Arg(0)
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: *maxFiles})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		signals := externalSkillSignals(facts)
+		matches := externalskills.Suggest(signals)
+		if *asText {
+			if len(matches) == 0 {
+				fmt.Fprintln(out, "No external skill recommended for this project.")
+				return 0
+			}
+			for _, m := range matches {
+				fmt.Fprintf(out, "%s (%s): %s\n", m.Option.ID, m.Option.Kind, m.Option.Purpose)
+			}
+			return 0
+		}
+		payload := struct {
+			Root    string                 `json:"root"`
+			Signals []string               `json:"signals"`
+			Matches []externalskills.Match `json:"matches"`
+		}{Root: root, Signals: signals, Matches: matches}
+		if err := emitJSON(out, payload); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintln(errOut, "unsupported skills command:", args[0])
+		return 2
+	}
+}
+
+// externalSkillSignals turns the deterministic extract facts into the signal
+// vocabulary the external-skills catalog matches on. It reads only facts, so it
+// never inspects an artifact or contacts a service.
+func externalSkillSignals(f extractpkg.Facts) []string {
+	set := map[string]bool{}
+	add := func(s string) {
+		if s != "" {
+			set[s] = true
+		}
+	}
+	add(f.Purpose.Kind)
+	for _, p := range f.Platforms {
+		add(p.ID)
+	}
+	for _, p := range f.ConfigFiles {
+		lower := strings.ToLower(p)
+		switch {
+		case strings.Contains(lower, ".github"):
+			add("github")
+		case strings.Contains(lower, ".gitlab"):
+			add("gitlab")
+		}
+	}
+	paths := append(append([]string{}, f.ExternalTools...), f.Documents...)
+	for _, p := range paths {
+		lower := strings.ToLower(p)
+		switch {
+		case strings.Contains(lower, "figma") || strings.HasSuffix(lower, ".fig"):
+			add("figma")
+		case strings.Contains(lower, "confluence"):
+			add("confluence")
+		case strings.Contains(lower, "jira"):
+			add("jira")
+		case strings.Contains(lower, "trello"):
+			add("trello")
+		case strings.Contains(lower, "github"):
+			add("github")
+		}
+	}
+	out := make([]string, 0, len(set))
+	for s := range set {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// defaultStorePath is the SQLite database shared by the CLI and the dev UI.
+func defaultStorePath(root string) string {
+	return filepath.Join(root, ".ai-context", "ctxforge.db")
+}
+
+// openRAG resolves the shared store and a pipeline for the local RAG commands.
+func openRAG(storePath, ollamaURL string) (*store.Store, *rag.Pipeline, error) {
+	if storePath == "" {
+		storePath = defaultStorePath(".")
+	}
+	if ollamaURL == "" {
+		ollamaURL = os.Getenv("OLLAMA_URL")
+	}
+	if ollamaURL == "" {
+		ollamaURL = "http://localhost:11434"
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		return nil, nil, err
+	}
+	return st, rag.NewPipeline(ollamaURL), nil
+}
+
+func ragCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query ...")
+		return 2
+	}
+	switch args[0] {
+	case "upload":
+		return ragUpload(args[1:], out, errOut)
+	case "jira":
+		return ragJira(args[1:], out, errOut)
+	case "confluence":
+		return ragConfluence(args[1:], out, errOut)
+	case "github":
+		return ragTicket(args[1:], out, errOut, "github")
+	case "gitlab":
+		return ragTicket(args[1:], out, errOut, "gitlab")
+	case "trello":
+		return ragTicket(args[1:], out, errOut, "trello")
+	case "query":
+		return ragQuery(args[1:], out, errOut)
+	default:
+		fmt.Fprintf(errOut, "unsupported rag command %q\n", args[0])
+		return 2
+	}
+}
+
+func ragUpload(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag upload", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	file := flags.String("file", "", "path to file")
+	docType := flags.String("type", "", "text, pdf, or image (auto-detected by default)")
+	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	ollama := flags.String("ollama", "", "Ollama URL")
+	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*file) == "" {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload --file PATH [--type TYPE] [--scope ID:ROLE,...] [--store FILE] [--ollama URL]")
+		return 2
+	}
+	data, err := os.ReadFile(*file)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	resolved := strings.TrimSpace(*docType)
+	if resolved == "" {
+		resolved = detectDocType(*file)
+	}
+	doc := &rag.Document{
+		ID:     filepath.Base(*file),
+		Source: *file,
+		Type:   resolved,
+		Scope:  parseScope(*scopeStr),
+	}
+	switch resolved {
+	case "image":
+		doc.Content = rag.DecodeImageBase64(data)
+	case "pdf":
+		// ExtractText reads from doc.Source.
+	default:
+		doc.Content = string(data)
+	}
+	st, pipeline, err := openRAG(*stPath, *ollama)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	opts := rag.DefaultBuildOptions()
+	if *model != "" {
+		opts.EmbeddingModel = *model
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	info, err := pipeline.Persist(ctx, st, doc, opts)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Indexed %s (%d chunks)\n", info.ID, info.Chunks)
+	return 0
+}
+
+func ragJira(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag jira", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	key := flags.String("key", "", "Jira issue key")
+	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	ollama := flags.String("ollama", "", "Ollama URL")
+	base := flags.String("base-url", os.Getenv("JIRA_BASE_URL"), "Jira base URL")
+	email := flags.String("email", os.Getenv("JIRA_EMAIL"), "account email")
+	token := flags.String("token", os.Getenv("JIRA_TOKEN"), "API token")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*key) == "" || *base == "" || *token == "" {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag jira --key KEY [--base-url URL] [--email ADDR] [--token TOKEN] [--scope ID:ROLE,...]")
+		fmt.Fprintln(errOut, "Credentials may also come from JIRA_BASE_URL, JIRA_EMAIL and JIRA_TOKEN.")
+		return 2
+	}
+	conn := rag.JiraConnector{BaseURL: *base, Email: *email, APIToken: *token}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	doc, err := conn.FetchIssue(ctx, strings.TrimSpace(*key))
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	doc.Scope = parseScope(*scopeStr)
+	st, pipeline, err := openRAG(*stPath, *ollama)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	info, err := pipeline.Persist(ctx, st, doc, rag.DefaultBuildOptions())
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Indexed Jira issue %s (%d chunks)\n", info.ID, info.Chunks)
+	return 0
+}
+
+func ragConfluence(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag confluence", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	id := flags.String("id", "", "Confluence page ID")
+	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	ollama := flags.String("ollama", "", "Ollama URL")
+	base := flags.String("base-url", os.Getenv("CONFLUENCE_BASE_URL"), "Confluence base URL")
+	email := flags.String("email", os.Getenv("CONFLUENCE_EMAIL"), "account email")
+	token := flags.String("token", os.Getenv("CONFLUENCE_TOKEN"), "API token")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*id) == "" || *base == "" || *token == "" {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag confluence --id ID [--base-url URL] [--email ADDR] [--token TOKEN] [--scope ID:ROLE,...]")
+		fmt.Fprintln(errOut, "Credentials may also come from CONFLUENCE_BASE_URL, CONFLUENCE_EMAIL and CONFLUENCE_TOKEN.")
+		return 2
+	}
+	conn := rag.ConfluenceConnector{BaseURL: *base, Email: *email, APIToken: *token}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	doc, err := conn.FetchPage(ctx, strings.TrimSpace(*id))
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	doc.Scope = parseScope(*scopeStr)
+	st, pipeline, err := openRAG(*stPath, *ollama)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	info, err := pipeline.Persist(ctx, st, doc, rag.DefaultBuildOptions())
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Indexed Confluence page %s (%d chunks)\n", info.ID, info.Chunks)
+	return 0
+}
+
+// ragTicket fetches one ticket from GitHub, GitLab or Trello, classifies its
+// hierarchy position (epic, parent, subtask or task), and indexes it.
+func ragTicket(args []string, out, errOut io.Writer, provider string) int {
+	flags := flag.NewFlagSet("rag "+provider, flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	ref := flags.String("ref", "", "ticket ref, e.g. owner/repo#42 or group/project#7")
+	card := flags.String("card", "", "Trello card id (trello only)")
+	key := flags.String("key", "", "Trello API key (trello only)")
+	token := flags.String("token", "", "API token")
+	baseURL := flags.String("base-url", "", "API base URL for a self-hosted instance")
+	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	ollama := flags.String("ollama", "", "Ollama URL")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	var doc *rag.Document
+	var err error
+	switch provider {
+	case "github":
+		tok := firstNonEmpty(*token, os.Getenv("GITHUB_TOKEN"))
+		if strings.TrimSpace(*ref) == "" || tok == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rag github --ref OWNER/REPO#N [--token TOKEN] [--scope ID:ROLE,...]")
+			fmt.Fprintln(errOut, "The token may also come from GITHUB_TOKEN.")
+			return 2
+		}
+		doc, err = rag.GitHubConnector{BaseURL: *baseURL, Token: tok}.FetchIssue(ctx, strings.TrimSpace(*ref))
+	case "gitlab":
+		tok := firstNonEmpty(*token, os.Getenv("GITLAB_TOKEN"))
+		if strings.TrimSpace(*ref) == "" || tok == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rag gitlab --ref GROUP/PROJECT#IID [--token TOKEN] [--scope ID:ROLE,...]")
+			fmt.Fprintln(errOut, "The token may also come from GITLAB_TOKEN.")
+			return 2
+		}
+		doc, err = rag.GitLabConnector{BaseURL: *baseURL, Token: tok}.FetchIssue(ctx, strings.TrimSpace(*ref))
+	case "trello":
+		k := firstNonEmpty(*key, os.Getenv("TRELLO_KEY"))
+		tk := firstNonEmpty(*token, os.Getenv("TRELLO_TOKEN"))
+		if strings.TrimSpace(*card) == "" || k == "" || tk == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]")
+			fmt.Fprintln(errOut, "Credentials may also come from TRELLO_KEY and TRELLO_TOKEN.")
+			return 2
+		}
+		doc, err = rag.TrelloConnector{BaseURL: *baseURL, Key: k, Token: tk}.FetchCard(ctx, strings.TrimSpace(*card))
+	default:
+		fmt.Fprintln(errOut, "unsupported ticket provider:", provider)
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	doc.Scope = parseScope(*scopeStr)
+	st, pipeline, err := openRAG(*stPath, *ollama)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	info, err := pipeline.Persist(ctx, st, doc, rag.DefaultBuildOptions())
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	fmt.Fprintf(out, "Indexed %s ticket %s (kind=%s, %d chunks)\n", provider, info.ID, doc.Metadata["kind"], info.Chunks)
+	return 0
+}
+
+func ragQuery(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag query", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	text := flags.String("text", "", "query text")
+	rolesStr := flags.String("roles", "", "comma-separated user roles")
+	limit := flags.Int("limit", 5, "maximum hits")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	ollama := flags.String("ollama", "", "Ollama URL")
+	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*text) == "" || *limit <= 0 {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL]")
+		return 2
+	}
+	st, pipeline, err := openRAG(*stPath, *ollama)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	embedModel := *model
+	if embedModel == "" {
+		embedModel = "nomic-embed-text"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	vec, err := pipeline.Ollama.Embed(ctx, embedModel, *text)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	hits, err := st.Search(vec, splitCSV(*rolesStr), *limit)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if err := emitJSON(out, hits); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+// detectDocType guesses a document type from a file extension.
+func detectDocType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".pdf":
+		return "pdf"
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+		return "image"
+	default:
+		return "text"
+	}
+}
+
+// splitCSV splits a comma-separated list, trimming and dropping blanks.
+func splitCSV(csv string) []string {
+	var out []string
+	for _, p := range strings.Split(csv, ",") {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func parseScope(s string) rag.Scope {
+	if s == "" {
+		return rag.Scope{}
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) == 1 {
+		return rag.Scope{ID: parts[0]}
+	}
+	return rag.Scope{ID: parts[0], Roles: strings.Split(parts[1], ",")}
+}
+
+// firstNonEmpty returns the first argument that is not blank.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// flagSet reports whether name was set explicitly on the command line, so a
+// project's ctxforge.config.json only supplies defaults the user did not choose.
+func flagSet(flags *flag.FlagSet, name string) bool {
+	found := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
+// serve runs the server: the embedded, prebuilt web UI, the human JSON API and
+// the machine Context API all from one process. This is the distribution entry
+// point; development (build, live-reload UI) lives in the Makefile.
+func serve(args []string, in io.Reader, out, errOut io.Writer) int {
+	// Flag defaults come from the optional ctxforge.config.json; the served
+	// project directory (resolved below) can override host and port, so `serve`
+	// and the Vite dev tooling agree on one port without repeating it here.
+	cfg, err := config.Load(".")
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	host := flags.String("host", cfg.Host, "bind address; a non-loopback host requires a PIN and an API key")
+	port := flags.Int("port", cfg.Port, "bind port")
+	key := flags.String("key", "", "machine API bearer key, required for non-loopback hosts (default $CTXFORGE_API_KEY)")
+	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
+		fmt.Fprintln(errOut, "The non-loopback UI PIN is read from CTXFORGE_PIN (ctxforge.env) or prompted for at startup; it is never a flag.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	// The served project owns its own ctxforge.config.json: when a DIRECTORY is
+	// given, its host and port become the defaults (unless a flag set them
+	// explicitly) and its ctxforge.env is loaded too, so the config travels with
+	// the project rather than the working directory.
+	if root != "." {
+		projCfg, perr := config.Load(root)
+		if perr != nil {
+			fmt.Fprintln(errOut, perr)
+			return 2
+		}
+		if !flagSet(flags, "host") {
+			*host = projCfg.Host
+		}
+		if !flagSet(flags, "port") {
+			*port = projCfg.Port
+		}
+		config.LoadEnvFile(root)
+	}
+	// The API key may come from the project's ctxforge.env, loaded just above, so
+	// read it after that rather than as a flag default (which ran too early).
+	if !flagSet(flags, "key") {
+		*key = os.Getenv("CTXFORGE_API_KEY")
+	}
+	if *port < 1 || *port > 65535 {
+		flags.Usage()
+		return 2
+	}
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(root)
+	}
+	loopback := server.IsLoopback(*host)
+	pin := ""
+	if !loopback {
+		// The PIN is never a flag: it would leak through the process list (ps)
+		// and shell history. Read it from CTXFORGE_PIN (ctxforge.env) first, and
+		// otherwise prompt for it with the echo off.
+		pin = strings.TrimSpace(os.Getenv("CTXFORGE_PIN"))
+		if pin == "" && isInteractive(in) {
+			pin, err = promptSecret(in, out, "Access PIN for the UI (input hidden): ")
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				return 2
+			}
+			pin = strings.TrimSpace(pin)
+		}
+		if pin == "" {
+			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without a UI PIN.")
+			fmt.Fprintln(errOut, "Set CTXFORGE_PIN in ctxforge.env (written by `ctxforge init`) or run interactively to be prompted.")
+			return 2
+		}
+		if strings.TrimSpace(*key) == "" {
+			fmt.Fprintln(errOut, "Refusing to bind to a non-loopback address without an API key.")
+			fmt.Fprintln(errOut, "Pass --key <secret> or set CTXFORGE_API_KEY in ctxforge.env; clients send it as 'Authorization: Bearer <secret>'.")
+			return 2
+		}
+	}
+	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
+	srv, err := server.New(server.Config{
+		Root:      root,
+		Addr:      addr,
+		PIN:       pin,
+		APIKey:    strings.TrimSpace(*key),
+		OllamaURL: *ollama,
+		StorePath: storePath,
+	})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer srv.Close()
+
+	displayHost := *host
+	if *host == "0.0.0.0" || *host == "::" {
+		displayHost = "localhost"
+	}
+	base := fmt.Sprintf("http://%s", net.JoinHostPort(displayHost, strconv.Itoa(*port)))
+	exposed := ""
+	if !loopback {
+		exposed = " (reachable from other machines on this network)"
+	}
+	fmt.Fprintf(out, "Context Forge UI: %s%s\n", base, exposed)
+	fmt.Fprintf(out, "Context API: %s/v1\n", base)
+	fmt.Fprintf(out, "MCP (HTTP): %s/mcp\n", base)
+	fmt.Fprintf(out, "Project root: %s\n", root)
+	fmt.Fprintf(out, "Knowledge store: %s\n", storePath)
+	if !loopback {
+		fmt.Fprintln(out, "Exposed to this network: the browser asks for the UI PIN to unlock; /v1 and /mcp require the API key.")
+	} else {
+		fmt.Fprintln(out, "Open to this machine only (loopback). No PIN or API key required.")
+	}
+	fmt.Fprintln(out, "Press Ctrl+C to stop.")
+	// Use an explicit http.Server with header/read/write/idle timeouts instead
+	// of http.ListenAndServe: a stalled client can no longer hold a connection
+	// open indefinitely. The budgets are generous because analysis requests can
+	// be long, but they still bound Slowloris-style abuse.
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := httpSrv.ListenAndServe(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}
+
+// mcp serves the knowledge store to an MCP client over stdio.
+func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
+	// The advertised Context API base defaults to the ctxforge.config.json
+	// address so the stdio server points clients at the same `ctxforge serve`
+	// instance.
+	cfg, err := config.Load(".")
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	apiBase := flags.String("api", cfg.BaseURL(), "Context API base URL advertised to clients")
+	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 {
+		flags.Usage()
+		return 2
+	}
+	root := "."
+	if flags.NArg() == 1 {
+		root = flags.Arg(0)
+	}
+	// The project owns its own ctxforge.config.json; when a DIRECTORY is given
+	// its advertised Context API base becomes the default (unless --api was set
+	// explicitly) and its ctxforge.env is loaded too.
+	if root != "." {
+		projCfg, perr := config.Load(root)
+		if perr != nil {
+			fmt.Fprintln(errOut, perr)
+			return 2
+		}
+		if !flagSet(flags, "api") {
+			*apiBase = projCfg.BaseURL()
+		}
+		config.LoadEnvFile(root)
+	}
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(root)
+	}
+	srv, err := mcpserver.New(mcpserver.Config{
+		StorePath:      storePath,
+		OllamaURL:      *ollama,
+		EmbeddingModel: *model,
+		APIBase:        *apiBase,
+		Root:           root,
+	})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer srv.Close()
+	if err := srv.Serve(in, out); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	return 0
+}

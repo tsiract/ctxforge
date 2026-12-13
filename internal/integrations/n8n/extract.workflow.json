@@ -1,0 +1,67 @@
+{
+  "name": "ctxforge: project facts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ctxforge/extract",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c7f0a200-0011-4000-8000-000000000011",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "ctxforge-extract"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Build one safe shell command from the webhook body.\nconst q = (v) => \"'\".concat(String(v).replace(/'/g, \"'\\\\''\"), \"'\");\nconst input = $input.first().json;\nconst dir = input.directory || \"/path/to/project\";\nreturn [{ json: { command: [\"cd\", q(dir), \"&&\", \"ctxforge\", \"extract\"].join(\" \") } }];"
+      },
+      "id": "c7f0a200-0012-4000-8000-000000000012",
+      "name": "Build command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.command }}"
+      },
+      "id": "c7f0a200-0013-4000-8000-000000000013",
+      "name": "Run ctxforge",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.stdout }}"
+      },
+      "id": "c7f0a200-0014-4000-8000-000000000014",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Build command", "type": "main", "index": 0 }]]
+    },
+    "Build command": {
+      "main": [[{ "node": "Run ctxforge", "type": "main", "index": 0 }]]
+    },
+    "Run ctxforge": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "POST { directory? } and receive ctxforge extract facts JSON. Read-only: it never runs project code."
+  },
+  "tags": []
+}

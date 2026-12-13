@@ -1,0 +1,396 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-brand-400: #4facfe;
+  --color-brand-500: #2f80ff;
+  --color-brand-600: #1e5fe0;
+  --color-accent-400: #22e6c3;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, monospace;
+}
+
+/*
+ * Theme tokens. Light is the default; `.dark` (added on <html> from the theme
+ * store, following the OS by default) flips the whole app. We remap Tailwind's
+ * `slate` scale so existing `text-slate-*`/`bg-slate-*` utilities stay
+ * theme-aware without touching every component, then add a few semantic vars
+ * for the hand-written component classes below. Unlayered rules win over
+ * Tailwind's `@layer theme`, so these overrides always apply.
+ */
+:root {
+  color-scheme: light;
+
+  --surface: #ffffff;
+  --surface-2: #f4f7fb;
+  --border: rgba(15, 23, 42, 0.12);
+  --card-bg: linear-gradient(180deg, #ffffff, #fafcff);
+  --field-bg: #f7f9fc;
+  --nav-hover: rgba(15, 23, 42, 0.05);
+  --page-bg:
+    radial-gradient(1200px 600px at 15% -10%, rgba(47, 128, 255, 0.1), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(34, 230, 195, 0.1), transparent 55%), #f6f8fc;
+
+  --color-slate-950: #f6f8fc;
+  --color-slate-900: #ffffff;
+  --color-slate-800: #eef2f8;
+  --color-slate-700: #d9e1ec;
+  --color-slate-600: #c4cfdd;
+  --color-slate-500: #64748b;
+  --color-slate-400: #4a5766;
+  --color-slate-300: #253143;
+  --color-slate-200: #0f172a;
+  --color-slate-100: #0b1220;
+  --color-slate-50: #05070d;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --surface: #0c1220;
+  --surface-2: #080c16;
+  --border: rgba(148, 163, 184, 0.16);
+  --card-bg: linear-gradient(180deg, rgba(20, 28, 45, 0.85), rgba(12, 18, 32, 0.85));
+  --field-bg: rgba(8, 12, 22, 0.7);
+  --nav-hover: rgba(148, 163, 184, 0.1);
+  --page-bg:
+    radial-gradient(1200px 600px at 15% -10%, rgba(47, 128, 255, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(34, 230, 195, 0.1), transparent 55%), #05070d;
+
+  --color-slate-950: #05070d;
+  --color-slate-900: #0a0f1c;
+  --color-slate-800: #101827;
+  --color-slate-700: #1b2537;
+  --color-slate-600: #2a3a52;
+  --color-slate-500: #6b7a90;
+  --color-slate-400: #94a3b8;
+  --color-slate-300: #cbd5e1;
+  --color-slate-200: #e2e8f0;
+  --color-slate-100: #f1f5f9;
+  --color-slate-50: #f8fafc;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  background-attachment: fixed;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Smooth, app-like navigation using the View Transition API. */
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-old(root) {
+  animation: fade-out 0.18s ease both;
+}
+
+::view-transition-new(root) {
+  animation: fade-in 0.24s ease both;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.card {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  border-radius: 1rem;
+  backdrop-filter: blur(8px);
+}
+
+.field {
+  width: 100%;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+  padding: 0.6rem 0.8rem;
+  color: inherit;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.field:focus {
+  border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgba(47, 128, 255, 0.2);
+}
+
+.field:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.65rem;
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease,
+    opacity 0.15s ease;
+  border: 1px solid transparent;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--color-brand-500), var(--color-brand-600));
+  color: white;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-ghost {
+  background: var(--nav-hover);
+  border-color: var(--border);
+  color: inherit;
+}
+
+.btn-ghost:hover {
+  background: color-mix(in oklab, var(--nav-hover), var(--color-slate-400) 14%);
+}
+
+.btn-danger {
+  background: rgba(244, 63, 94, 0.12);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #e11d48;
+}
+
+:root.dark .btn-danger {
+  color: #fda4af;
+}
+
+.btn-danger:hover {
+  background: rgba(244, 63, 94, 0.2);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--nav-hover);
+}
+
+.chip-success {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+
+:root.dark .chip-success {
+  color: #6ee7b7;
+}
+
+.chip-warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+:root.dark .chip-warn {
+  color: #fcd34d;
+}
+
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  color: var(--color-slate-400);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.nav-link:hover {
+  background: var(--nav-hover);
+  color: var(--color-slate-200);
+}
+
+.nav-link[aria-current='page'] {
+  background: linear-gradient(135deg, rgba(47, 128, 255, 0.22), rgba(34, 230, 195, 0.12));
+  color: var(--color-brand-600);
+  box-shadow: inset 0 0 0 1px rgba(47, 128, 255, 0.4);
+}
+
+:root.dark .nav-link[aria-current='page'] {
+  color: #ffffff;
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.15rem;
+  background: var(--nav-hover);
+  gap: 0.15rem;
+}
+
+.seg button {
+  border: 0;
+  background: transparent;
+  color: var(--color-slate-400);
+  border-radius: 0.45rem;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.seg button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--color-brand-600);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+:root.dark .seg button[aria-pressed='true'] {
+  color: #ffffff;
+  background: rgba(47, 128, 255, 0.25);
+}
+
+/* Markdown preview (used by the skill editor). */
+.md {
+  font-size: 0.9rem;
+  line-height: 1.65;
+  word-wrap: break-word;
+}
+
+.md h1,
+.md h2,
+.md h3 {
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 1.2em 0 0.5em;
+}
+
+.md h1 {
+  font-size: 1.5rem;
+}
+
+.md h2 {
+  font-size: 1.2rem;
+}
+
+.md h3 {
+  font-size: 1.02rem;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md pre {
+  margin: 0.6em 0;
+}
+
+.md ul,
+.md ol {
+  padding-left: 1.4rem;
+}
+
+.md ul {
+  list-style: disc;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
+.md a {
+  color: var(--color-brand-500);
+  text-decoration: underline;
+}
+
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--nav-hover);
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+}
+
+.md pre {
+  background: var(--field-bg);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+}
+
+.md pre code {
+  background: none;
+  padding: 0;
+}
+
+.md blockquote {
+  border-left: 3px solid var(--color-slate-600);
+  padding-left: 0.9rem;
+  color: var(--color-slate-400);
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.2em 0;
+}
+
+.md table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+}
+
+.md th,
+.md td {
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--color-slate-400) 40%, transparent);
+  border-radius: 999px;
+}

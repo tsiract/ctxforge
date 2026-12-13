@@ -1,0 +1,53 @@
+<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Context Forge">
+  <defs>
+    <linearGradient id="cf-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7c3aed" />
+      <stop offset="52%" stop-color="#5b21b6" />
+      <stop offset="100%" stop-color="#4338ca" />
+    </linearGradient>
+    <linearGradient id="cf-sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.20" />
+      <stop offset="58%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Soft two-tone brain -->
+    <linearGradient id="cf-brain" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="55%" stop-color="#e0e7ff" />
+      <stop offset="100%" stop-color="#c7d2fe" />
+    </linearGradient>
+
+    <linearGradient id="cf-spark" x1="0%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="45%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <radialGradient id="cf-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="200" height="200" rx="44" fill="url(#cf-bg)" />
+  <rect x="0" y="0" width="200" height="200" rx="44" fill="url(#cf-sheen)" />
+
+  <!-- Brain -->
+  <path d="M100 50 C82 40 58 48 56 72 C40 78 40 104 54 114 C48 132 66 150 88 142 C94 150 106 150 112 142 C134 150 152 132 146 114 C160 104 160 78 144 72 C142 48 118 40 100 50 Z"
+        fill="url(#cf-brain)" stroke="#a5b4fc" stroke-width="1.5" stroke-linejoin="round" />
+
+  <!-- Folds -->
+  <g fill="none" stroke="#818cf8" stroke-opacity="0.6" stroke-width="2.6" stroke-linecap="round">
+    <path d="M78 68 C70 78 72 90 80 96" />
+    <path d="M62 92 C62 104 72 112 82 110" />
+    <path d="M80 116 C82 128 92 136 100 132" />
+    <path d="M122 68 C130 78 128 90 120 96" />
+    <path d="M138 92 C138 104 128 112 118 110" />
+    <path d="M120 116 C118 128 108 136 100 132" />
+  </g>
+  <path d="M100 54 C95 80 105 108 100 138" fill="none" stroke="#6366f1" stroke-opacity="0.55" stroke-width="2.6" stroke-linecap="round" />
+
+  <!-- Spark of thought -->
+  <circle cx="152" cy="50" r="30" fill="url(#cf-glow)" />
+  <path d="M152 36 Q155 46 165 50 Q155 54 152 64 Q149 54 139 50 Q149 46 152 36 Z" fill="url(#cf-spark)" />
+  <circle cx="134" cy="64" r="2" fill="#fcd34d" />
+</svg>

@@ -1,0 +1,317 @@
+<script lang="ts">
+  import { api } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import { renderMarkdown } from '../lib/markdown'
+  import { router, navigate } from '../lib/router.svelte'
+  import type { SkillNode, SkillsView } from '../lib/types'
+
+  // The skills editor is a window onto the project's real AI-tool directory,
+  // not a ctxforge-owned copy. The tool is detected (or chosen via ?tool=) and
+  // its whole skills folder is browsed, so a project's own skills sit beside
+  // the ctxforge-analyze bundle. Nothing is stored inside ctxforge.
+  let info = $state<SkillsView | null>(null)
+  let selected = $state('')
+  let content = $state('')
+  let saved = $state('')
+  let editable = $state(false)
+  let loading = $state(true)
+  let busy = $state(false)
+  let mode = $state('split') // split | edit | preview
+  let expanded = $state<Record<string, boolean>>({})
+  let newFile = $state('')
+  let showNew = $state(false)
+  let ta = $state<HTMLTextAreaElement | null>(null)
+
+  // The chosen tool lives in the URL (?tool=) so the view is linkable.
+  let tool = $derived(new URLSearchParams(router.search).get('tool') ?? '')
+
+  let dirty = $derived(content !== saved)
+  let preview = $derived(renderMarkdown(content))
+
+  // Flatten the tree into rows, honouring which folders are expanded.
+  let rows = $derived.by(() => {
+    const out: { node: SkillNode; depth: number }[] = []
+    const walk = (nodes: SkillNode[] | undefined, depth: number) => {
+      for (const n of nodes ?? []) {
+        out.push({ node: n, depth })
+        if (n.dir && expanded[n.path]) walk(n.children, depth + 1)
+      }
+    }
+    walk(info?.tree ?? [], 0)
+    return out
+  })
+
+  async function loadList() {
+    loading = true
+    try {
+      info = await api.skills(tool)
+      const open: Record<string, boolean> = {}
+      for (const n of info.tree ?? []) if (n.dir) open[n.path] = true
+      expanded = open
+      selected = ''
+      content = ''
+      saved = ''
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      loading = false
+    }
+  }
+
+  // Reload whenever the tool in the URL changes (including back/forward).
+  // loadList() reads `tool` synchronously, so the effect re-subscribes.
+  $effect(() => {
+    void loadList()
+  })
+
+  function pickTool(id: string) {
+    navigate('/skills' + (id ? `?tool=${encodeURIComponent(id)}` : ''))
+  }
+
+  function toggle(node: SkillNode) {
+    if (!node.dir) return
+    expanded = { ...expanded, [node.path]: !expanded[node.path] }
+  }
+
+  async function open(path: string) {
+    try {
+      const doc = await api.skill(path, tool)
+      selected = path
+      editable = !!doc.editable
+      content = doc.content
+      saved = doc.content
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    }
+  }
+
+  async function save() {
+    if (!selected || !editable) return
+    busy = true
+    try {
+      await api.saveSkill(selected, content, tool)
+      saved = content
+      await loadList()
+      await open(selected)
+      app.toast('Saved to ' + info!.directory, 'success')
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      busy = false
+    }
+  }
+
+  async function remove() {
+    if (!selected) return
+    busy = true
+    try {
+      await api.deleteSkill(selected, tool)
+      app.toast('Removed', 'success')
+      await loadList()
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      busy = false
+    }
+  }
+
+  async function createFile() {
+    let name = newFile.trim().replace(/^\/+/, '')
+    if (!name) return
+    if (!name.toLowerCase().endsWith('.md')) name += '.md'
+    busy = true
+    try {
+      await api.saveSkill(name, `# ${name.replace(/\.md$/i, '')}\n`, tool)
+      newFile = ''
+      showNew = false
+      await loadList()
+      await open(name)
+      app.toast('File created', 'success')
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      busy = false
+    }
+  }
+
+  function insert(before: string, after = '') {
+    if (!ta) return
+    const el = ta
+    const start = el.selectionStart
+    const end = el.selectionEnd
+    const sel = content.slice(start, end)
+    content = content.slice(0, start) + before + sel + after + content.slice(end)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(start + before.length, start + before.length + sel.length)
+    })
+  }
+
+  const toolbar = [
+    { label: 'H2', title: 'Heading 2', run: () => insert('## ') },
+    { label: 'H3', title: 'Heading 3', run: () => insert('### ') },
+    { label: 'B', title: 'Bold', run: () => insert('**', '**') },
+    { label: 'I', title: 'Italic', run: () => insert('*', '*') },
+    { label: '‹›', title: 'Inline code', run: () => insert('`', '`') },
+    { label: '•', title: 'Bullet list', run: () => insert('- ') },
+    { label: '1.', title: 'Numbered list', run: () => insert('1. ') },
+    { label: '❝', title: 'Quote', run: () => insert('> ') },
+    { label: '🔗', title: 'Link', run: () => insert('[', '](https://)') },
+    { label: '{}', title: 'Code block', run: () => insert('```\n', '\n```') },
+    { label: '—', title: 'Divider', run: () => insert('\n---\n') }
+  ]
+
+  function onKeydown(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      void save()
+    }
+  }
+</script>
+
+<div class="flex h-[calc(100vh-3rem)] flex-col gap-6">
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-semibold">Skills</h1>
+      <p class="text-sm text-slate-400">
+        Browse and edit the skills in your tool's own directory. The ctxforge-analyze bundle is installed there by <code
+          class="rounded bg-slate-700/40 px-1"
+        >
+          ctxforge init
+        </code>; any other skill the project has sits alongside it.
+      </p>
+    </div>
+    {#if info?.directory}<span class="chip">📁 {info.directory}</span>{/if}
+  </header>
+
+  <!-- Tool selector: which CLI/IDE directory to browse. -->
+  <section class="card flex flex-wrap items-center gap-2 p-3">
+    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Tool</span>
+    {#each info?.tools ?? [] as t (t.id)}
+      <button
+        class="chip transition {(tool || info?.tool) === t.id
+          ? 'border-brand-500 bg-brand-500/20'
+          : 'hover:border-brand-500/50'}"
+        title={t.present ? 'present in this project' : 'not used by this project yet'}
+        onclick={() => pickTool(t.id)}
+      >
+        {t.label}{#if t.present}<span class="ml-1 text-[10px] opacity-70">●</span>{/if}
+      </button>
+    {/each}
+  </section>
+
+  {#if info && !info.present}
+    <div class="card border-amber-400/30 bg-amber-400/5 p-4 text-sm">
+      This project has no <code class="rounded bg-slate-700/40 px-1">{info.directory}</code> yet. Run
+      <code class="rounded bg-slate-700/40 px-1">ctxforge init</code>
+      for {info.label} to install the bundle, then files appear here.
+    </div>
+  {/if}
+
+  <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[18rem_1fr]">
+    <!-- Folder tree -->
+    <aside class="card flex min-h-0 flex-col p-3">
+      <div class="mb-2 flex items-center justify-between px-1">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Files</span>
+        <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => (showNew = !showNew)} disabled={!info?.present}>
+          + New
+        </button>
+      </div>
+      {#if showNew}
+        <div class="mb-2 space-y-2 px-1">
+          <input
+            class="field text-sm"
+            bind:value={newFile}
+            placeholder="ctxforge-analyze/notes.md"
+            onkeydown={(e) => e.key === 'Enter' && createFile()}
+          />
+          <button
+            class="btn btn-primary w-full justify-center text-xs"
+            onclick={createFile}
+            disabled={busy || !newFile.trim()}
+          >
+            Create
+          </button>
+        </div>
+      {/if}
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        {#if loading}
+          <p class="p-2 text-sm text-slate-400">Loading…</p>
+        {:else if rows.length === 0}
+          <p class="p-2 text-sm text-slate-400">No skills found.</p>
+        {:else}
+          {#each rows as row (row.node.path)}
+            <button
+              class="flex w-full items-center gap-1 rounded-lg py-1.5 pr-2 text-left text-sm transition {row.node
+                .path === selected
+                ? 'bg-brand-500/15 text-brand-600 dark:text-white'
+                : 'hover:bg-slate-500/10'}"
+              style="padding-left:{0.5 + row.depth * 0.9}rem"
+              onclick={() => (row.node.dir ? toggle(row.node) : open(row.node.path))}
+            >
+              <span class="w-4 shrink-0 text-center text-xs text-slate-400">
+                {row.node.dir ? (expanded[row.node.path] ? '▾' : '▸') : '·'}
+              </span>
+              <span class="min-w-0 flex-1 truncate">{row.node.name}</span>
+            </button>
+          {/each}
+        {/if}
+      </div>
+    </aside>
+
+    <!-- Editor -->
+    <section class="card flex min-h-0 flex-col">
+      {#if !selected}
+        <div class="grid flex-1 place-items-center text-sm text-slate-400">Select a file to edit.</div>
+      {:else}
+        <div class="flex flex-wrap items-center gap-2 border-b border-slate-700/40 p-3">
+          <span class="min-w-0 flex-1 truncate font-medium">{selected}</span>
+          {#if !editable}<span class="chip chip-warn">read-only</span>{/if}
+          {#if dirty}<span class="chip chip-warn">unsaved</span>{/if}
+          <div class="seg">
+            <button aria-pressed={mode === 'edit'} onclick={() => (mode = 'edit')}>Edit</button>
+            <button aria-pressed={mode === 'split'} onclick={() => (mode = 'split')}>Split</button>
+            <button aria-pressed={mode === 'preview'} onclick={() => (mode = 'preview')}>Preview</button>
+          </div>
+          <button class="btn btn-primary text-xs" onclick={save} disabled={busy || !dirty || !editable}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>
+          <button class="btn btn-danger text-xs" onclick={remove} disabled={busy}>Delete</button>
+        </div>
+
+        {#if editable}
+          <div class="flex flex-wrap items-center gap-1 border-b border-slate-700/40 px-3 py-2">
+            {#each toolbar as t (t.label)}
+              <button
+                class="btn btn-ghost px-2 py-1 text-xs"
+                title={t.title}
+                onclick={t.run}
+                disabled={mode === 'preview'}
+              >
+                {t.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="grid min-h-0 flex-1 {mode === 'split' ? 'md:grid-cols-2' : ''}">
+          {#if mode !== 'preview'}
+            <textarea
+              bind:this={ta}
+              class="min-h-0 h-full w-full resize-none border-0 bg-transparent p-4 font-mono text-sm leading-relaxed outline-none"
+              bind:value={content}
+              onkeydown={onKeydown}
+              readonly={!editable}
+              spellcheck="false"></textarea>
+          {/if}
+          {#if mode !== 'edit'}
+            <div class="min-h-0 h-full overflow-y-auto border-slate-700/40 p-4 {mode === 'split' ? 'md:border-l' : ''}">
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown() escapes all HTML -->
+              <article class="md">{@html preview}</article>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </section>
+  </div>
+</div>
