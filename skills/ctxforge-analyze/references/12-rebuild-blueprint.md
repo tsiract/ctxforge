@@ -4,6 +4,10 @@ Assume that one year after this investigation, the source code, the vendor contr
 
 Rewrite readiness does not mean "the documents exist". It means a competent team can read them and act without asking the old team a question they cannot answer.
 
+## 0. Recreate into a new folder; never revamp the source
+
+A rebuild produces a **new** project, never an edit of the old one. Read the source for facts only. Every artifact you write goes into a new location: the reconstruction document set under `.ai-context/reconstruction/`, and a recreated project under `.ai-context/rewrite/out/<target>/` once a "Re-write to" card is handed off to you (the brief is in that folder). Never modify, move or delete a file in the original project. A rewrite that edits the source has failed both this rule and the delete test below.
+
 ## 1. The delete test
 
 Apply this test to every material statement:

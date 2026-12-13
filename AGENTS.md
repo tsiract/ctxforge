@@ -244,6 +244,12 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
   downgrade is never proposed. It rewrites and executes no code. Board state is a
   project file under `.ai-context/rewrite/` and every move writes a `rewrite.*`
   audit event; the same rule is enforced in the package, the CLI and the API.
+- **A card is handed off to an AI, and the rewrite recreates a new folder.**
+  Handing a card off (`rewrite.handoff`) assigns it to an AI agent, queues the
+  work on the board (`state = queued` → `running` → `done`) and scaffolds the
+  new project into a fresh folder under `.ai-context/rewrite/out/<target>/` with
+  a `BRIEF.md` and a manifest. It **never edits the source project**: the source
+  is read for facts only and every artifact lands in the new folder.
 - **Tool-aware prompts.** The prompt studio adapts to the selected CLI/IDE:
   it emits that tool's idiom (e.g. Claude `/`-commands and prompt caching;
   Copilot prompt files) and lets the user toggle which of *their activated*

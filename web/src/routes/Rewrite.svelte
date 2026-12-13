@@ -5,11 +5,14 @@
 
   // Re-write to: ctxforge offers a migration to an optimized stack, never a
   // downgrade. The Kanban board only appears once the user clicks "Re-write to".
-  // The board is a plan of record: ctxforge rewrites no code and runs nothing.
-  let data = $state({ suggestion: { source: [], offers: [], blocked: [] }, catalog: [], board: { columns: [] }, plan: [] })
+  // A card can be handed to an AI agent: that queues the rewrite and scaffolds a
+  // fresh project folder. ctxforge rewrites no code, runs nothing, and never
+  // edits the source project — the recreation is created in a new folder only.
+  let data = $state({ suggestion: { source: [], offers: [], blocked: [] }, catalog: [], board: { columns: [] }, plan: [], agents: [], defaultAgent: '' })
   let loading = $state(true)
   let busy = $state('')
   let dragging = $state('')
+  let agentChoice = $state('')
 
   // Both the reveal and the area filter live in the URL so the view is
   // linkable and survives a reload — browser back/forward re-reads the query.
@@ -19,15 +22,21 @@
   let offers = $derived(areaFilter ? data.suggestion.offers.filter((o) => o.target.area === areaFilter) : data.suggestion.offers)
   let areas = $derived([...new Set(data.suggestion.offers.map((o) => o.target.area))])
   let onBoard = $derived(new Set(data.board.columns.flatMap((c) => c.cards.map((card) => card.target))))
+  let queued = $derived(data.board.columns.flatMap((c) => c.cards).filter((card) => card.agent && card.state !== 'done'))
 
   function targetInfo(id) {
     return data.catalog.find((t) => t.id === id) ?? { id, label: id, area: '', level: 0 }
+  }
+
+  function agentLabel(id) {
+    return data.agents.find((a) => a.id === id)?.label ?? id
   }
 
   async function load() {
     loading = true
     try {
       data = await api.rewrite()
+      if (!agentChoice) agentChoice = data.defaultAgent || (data.agents[0] && data.agents[0].id) || ''
     } catch (e) {
       app.toast(e.message, 'error')
     } finally {
@@ -69,6 +78,35 @@
     }
   }
 
+  // Hand a card to an AI: this queues the rewrite for that agent and creates the
+  // new project folder it will build into.
+  async function handoffCard(target) {
+    const agent = agentChoice || data.defaultAgent
+    if (!agent) return
+    busy = 'handoff:' + target
+    try {
+      const res = await api.handoffRewriteCard(target, agent)
+      data = { ...data, board: res.board, plan: res.plan }
+      app.toast(`Queued for ${agentLabel(agent)} — recreating into ${res.scaffold.rel}`, 'success')
+    } catch (e) {
+      app.toast(e.message, 'error')
+    } finally {
+      busy = ''
+    }
+  }
+
+  async function setCardState(target, state) {
+    busy = 'state:' + target
+    try {
+      const res = await api.setRewriteCardState(target, state)
+      data = { ...data, board: res.board, plan: res.plan }
+    } catch (e) {
+      app.toast(e.message, 'error')
+    } finally {
+      busy = ''
+    }
+  }
+
   async function removeCard(target) {
     busy = 'remove:' + target
     try {
@@ -94,7 +132,7 @@
     <div>
       <h1 class="text-2xl font-semibold">Re-write to</h1>
       <p class="text-sm text-slate-400">
-        Migrate to a more optimized language or tool. Context Forge only offers upgrades over the stack you already use — never a downgrade. It plans; it rewrites no code.
+        Migrate to a more optimized language or tool. Context Forge only offers upgrades over the stack you already use — never a downgrade. Hand a card to an AI and it is queued to recreate the project into a <strong>new folder</strong>; the original is never edited. It plans; it rewrites no code.
       </p>
     </div>
     <button class="btn btn-ghost text-xs" onclick={load} disabled={loading}>Refresh</button>
@@ -202,8 +240,13 @@
     <section class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-400">Migration board</h2>
-        <span class="text-xs text-slate-500">Drag a card between columns, or use its dropdown.</span>
+        <span class="text-xs text-slate-500">Hand a card to an AI to queue the rewrite; it recreates the project in a new folder.</span>
       </div>
+      {#if queued.length > 0}
+        <p class="rounded-xl border border-brand-500/30 bg-brand-500/10 p-3 text-xs text-slate-300">
+          🤖 {queued.length} card{queued.length === 1 ? '' : 's'} queued for an AI: {queued.map((c) => `${targetInfo(c.target).label} → ${agentLabel(c.agent)}`).join(', ')}
+        </p>
+      {/if}
       <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {#each data.board.columns as col (col.id)}
           <div
@@ -234,6 +277,45 @@
                   <span class="chip">tier {t.level}</span>
                 </div>
                 {#if card.note}<p class="mt-2 text-xs text-slate-400">{card.note}</p>{/if}
+
+                {#if card.agent}
+                  <!-- An AI holds this card: show the agent and its queued work state. -->
+                  <div class="mt-2 flex flex-wrap items-center gap-1">
+                    <span class={card.state === 'done' ? 'chip chip-success' : 'chip'}>🤖 {agentLabel(card.agent)}</span>
+                    <span class="chip">{card.state || 'queued'}</span>
+                  </div>
+                  {#if card.outDir}
+                    <p class="mt-1 break-all text-[11px] text-slate-500">new folder: <code class="rounded bg-slate-700/40 px-1">{card.outDir}</code></p>
+                  {/if}
+                  <select
+                    class="field mt-2 py-1 text-xs"
+                    value={card.state || 'queued'}
+                    onchange={(e) => setCardState(card.target, e.currentTarget.value)}
+                    disabled={busy === 'state:' + card.target}
+                  >
+                    <option value="queued">queued</option>
+                    <option value="running">running</option>
+                    <option value="done">done</option>
+                  </select>
+                {:else}
+                  <!-- Not handed off yet: queue it for an AI. -->
+                  <div class="mt-2 flex items-center gap-1">
+                    <select
+                      class="field flex-1 py-1 text-xs"
+                      value={agentChoice}
+                      onchange={(e) => (agentChoice = e.currentTarget.value)}
+                      disabled={busy === 'handoff:' + card.target}
+                    >
+                      {#each data.agents as a (a.id)}
+                        <option value={a.id}>{a.label}{a.present ? ' ✓' : ''}</option>
+                      {/each}
+                    </select>
+                    <button class="btn btn-primary text-xs" onclick={() => handoffCard(card.target)} disabled={busy === 'handoff:' + card.target}>
+                      {busy === 'handoff:' + card.target ? 'Queueing…' : 'Hand to AI'}
+                    </button>
+                  </div>
+                {/if}
+
                 <select
                   class="field mt-2 py-1 text-xs"
                   value={col.id}
@@ -267,6 +349,13 @@
                 <span class="text-xs text-slate-400">{p.target.area} · {p.target.toolchain}</span>
               </div>
               {#if p.note}<p class="mt-1 text-xs text-slate-400">{p.note}</p>{/if}
+              {#if p.agent}
+                <p class="mt-1 flex flex-wrap items-center gap-1 text-xs text-slate-400">
+                  <span class="chip">🤖 {agentLabel(p.agent)}</span>
+                  <span class="chip">{p.state || 'queued'}</span>
+                  {#if p.outDir}<span>recreates into <code class="rounded bg-slate-700/40 px-1">{p.outDir}</code></span>{/if}
+                </p>
+              {/if}
               <div class="mt-2 flex flex-wrap gap-1">
                 {#each p.steps as step (step)}<span class="chip">{step}</span>{/each}
               </div>
@@ -274,7 +363,7 @@
           {/each}
         </ul>
         <p class="text-xs text-slate-500">
-          The board is stored in the project at <code class="rounded bg-slate-700/40 px-1">.ai-context/rewrite/</code> — the same file the CLI reads. Nothing is rewritten or executed.
+          The board is stored in the project at <code class="rounded bg-slate-700/40 px-1">.ai-context/rewrite/</code> — the same file the CLI reads. A hand-off scaffolds the recreated project into a new folder under <code class="rounded bg-slate-700/40 px-1">.ai-context/rewrite/out/</code>; the source project is never edited, and nothing is executed.
         </p>
       </section>
     {/if}

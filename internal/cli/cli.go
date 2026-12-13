@@ -58,7 +58,7 @@ Usage:
   ctxforge setup [--agent NAME] [DIRECTORY]
   ctxforge analyze [--agent NAME] [--model MODEL] [--effort LEVEL] [--yes] [DIRECTORY]
   ctxforge questions list|show|add|answer ... [DIRECTORY]
-  ctxforge rewrite catalog|suggest|board|plan|add|move|remove ... [DIRECTORY]
+  ctxforge rewrite catalog|suggest|board|plan|add|move|handoff|state|remove ... [DIRECTORY]
   ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]
   ctxforge history [--format json|text] [--max-commits N] [DIRECTORY]
   ctxforge search --query TEXT [--limit N] [--cache FILE] [--git] [DIRECTORY]
@@ -84,7 +84,9 @@ analysis raises them and the user answers them (CLI and the tooling UI share the
 same files). Extract reports language-neutral project facts as JSON for the skill to cite.
 Rewrite plans a migration to an optimized stack: it only offers upgrades over
 the detected stack and never proposes a downgrade. It records a Kanban board
-under .ai-context/rewrite/ and rewrites no code.
+under .ai-context/rewrite/ and rewrites no code. Handing a card off to an AI
+scaffolds the new project into a fresh folder under .ai-context/rewrite/out/ and
+never edits the source project.
 Search ranks files by lexical similarity and caches the index locally; --git
 nudges the ranking with local history.
 Pack writes one bounded context document; it runs no project code.
@@ -1584,7 +1586,7 @@ func questionsCommand(args []string, out, errOut io.Writer) int {
 
 func rewriteCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rewrite catalog | suggest [DIRECTORY] | board [DIRECTORY] | plan [DIRECTORY] | add --target ID [--column ID] [--note TEXT] [DIRECTORY] | move --target ID --column ID [DIRECTORY] | remove --target ID [DIRECTORY]")
+		fmt.Fprintln(errOut, "Usage: ctxforge rewrite catalog | suggest [DIRECTORY] | board [DIRECTORY] | plan [DIRECTORY] | add --target ID [--column ID] [--note TEXT] [DIRECTORY] | move --target ID --column ID [DIRECTORY] | handoff --target ID --agent NAME [DIRECTORY] | state --target ID --state queued|running|done [DIRECTORY] | remove --target ID [DIRECTORY]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -1712,6 +1714,50 @@ func rewriteCommand(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(out, "Moved %s to %s\n", *target, *column)
+		return 0
+	case "handoff":
+		flags := flag.NewFlagSet("rewrite handoff", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already on the board")
+		agent := flags.String("agent", "", "AI agent to hand the rewrite to")
+		root, code := parseRoot("handoff", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *agent == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite handoff --target ID --agent NAME [DIRECTORY]")
+			return 2
+		}
+		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		_, sc, err := rewrite.Handoff(root, facts, *target, *agent)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Handed %s off to %s; recreating into %s\n", *target, *agent, sc.Rel)
+		return 0
+	case "state":
+		flags := flag.NewFlagSet("rewrite state", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		target := flags.String("target", "", "target id already handed off")
+		state := flags.String("state", "", "queued, running or done")
+		root, code := parseRoot("state", flags)
+		if code >= 0 {
+			return code
+		}
+		if *target == "" || *state == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite state --target ID --state queued|running|done [DIRECTORY]")
+			return 2
+		}
+		if _, err := rewrite.SetState(root, *target, *state); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Set %s to %s\n", *target, *state)
 		return 0
 	case "remove":
 		flags := flag.NewFlagSet("rewrite remove", flag.ContinueOnError)

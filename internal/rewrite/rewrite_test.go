@@ -3,6 +3,7 @@ package rewrite
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tsiract/ctxforge/internal/extract"
@@ -112,5 +113,81 @@ func TestLoadMissingDirectoryGivesEmptyBoard(t *testing.T) {
 	}
 	if len(b.Columns) != len(defaultColumns) {
 		t.Fatalf("an empty board should have the default columns, got %d", len(b.Columns))
+	}
+}
+
+// A hand-off queues the card for an AI, moves it to "doing" and scaffolds a
+// brand-new output folder. It must never write into the source project.
+func TestHandoffScaffoldsNewFolder(t *testing.T) {
+	root := t.TempDir()
+	sentinel := filepath.Join(root, "app.go")
+	if err := os.WriteFile(sentinel, []byte("package main\n"), 0o600); err != nil {
+		t.Fatalf("seed source: %v", err)
+	}
+	if _, err := AddCard(root, goBackend(), ColumnPlanned, "rust", ""); err != nil {
+		t.Fatalf("add rust: %v", err)
+	}
+	board, sc, err := Handoff(root, goBackend(), "rust", "claude")
+	if err != nil {
+		t.Fatalf("handoff: %v", err)
+	}
+	if findCard(board, "rust") != ColumnDoing {
+		t.Fatalf("a handed-off card should move to %s, got %s", ColumnDoing, findCard(board, "rust"))
+	}
+	card, _ := cardByTarget(board, "rust")
+	if card.Agent != "claude" || card.State != StateQueued {
+		t.Fatalf("card should be queued for claude, got agent=%q state=%q", card.Agent, card.State)
+	}
+	for _, name := range []string{briefFile, manifestFile} {
+		if _, err := os.Stat(filepath.Join(sc.Dir, name)); err != nil {
+			t.Fatalf("scaffold missing %s: %v", name, err)
+		}
+	}
+	// The recreated project is a new folder; the source is untouched.
+	if sc.Dir == root || !strings.HasPrefix(sc.Rel, filepath.Join(".ai-context", DirName, outDirName)) {
+		t.Fatalf("output must be a fresh folder, got %q", sc.Rel)
+	}
+	if _, err := os.Stat(filepath.Join(sc.Dir, "app.go")); err == nil {
+		t.Fatalf("the scaffold must not copy source files")
+	}
+	if _, _, err := Handoff(root, goBackend(), "rust", "codex"); err == nil {
+		t.Fatalf("a card may be handed off only once")
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("the source project must be left intact: %v", err)
+	}
+}
+
+func TestSetStateRequiresHandoff(t *testing.T) {
+	root := t.TempDir()
+	if _, err := AddCard(root, goBackend(), ColumnProposed, "rust", ""); err != nil {
+		t.Fatalf("add rust: %v", err)
+	}
+	if _, err := SetState(root, "rust", StateRunning); err == nil {
+		t.Fatalf("setting state before a hand-off must fail")
+	}
+	if _, _, err := Handoff(root, goBackend(), "rust", "claude"); err != nil {
+		t.Fatalf("handoff: %v", err)
+	}
+	b, err := SetState(root, "rust", StateRunning)
+	if err != nil {
+		t.Fatalf("set state: %v", err)
+	}
+	if card, _ := cardByTarget(b, "rust"); card.State != StateRunning {
+		t.Fatalf("state should be %s, got %s", StateRunning, card.State)
+	}
+	if _, err := SetState(root, "rust", "bogus"); err == nil {
+		t.Fatalf("an unknown state must fail")
+	}
+}
+
+func TestHandoffRefusesDowngrade(t *testing.T) {
+	root := t.TempDir()
+	if _, err := AddCard(root, goBackend(), ColumnProposed, "rust", ""); err != nil {
+		t.Fatalf("add rust: %v", err)
+	}
+	// Go is blocked for a Go project, so it can never be handed off.
+	if _, _, err := Handoff(root, goBackend(), "go", "claude"); err == nil {
+		t.Fatalf("handing off a downgrade must fail")
 	}
 }

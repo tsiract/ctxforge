@@ -34,6 +34,8 @@ var eventKinds = []string{
 	"question.answer",
 	"rewrite.add",
 	"rewrite.move",
+	"rewrite.handoff",
+	"rewrite.state",
 	"rewrite.remove",
 	"skill.save",
 	"skill.delete",

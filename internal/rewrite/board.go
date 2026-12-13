@@ -17,12 +17,20 @@ const DirName = "rewrite"
 const boardFile = "board.json"
 
 // The default columns, in board order. A card moves between them as the user
-// plans the migration: propose a target, plan it, start it, finish it.
+// plans the migration: propose a target, plan it, hand it to an AI, finish it.
 const (
 	ColumnProposed = "proposed"
 	ColumnPlanned  = "planned"
 	ColumnDoing    = "doing"
 	ColumnDone     = "done"
+)
+
+// Card AI-work states, mirroring the process ledger. A card handed to an AI is
+// queued until the AI starts, then running, then done.
+const (
+	StateQueued  = "queued"
+	StateRunning = "running"
+	StateDone    = "done"
 )
 
 var defaultColumns = []Column{
@@ -33,10 +41,15 @@ var defaultColumns = []Column{
 }
 
 // Card is one offered target placed on the board. The card is the migration,
-// identified by the target id, so a target appears at most once.
+// identified by the target id, so a target appears at most once. When a card is
+// handed to an AI agent it carries that agent and its work state, so the board
+// shows the queued work the AI will pick up.
 type Card struct {
 	Target  string `json:"target"`
 	Note    string `json:"note,omitempty"`
+	Agent   string `json:"agent,omitempty"`  // the AI agent the card is handed to
+	State   string `json:"state,omitempty"`  // queued | running | done
+	OutDir  string `json:"outDir,omitempty"` // the new folder the rewrite builds into
 	Updated string `json:"updated,omitempty"`
 }
 
@@ -227,17 +240,107 @@ func RemoveCard(root, targetID string) (Board, error) {
 	return b, save(root, b)
 }
 
+// Handoff assigns a card to an AI agent and scaffolds the new project folder
+// the agent builds into. It enforces the same upgrade rule as AddCard and never
+// edits the source project: the recreation is created in a new folder only, and
+// the card moves to the "doing" column carrying the agent and a queued state.
+func Handoff(root string, f extract.Facts, targetID, agent string) (Board, Scaffold, error) {
+	t, ok := TargetByID(strings.TrimSpace(targetID))
+	if !ok {
+		return Board{}, Scaffold{}, fmt.Errorf("unknown target %q", targetID)
+	}
+	offer, ok := offerFor(f, t.ID)
+	if !ok {
+		return Board{}, Scaffold{}, fmt.Errorf("%s is not offered: the project already meets or beats it in that area", t.Label)
+	}
+	agent = strings.TrimSpace(agent)
+	if agent == "" {
+		return Board{}, Scaffold{}, fmt.Errorf("an AI agent is required to hand %s off", t.Label)
+	}
+	b, err := Load(root)
+	if err != nil {
+		return Board{}, Scaffold{}, err
+	}
+	cur, ok := cardByTarget(b, t.ID)
+	if !ok {
+		return Board{}, Scaffold{}, fmt.Errorf("%s is not on the board; add it before handing it off", t.Label)
+	}
+	if cur.Agent != "" {
+		return Board{}, Scaffold{}, fmt.Errorf("%s is already handed off to %s", t.Label, cur.Agent)
+	}
+	sc, err := newScaffold(root, f, t, agent, offer.Reason)
+	if err != nil {
+		return Board{}, Scaffold{}, err
+	}
+	cur.Agent = agent
+	cur.State = StateQueued
+	cur.OutDir = sc.Rel
+	cur.Updated = now()
+	for i := range b.Columns {
+		kept := b.Columns[i].Cards[:0]
+		for _, c := range b.Columns[i].Cards {
+			if c.Target != t.ID {
+				kept = append(kept, c)
+			}
+		}
+		b.Columns[i].Cards = kept
+	}
+	for i := range b.Columns {
+		if b.Columns[i].ID == ColumnDoing {
+			b.Columns[i].Cards = append(b.Columns[i].Cards, cur)
+		}
+	}
+	return b, sc, save(root, b)
+}
+
+// SetState advances a handed-off card's AI-work state (queued, running, done).
+// It refuses a state change on a card that was never handed off, so the board
+// only shows queued work for an agent that actually holds the card.
+func SetState(root, targetID, state string) (Board, error) {
+	state = strings.TrimSpace(state)
+	switch state {
+	case StateQueued, StateRunning, StateDone:
+	default:
+		return Board{}, fmt.Errorf("unknown state %q (want queued, running or done)", state)
+	}
+	b, err := Load(root)
+	if err != nil {
+		return Board{}, err
+	}
+	if _, ok := cardByTarget(b, targetID); !ok {
+		return Board{}, fmt.Errorf("%s is not on the board", targetID)
+	}
+	for i := range b.Columns {
+		for j := range b.Columns[i].Cards {
+			c := &b.Columns[i].Cards[j]
+			if c.Target != targetID {
+				continue
+			}
+			if c.Agent == "" {
+				return Board{}, fmt.Errorf("%s has not been handed off to an AI yet", targetID)
+			}
+			c.State = state
+			c.Updated = now()
+		}
+	}
+	return b, save(root, b)
+}
+
 // PlanEntry is one migration the board records: its column, the target, the
 // note and the parts of the app the target would own.
 type PlanEntry struct {
 	Column string   `json:"column"`
 	Target Target   `json:"target"`
 	Note   string   `json:"note,omitempty"`
+	Agent  string   `json:"agent,omitempty"`
+	State  string   `json:"state,omitempty"`
+	OutDir string   `json:"outDir,omitempty"`
 	Steps  []string `json:"steps"`
 }
 
 // Plan is a plan of record for the board, ordered by column then target. It
-// lists what would be rewritten and where; it is not code and nothing runs.
+// lists what would be rewritten, where it is built and who it is handed to; it
+// is not code and nothing runs.
 func Plan(b Board) []PlanEntry {
 	out := []PlanEntry{}
 	for _, col := range b.Columns {
@@ -246,7 +349,7 @@ func Plan(b Board) []PlanEntry {
 			if !ok {
 				continue
 			}
-			out = append(out, PlanEntry{Column: col.Title, Target: t, Note: card.Note, Steps: t.Parts})
+			out = append(out, PlanEntry{Column: col.Title, Target: t, Note: card.Note, Agent: card.Agent, State: card.State, OutDir: card.OutDir, Steps: t.Parts})
 		}
 	}
 	return out
@@ -261,6 +364,17 @@ func findCard(b Board, target string) string {
 		}
 	}
 	return ""
+}
+
+func cardByTarget(b Board, target string) (Card, bool) {
+	for _, c := range b.Columns {
+		for _, card := range c.Cards {
+			if card.Target == target {
+				return card, true
+			}
+		}
+	}
+	return Card{}, false
 }
 
 func hasColumn(b Board, id string) bool {
