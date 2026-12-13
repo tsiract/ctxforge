@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tsiract/ctxforge/internal/mcpserver"
 	"github.com/tsiract/ctxforge/internal/rag"
 	"github.com/tsiract/ctxforge/internal/store"
 	"github.com/tsiract/ctxforge/internal/webui"
@@ -59,6 +60,7 @@ type Server struct {
 	apiKey   string
 	store    *store.Store
 	pipeline *rag.Pipeline
+	mcp      *mcpserver.Server
 	dist     fs.FS
 
 	mu       sync.Mutex
@@ -85,9 +87,18 @@ func New(cfg Config) (*Server, error) {
 			ollamaURL = v
 		}
 	}
-	host, _, err := net.SplitHostPort(cfg.Addr)
+	host, port, err := net.SplitHostPort(cfg.Addr)
 	if err != nil {
 		host = cfg.Addr
+		port = ""
+	}
+	mcpHost := host
+	if mcpHost == "" || mcpHost == "0.0.0.0" || mcpHost == "::" {
+		mcpHost = "127.0.0.1"
+	}
+	mcpBase := "http://" + mcpHost
+	if port != "" {
+		mcpBase += ":" + port
 	}
 	s := &Server{
 		root:     cfg.Root,
@@ -98,6 +109,11 @@ func New(cfg Config) (*Server, error) {
 		apiKey:   cfg.APIKey,
 		store:    st,
 		pipeline: rag.NewPipeline(ollamaURL),
+		mcp: mcpserver.NewWithStore(st, mcpserver.Config{
+			OllamaURL: ollamaURL,
+			APIBase:   mcpBase,
+			Root:      cfg.Root,
+		}),
 		dist:     dist,
 		sessions: map[string]time.Time{},
 	}
@@ -196,6 +212,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/tickets", s.bearer(s.handleV1Tickets))
 	mux.HandleFunc("POST /v1/search", s.bearer(s.handleV1Search))
 	mux.HandleFunc("POST /v1/index", s.bearer(s.handleV1Index))
+
+	// MCP over the Streamable HTTP transport, so one `ctxforge serve` covers the
+	// UI, /api, /v1 and MCP. It shares the store and is guarded by the same
+	// bearer key as /v1. Stdio clients still register `ctxforge mcp`.
+	mux.HandleFunc("POST /mcp", s.bearer(s.mcp.HTTP))
 
 	// Everything else is the SPA.
 	mux.HandleFunc("/", s.serveUI)

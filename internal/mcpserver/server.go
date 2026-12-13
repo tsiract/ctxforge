@@ -1,8 +1,11 @@
-// Package mcpserver implements a Model Context Protocol server over stdio.
+// Package mcpserver implements a Model Context Protocol server.
 //
 // It exposes the Context Forge knowledge store as tools so an AI assistant can
-// retrieve project context and cite it. It also documents how to call the
-// external HTTP Context API (package server) for clients that prefer HTTP.
+// retrieve project context and cite it, over two transports that share one
+// dispatcher: newline-delimited JSON-RPC over stdio (Serve) for a client that
+// launches the process, and the Streamable HTTP transport (HTTP) so a single
+// `ctxforge serve` can also answer MCP at /mcp. It also documents how to call
+// the external HTTP Context API (package server) for clients that prefer HTTP.
 package mcpserver
 
 import (
@@ -11,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -41,6 +45,7 @@ type Server struct {
 	embedModel string
 	apiBase    string
 	root       string
+	ownsStore  bool
 }
 
 // New opens the store and prepares the server.
@@ -49,6 +54,19 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	s := newServer(st, cfg)
+	s.ownsStore = true
+	return s, nil
+}
+
+// NewWithStore prepares a server that shares an already-open store. The caller
+// keeps ownership: Close will not close a store it did not open, so `serve` can
+// reuse one store connection for the UI, the HTTP API and MCP at once.
+func NewWithStore(st *store.Store, cfg Config) *Server {
+	return newServer(st, cfg)
+}
+
+func newServer(st *store.Store, cfg Config) *Server {
 	ollamaURL := cfg.OllamaURL
 	if ollamaURL == "" {
 		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
@@ -72,11 +90,16 @@ func New(cfg Config) (*Server, error) {
 		embedModel: model,
 		apiBase:    strings.TrimRight(base, "/"),
 		root:       cfg.Root,
-	}, nil
+	}
 }
 
-// Close releases the store.
-func (s *Server) Close() error { return s.store.Close() }
+// Close releases the store, but only if this server opened it.
+func (s *Server) Close() error {
+	if !s.ownsStore {
+		return nil
+	}
+	return s.store.Close()
+}
 
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -122,6 +145,35 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 		}
 	}
 	return scanner.Err()
+}
+
+// HTTP serves one JSON-RPC message per POST: the MCP Streamable HTTP transport.
+// Every reply is application/json. A request without an id is a notification, so
+// it is applied and answered with 202 Accepted and no body. Requests from a
+// single client are independent, so the endpoint keeps no session state.
+func (s *Server) HTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+	if err != nil {
+		http.Error(w, "read body", http.StatusBadRequest)
+		return
+	}
+	var req request
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeRPC(w, http.StatusOK, response{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}})
+		return
+	}
+	if len(req.ID) == 0 {
+		_ = s.dispatch(req)
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	writeRPC(w, http.StatusOK, s.dispatch(req))
+}
+
+func writeRPC(w http.ResponseWriter, status int, resp response) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func (s *Server) dispatch(req request) response {

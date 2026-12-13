@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/agent"
+	"github.com/tsiract/ctxforge/internal/config"
 	"github.com/tsiract/ctxforge/internal/detection"
 	"github.com/tsiract/ctxforge/internal/externalskills"
 	extractpkg "github.com/tsiract/ctxforge/internal/extract"
@@ -77,7 +78,7 @@ Usage:
   ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag query --text TEXT [--roles ROLE,...] [--ollama URL]
   ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--store FILE] [DIRECTORY]
-  ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [DIRECTORY]
+  ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]
 
 Init installs the bundled skill in the current project. Analyze launches an agent.
 Questions stores the analysis's clarifications under .ai-context/questions/; the
@@ -94,10 +95,15 @@ Pack writes one bounded context document; it runs no project code.
 Inventory emits JSON or creates FILE without overwriting it.
 Rag indexes files, tickets and pages for retrieval (local Ollama). Ticket
 connectors label each item epic/parent/subtask so containers are distinguishable.
-Serve runs the server: the web UI, the human API and the machine Context API
-(/v1) from one process. To develop the tooling UI or build from source, use the
-Makefile (make dev, make build); this binary is the distribution artifact.
-Mcp serves the store to an MCP client over stdio for use inside an AI assistant.
+Serve runs the server: the web UI, the human API, the machine Context API (/v1)
+and MCP over HTTP (/mcp) from one process. To develop the tooling UI or build
+from source, use the Makefile (make dev, make build); this binary is the
+distribution artifact.
+Mcp serves the store to an MCP client over stdio, for a client that launches the
+process rather than dialling /mcp.
+Defaults for host and port come from the optional root config.json (see
+config.json.example); secrets and overrides come from the optional root .env
+(see .env.example). Both are gitignored, and a real environment variable wins.
 Skill prints Context Forge's own bundle. Skills lists the third-party skills and
 MCP servers Context Forge recommends instead of reimplementing (REA for a
 source-less artifact, Figma, Atlassian, GitHub) and, with suggest, detects which
@@ -112,6 +118,9 @@ func Run(args []string, out, errOut io.Writer) int {
 }
 
 func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
+	// Load the optional root .env first so tracker tokens and OLLAMA_URL are
+	// available to every command. Real environment variables win over the file.
+	config.LoadEnvFile(".")
 	if len(args) == 0 {
 		fmt.Fprint(out, help)
 		return 0
@@ -2455,13 +2464,20 @@ func firstNonEmpty(values ...string) string {
 // the machine Context API all from one process. This is the distribution entry
 // point; development (build, live-reload UI) lives in the Makefile.
 func serve(args []string, out, errOut io.Writer) int {
+	// Defaults come from the shared root config.json (gitignored), so `serve`
+	// and the Vite dev tooling bind the same port without repeating it here.
+	cfg, err := config.Load(".")
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errOut)
-	host := flags.String("host", "127.0.0.1", "bind address; any non-loopback host requires --pin and --key")
-	port := flags.Int("port", 7717, "bind port")
+	host := flags.String("host", cfg.Host, "bind address; any non-loopback host requires --pin and --key")
+	port := flags.Int("port", cfg.Port, "bind port")
 	pin := flags.String("pin", "", "temporary UI PIN, required for non-loopback hosts")
 	key := flags.String("key", "", "machine API bearer key, required for non-loopback hosts")
-	ollama := flags.String("ollama", "", "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--pin PIN] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
@@ -2526,6 +2542,7 @@ func serve(args []string, out, errOut io.Writer) int {
 	}
 	fmt.Fprintf(out, "Context Forge UI: %s%s\n", base, exposed)
 	fmt.Fprintf(out, "Context API: %s/v1\n", base)
+	fmt.Fprintf(out, "MCP (HTTP): %s/mcp\n", base)
 	fmt.Fprintf(out, "Project root: %s\n", root)
 	fmt.Fprintf(out, "Knowledge store: %s\n", storePath)
 	if !loopback {
@@ -2556,11 +2573,18 @@ func serve(args []string, out, errOut io.Writer) int {
 
 // mcp serves the knowledge store to an MCP client over stdio.
 func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
+	// The advertised Context API base defaults to the shared config.json address
+	// so the stdio server points clients at the same `ctxforge serve` instance.
+	cfg, err := config.Load(".")
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	apiBase := flags.String("api", "", "Context API base URL advertised to clients (default http://127.0.0.1:7717)")
-	ollama := flags.String("ollama", "", "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	apiBase := flags.String("api", cfg.BaseURL(), "Context API base URL advertised to clients")
+	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]")
