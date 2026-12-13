@@ -298,6 +298,17 @@ func TestMoreSeeMarkerBranches(t *testing.T) {
 		{"infra/main.tf", "main.tf", ".tf", "terraform"},
 		{".github/workflows/ci.yml", "ci.yml", ".yml", "ci-github"},
 		{".gitlab-ci.yml", ".gitlab-ci.yml", ".yml", "ci-gitlab"},
+		{"App.deps.json", "App.deps.json", ".json", "dotnet"},
+		{"App.runtimeconfig.json", "App.runtimeconfig.json", ".json", "dotnet"},
+		{"game_scarlett_master.exe", "game_scarlett_master.exe", ".exe", "xbox-series"},
+		{"app.exe", "app.exe", ".exe", "native-binary"},
+		{"libfoo.so", "libfoo.so", ".so", "native-binary"},
+		{"mod.wasm", "mod.wasm", ".wasm", "native-binary"},
+		{"setup.msi", "setup.msi", ".msi", "binary-package"},
+		{"pkg.apk", "pkg.apk", ".apk", "binary-package"},
+		{"common.rpf", "common.rpf", ".rpf", "game-archive"},
+		{"data.pak", "data.pak", ".pak", "game-archive"},
+		{"level.umap", "level.umap", ".umap", "game-archive"},
 	}
 	for _, c := range cases {
 		if !seeIDs(c.p, c.base, c.ext)[c.want] {
@@ -379,6 +390,7 @@ func TestMoreInferPurposeBranches(t *testing.T) {
 		{"library-or-service", Facts{Platforms: []Platform{{Kind: "library-or-service"}}, Languages: []Count{{Name: "Go", Count: 1}}}, nil, "library-or-service"},
 		{"infrastructure", Facts{Platforms: []Platform{{Kind: "deployment"}}, Languages: []Count{{Name: "Go", Count: 1}}}, nil, "infrastructure"},
 		{"single-web-with-lib", Facts{Platforms: []Platform{{Kind: "web-application"}}, Languages: []Count{{Name: "Go", Count: 1}}}, map[string][]string{"library": {"package.json"}}, "web-application"},
+		{"binary-artifact", Facts{Platforms: []Platform{{Kind: "binary-artifact"}}, Languages: []Count{{Name: "C++", Count: 1}}}, nil, "binary-artifact"},
 		{"unknown-code", Facts{Languages: []Count{{Name: "Go", Count: 1}}, Manifests: []Manifest{{Path: "a", Kind: "x"}, {Path: "b", Kind: "y"}, {Path: "c", Kind: "z"}, {Path: "d", Kind: "w"}}}, nil, "unknown"},
 		{"unknown-empty", Facts{}, nil, "unknown"},
 	}

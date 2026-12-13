@@ -395,6 +395,12 @@ func inferPurpose(f Facts, c *collector) Purpose {
 			Kind: shapes[0], Confidence: confidenceOf(shapes, high),
 			Reasons: []string{"platform kind " + shapes[0] + " reported by extract", code()},
 		}
+	case kinds["binary-artifact"]:
+		return Purpose{
+			Kind: "binary-artifact", Confidence: "medium",
+			Reasons:     []string{"only compiled or packaged artifacts were found; no source is present", code()},
+			Limitations: []string{"A rebuild must come from disassembly, metadata and runtime observation; the artifact may target another platform and the original source is unavailable."},
+		}
 	case codeFiles > 0:
 		return Purpose{
 			Kind: "unknown", Confidence: "low",

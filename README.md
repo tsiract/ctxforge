@@ -50,8 +50,9 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 
 ## Core Features
 
-- **Reverse-engineering pattern (REA-aligned)**: every claim is labeled observed, inferred or unknown; a finding ledger and an index/wiring layer let an AI trace any statement to its evidence and never guess.
+- **Reverse-engineering pattern (REA-aligned)**: every claim is labeled observed, inferred or unknown; a finding ledger and an index/wiring layer let an AI trace any statement to its evidence and never guess. It covers a source repository or a **shipped build with no source** — executables, libraries, installers and game archives — which routes to disassembly, metadata and runtime observation, including bringing an **Xbox Series title to PC** through a compatibility layer such as LarpCity.
 - **Project Facts**: deterministic extraction of languages, frameworks, and manifests.
+- **Source-less artifacts**: when only binaries are present, `extract` recognizes compiled executables and libraries, installers and packed game archives (and an Xbox Series `game_scarlett_master.exe`), reports a `binary-artifact` purpose, and routes the skill to the source-less procedure instead of failing.
 - **Lexical Search**: model-less, local ranking of files by similarity.
 - **Git-aware history**: reads commits with a bundled Go Git library (no external `git`, read-only) to record when files were created, changed or deleted, and boosts active files.
 - **RAG System**: multi-modal (PDF, Image OCR) vector retrieval with role-based scoping.

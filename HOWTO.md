@@ -200,11 +200,11 @@ This is the migration case. The work starts with orientation, not documents.
 
 ### Game
 
-**Detected.** `project.godot` gives `godot` with kind `game`. `ProjectSettings/ProjectVersion.txt` or a `*.unity` scene gives `unity`. A `*.uproject` or `*.uplugin` gives `unreal`. A game folder with scenes and assets but no engine marker gives no `game` kind; the AI must confirm the engine from documentation.
+**Detected.** `project.godot` gives `godot` with kind `game`. `ProjectSettings/ProjectVersion.txt` or a `*.unity` scene gives `unity`. A `*.uproject` or `*.uplugin` gives `unreal`. An entry executable named `game_scarlett_master.exe` gives `xbox-series` with kind `game`. A game folder with scenes and assets but no engine marker gives no `game` kind; the AI must confirm the engine from documentation.
 
 **Workflow.** `game-projects`.
 
-**AI steps.** Write game states and transitions, rules for win and loss, score and progression, input behavior, save format and versioning, and the authority model for online play. For Unity, record the engine version and whether the shipped build is Mono or IL2CPP. For Unreal, record the engine association, the module list and where assets live. Acceptance scenarios must cover one full session from start to failure.
+**AI steps.** Write game states and transitions, rules for win and loss, score and progression, input behavior, save format and versioning, and the authority model for online play. For Unity, record the engine version and whether the shipped build is Mono or IL2CPP. For Unreal, record the engine association, the module list and where assets live. For an Xbox Series build run through a D3D12 compatibility layer such as LarpCity, record the layer and its version and the save container, and take gameplay rules from observation, never from the disassembly. Acceptance scenarios must cover one full session from start to failure.
 
 **Not done by the tool.** The tool does not open scenes, run the engine or measure frame rate.
 
@@ -227,6 +227,50 @@ This is the migration case. The work starts with orientation, not documents.
 **AI steps.** For Qt, read the qmake project or the CMake target that calls `find_package(Qt…)`, the `.qrc` resources, the `.ui` forms and the `qml/` modules; record which target ships and how each screen behaves. For .NET, read the solution and each project's `TargetFramework` and `PackageReference`; a managed assembly gives type, method and resource metadata, not runtime behavior. Record local files, settings, migrations and update behavior either way.
 
 **Not done by the tool.** The tool does not run the app, resolve the full dependency graph or read a decompiled method body.
+
+## What it does: a binary with no source (games reverse, Xbox to PC)
+
+When a desktop or server app, or a game, arrives as a **shipped build with no
+source** — a vendor drop, or a console title you bring to PC — there is nothing to
+read as code. The skill still applies: the rebuild comes from disassembly,
+metadata and runtime observation.
+
+**Detected.** `extract` records only the artifact names and reports the
+`binary-artifact` purpose. A lone executable or library (`.exe`, `.dll`, `.so`,
+`.dylib`, `.wasm`) gives `native-binary`; an installer or bundle (`.msi`, `.dmg`,
+`.appx`, `.apk`) gives `binary-package`; a packed game archive (`.rpf`, `.pak`,
+`.uasset`, `.umap`) gives `game-archive`; an Xbox Series entry executable named
+`game_scarlett_master.exe` gives `xbox-series` (kind `game`). `extract` does not
+read the bytes — the name is a routing hint, not observed behavior.
+
+**Workflow.** `game-projects` for a game, `desktop-apps` for an application, plus
+`references/17-reverse-engineering-pattern.md` for the source-less procedure.
+
+**AI steps.**
+1. Confirm which artifact is the entry point. Unpack an installer to a bounded
+   member inventory; disassemble or inspect metadata of an executable.
+2. Cite offsets and SHA-256 for static facts; get behavior from runtime
+   observation the user approves. Never present a static reading as behavior.
+3. Write the same document set — capabilities, rules, state, contracts, failure
+   behavior — marking each claim observed / inferred / unknown.
+
+**LarpCity (Xbox Series to PC).** An Xbox Series title comes as an unpacked game
+folder holding `game_scarlett_master.exe`, the `.rpf` archives (`appdata0.rpf`,
+`common.rpf`, `levels.rpf`, …) and `data\ttdb\graphics\ttdb_graphics.ttpf`.
+**LarpCity** (`github.com/larpcity/larp`, a modified **VIctory** build) is a
+**D3D12 compatibility layer**, not an emulator: it answers the title's OS and
+runtime calls and translates D3D12, shaders, audio and input to PC equivalents,
+running your own files natively on Windows or Linux/Proton. Record the layer and
+its version (for example `v1.2.4`) as an external tool, note that it ships no
+game files, and record the save container under `data\7952987A\` (`saves\` and
+`storage\`, default `%LOCALAPPDATA%\larp\data\7952987A\`) for save migration.
+LarpCity is distinct from the other forks (`larp-amd`, `VIda-LARP`,
+`larp-amd-linux`, `Darner`, and CNF's original larp).
+
+**Not done by the tool.** `ctxforge` never runs or reads the artifact. Disassembly,
+unpacking and runtime observation need external tools the user approves. The
+`bin\` and `obj\` folders are skipped, so a build output nested there is not
+scanned.
 
 ## What it does: a Node.js or Bun backend, an AWS Lambda function
 
@@ -283,6 +327,8 @@ These tools are **not** repository folders. The tool has no way to read them, an
 | Mobile and desktop apps, games | Yes | `mobile-apps`, `desktop-apps`, `game-projects` |
 | Qt and .NET desktop apps | Yes | `desktop-apps`; `extract` reports the `qt` and `dotnet` markers |
 | Unity and Unreal games | Yes | `game-projects`; `extract` reports the `unity` and `unreal` markers |
+| A shipped binary with no source | Yes | `extract` reports the `binary-artifact` purpose; the source-less route is in `references/17` |
+| An Xbox Series title brought to PC (LarpCity) | Yes | `game-projects`; `extract` reports `xbox-series`; the layer is recorded as an external tool |
 | Figma, Jira, Trello, Confluence | Partly | `design-trackers-and-knowledge-tools`; the AI needs access that you give it |
 | A project nobody on the team knows | Yes | `unfamiliar-codebase-orientation`, plus `search` and `pack` |
 | A project with no code, only documents | Yes | `onboarding` and `clarification-interview`; all claims stay documented |
@@ -366,6 +412,7 @@ missing feature is never mistaken for a bug.
 - Search and pack are lexical: they match words, identifiers and paths, not meaning. A relevant file that uses different words ranks low.
 - There is no model-based semantic search. The concept lexicon only covers curated synonyms; real semantic matching needs a model, a download or an API, which this tool deliberately avoids **(out of scope)**.
 - Design, tracker and wiki tools (Figma, Jira, Trello, Confluence) are recorded as reference files only. `extract` does not read their content; the skill tells the agent to use an export or a connected app that you allow **(out of scope)**.
+- Compiled and packaged artifacts (executables, libraries, installers, game archives) are recorded by file name only; `extract` does not read their bytes, so an artifact id (`native-binary`, `binary-package`, `game-archive`, `xbox-series`) is a routing hint for disassembly or extraction, not observed behavior. A folder with only artifacts reports the `binary-artifact` purpose. Build outputs under `bin\` and `obj\` are skipped, so nested binaries are not counted.
 
 **AI client integration**
 

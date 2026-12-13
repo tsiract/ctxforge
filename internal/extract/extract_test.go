@@ -286,3 +286,56 @@ func TestExtractRejectsMissingRoot(t *testing.T) {
 		t.Fatal("expected error for absent root")
 	}
 }
+
+func TestExtractBinariesOnlyRoutesToBinaryArtifact(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "app.exe", "MZ")
+	write(t, root, "libcore.so", "\x7fELF")
+	write(t, root, "data.pak", "PAK")
+	f, err := Extract(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := platformIDs(f)
+	for _, id := range []string{"native-binary", "game-archive"} {
+		if _, ok := ids[id]; !ok {
+			t.Errorf("missing platform %s; got %v", id, ids)
+		}
+	}
+	if f.Purpose.Kind != "binary-artifact" {
+		t.Errorf("expected a binary-artifact purpose, got %+v", f.Purpose)
+	}
+}
+
+func TestExtractXboxSeriesGameBuild(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "game_scarlett_master.exe", "MZ")
+	write(t, root, "common.rpf", "RPF")
+	f, err := Extract(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := platformIDs(f)
+	if _, ok := ids["xbox-series"]; !ok {
+		t.Errorf("missing xbox-series platform; got %v", ids)
+	}
+	if ids["xbox-series"].Kind != "game" {
+		t.Errorf("unexpected kind %q", ids["xbox-series"].Kind)
+	}
+	if f.Purpose.Kind != "game" {
+		t.Errorf("expected a game purpose, got %+v", f.Purpose)
+	}
+}
+
+func TestExtractManagedRuntimeDescriptor(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "App/App.deps.json", "{}\n")
+	write(t, root, "App/App.runtimeconfig.json", "{}\n")
+	f, err := Extract(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := platformIDs(f)["dotnet"]; !ok {
+		t.Errorf("expected a dotnet platform; got %v", f.Platforms)
+	}
+}

@@ -15,6 +15,10 @@ The reading order above holds; only the evidence set changes.
 - **Qt** — read the qmake `.pro`/`.pri` project or the CMake target that calls `find_package(Qt…)`, the `*.qrc` resource files, the `*.ui` forms and the `qml/` modules. The project names the modules and targets; it does not prove which target ships or how a widget or QML binding behaves.
 - **.NET** — read the `.sln` and each `*.csproj`/`*.fsproj` for `TargetFramework` and `PackageReference`, and treat a managed PE (`*.dll`/`*.exe`) as metadata and CIL. A framework reference such as `Microsoft.WindowsDesktop.App.WPF` says which desktop stack is intended, not that every window is reachable.
 
+## Shipped build with no source
+
+When `ctxforge extract` finds only compiled artifacts — it reports the `binary-artifact` purpose, with `native-binary` for an executable or library and `binary-package` for an installer or bundle — there is no project file or source to read. Unpack an installer to a bounded member inventory; for an executable, inspect metadata and disassemble, and treat a `.deps.json`/`.runtimeconfig.json` beside a managed assembly as evidence of a .NET host. The rebuild then comes from disassembly, metadata and runtime observation, with every unresolved unknown stated. Follow `references/17-reverse-engineering-pattern.md`. Never run the artifact without the user's approval.
+
 ## Where the behavior lives
 
 1. **Window and shell.** Windows, menus, tray, keyboard shortcuts, single-instance behavior, startup arguments, auto-start.

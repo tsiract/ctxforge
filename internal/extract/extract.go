@@ -136,6 +136,7 @@ func Extract(root string, opts Options) (Facts, error) {
 			"Resolved versions come from lockfiles and pinned requirements only. They record what those files state, not what is installed, and the dependency graph and hashes are not resolved.",
 			"Workspaces come from declared globs (npm, pnpm, go.work) resolved against scanned manifests; a unit without a recognised manifest is not listed.",
 			"External tool evidence (design, tracker, wiki) is a reference file or a declared dependency. Its content is not read and is a documented claim, not observed behavior.",
+			"Compiled and packaged artifacts (executables, libraries, installers, game archives) are recorded by file name only; their bytes are not read, so an artifact is a routing hint for disassembly or extraction, not observed behavior.",
 			"Git facts (file creation and last change) are read from the local repository with go-git only; no remote is fetched and renames are attributed to the current path.",
 			"Skipped directories: .git, node_modules, vendor, Pods, build, dist, .build, target, .gradle, .next, .nuxt, .venv, venv, __pycache__, DerivedData and root .ai-context.",
 		},
@@ -687,7 +688,47 @@ func (d *detector) see(p, base, ext string) {
 		d.add("ci-github", "CI pipeline (GitHub Actions)", "deployment", "high", p)
 	case base == ".gitlab-ci.yml":
 		d.add("ci-gitlab", "CI pipeline (GitLab)", "deployment", "high", p)
+	case strings.HasSuffix(lower, ".deps.json") || strings.HasSuffix(lower, ".runtimeconfig.json"):
+		d.add("dotnet", ".NET project", "web-application", "medium", p, "managed runtime descriptor found; framework-dependent or self-contained is not proven")
+	case base == "game_scarlett_master.exe":
+		d.add("xbox-series", "Xbox Series game build", "game", "medium", p, "Scarlett executable name; a Windows compatibility layer can run it from a game the user owns")
+	case isBinaryArtifact(ext):
+		d.add("native-binary", "Compiled executable or library", "binary-artifact", "medium", p, "a compiled artifact with no source beside it; managed or native is not proven by the name, so analysis routes to disassembly or metadata inspection")
+	case isInstallablePackage(ext):
+		d.add("binary-package", "Installable package or bundle", "binary-artifact", "medium", p, "a packaged build; unpack to a bounded member inventory before analysis")
+	case isGameArchive(ext):
+		d.add("game-archive", "Game archive or asset bundle", "binary-artifact", "medium", p, "packaged game content; the archive is not read, so analysis routes to format-specific extraction")
 	}
+}
+
+// isBinaryArtifact reports whether an extension names a compiled executable or
+// library. The name alone does not settle managed versus native.
+func isBinaryArtifact(ext string) bool {
+	switch ext {
+	case ".exe", ".dll", ".so", ".dylib", ".elf", ".com", ".wasm":
+		return true
+	}
+	return false
+}
+
+// isInstallablePackage reports whether an extension names an installable
+// package or application bundle.
+func isInstallablePackage(ext string) bool {
+	switch ext {
+	case ".msi", ".dmg", ".deb", ".rpm", ".apk", ".ipa", ".appx", ".msix", ".nupkg":
+		return true
+	}
+	return false
+}
+
+// isGameArchive reports whether an extension names a packaged game archive or
+// asset bundle across common engines and consoles.
+func isGameArchive(ext string) bool {
+	switch ext {
+	case ".pak", ".rpf", ".unity3d", ".assets", ".bundle", ".pck", ".uasset", ".umap", ".wad", ".vpk":
+		return true
+	}
+	return false
 }
 
 // frameworkMarkers maps a declared npm dependency or its config to a platform.

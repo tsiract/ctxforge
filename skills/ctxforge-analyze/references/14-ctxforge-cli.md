@@ -40,7 +40,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 1. `ctxforge version` — record the tool version.
 2. `ctxforge extract` — capture facts to `.ai-context/evidence/ctxforge-extract.json` when the user approves writing there. The output file must not already exist.
-3. Read the facts. For each detected platform, choose the matching workflow. For example `laravel` → `laravel-and-php-apps`; `ios` → `mobile-apps`; a `game` kind or `unity`/`unreal` → `game-projects`; `tauri`/`desktop-app`/`qt`/`dotnet` → `desktop-apps`; `nodejs-backend`/`bun-project`/`aws-lambda`/`serverless` → `nodejs-bun-and-serverless`; `react`/`svelte`/`vue`/`front-end` → `web-front-ends`; `external_tools_evidence` not empty → `design-trackers-and-knowledge-tools`.
+3. Read the facts. For each detected platform, choose the matching workflow. For example `laravel` → `laravel-and-php-apps`; `ios` → `mobile-apps`; a `game` kind or `unity`/`unreal`/`xbox-series` → `game-projects`; `tauri`/`desktop-app`/`qt`/`dotnet` → `desktop-apps`; a `binary-artifact` purpose or a `native-binary`/`binary-package`/`game-archive` id → the platform workflow plus `references/17-reverse-engineering-pattern.md` for the source-less route; `nodejs-backend`/`bun-project`/`aws-lambda`/`serverless` → `nodejs-bun-and-serverless`; `react`/`svelte`/`vue`/`front-end` → `web-front-ends`; `external_tools_evidence` not empty → `design-trackers-and-knowledge-tools`.
 4. Use `ctxforge search` to locate the files for one capability, then `ctxforge pack` or plain reading to study them. Read `workflows/unfamiliar-codebase-orientation.md` when nobody on the team knows the code.
 5. Investigate behavior by reading code and configuration. The extract cannot see behavior.
 6. `ctxforge extract --tag <expected>` to confirm or refute a hypothesis. A missing tag is evidence of absence, not proof of a change.
@@ -50,15 +50,15 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 `classification: observed` means the tool saw these files. It does not mean the claim is verified behavior. Every `Platform` entry has:
 
-- `id` — short name, for example `laravel`, `ios`, `tauri`, `godot`, plus `unity`, `unreal`, `qt`, `dotnet`.
-- `kind` — `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `deployment`, `library-or-service`.
+- `id` — short name, for example `laravel`, `ios`, `tauri`, `godot`, plus `unity`, `unreal`, `qt`, `dotnet`, and the source-less artifact ids `native-binary`, `binary-package`, `game-archive`, `xbox-series`.
+- `kind` — `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `deployment`, `library-or-service`, `binary-artifact`.
 - `confidence` — `high` (marker file that exists only for that product), `medium` (a manifest that needs another signal), `low` (a generic manifest or file name).
 - `evidence` — the files that caused the detection, with paths from the project root.
 - `notes` — what the file does **not** prove.
 
 `frameworks` lists declared frameworks, libraries and toolchains per ecosystem (`node`, `python`, `ruby`, `php`, `go`, `rust`, `jvm`, `dotnet`, `dart`, `swift`). Each entry names the manifest that declares it and a note about what the declaration does not prove. Use it to pick the reading order, not to describe behavior.
 
-`purpose` is an inference about the project shape, with `kind`, `confidence` and `reasons`. Kinds include `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `cli-tool`, `library`, `monorepo`, `infrastructure`, `multi-platform`, `documentation-only` and `unknown`. It is a hypothesis. Test it and correct it in `product-overview.md`; never cite it as a fact.
+`purpose` is an inference about the project shape, with `kind`, `confidence` and `reasons`. Kinds include `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `cli-tool`, `library`, `monorepo`, `infrastructure`, `multi-platform`, `documentation-only`, `binary-artifact` (only compiled or packaged artifacts were found, so the rebuild is a disassembly/metadata/runtime reverse) and `unknown`. It is a hypothesis. Test it and correct it in `product-overview.md`; never cite it as a fact.
 
 `topics` gives file-name signals only. It tells you where to look, nothing more. `documents` and `config_files` are candidate reading lists. `external_tools_evidence` lists design, tracker and wiki reference files such as a design file or a tracker configuration; the tool does not read their content. `totals.truncated` means the scan stopped at `--max-files`; state that the result is partial.
 
@@ -79,6 +79,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 - `require`/`dependencies` groups give declared names only. Supported lockfiles are read for pinned versions, but resolution is bounded and transitive dependencies are best-effort.
 - Branch, tag, environment and feature-flag differences are not visible.
 - Generated and vendored trees are skipped, so code that only exists there is not counted.
+- Compiled and packaged artifacts (executables, libraries, installers, game archives) are recorded by file name only; the bytes are not read, so an artifact id is a routing hint for disassembly or extraction, not observed behavior. A folder that contains only artifacts reports the `binary-artifact` purpose.
 - Windows, Linux and macOS give the same facts. Paths are reported with `/` separators.
 - `search` similarity is lexical: shared words and identifiers only. It cannot match two files that describe the same idea in different words. Report a hit as a lead.
 - The search cache is one file, by default `.ai-context/cache/similar.json`. It holds file paths, hashes, sizes and term counts. Delete it freely; it is not evidence. Use `--no-cache` when the user does not want it written.

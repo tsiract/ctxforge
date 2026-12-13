@@ -76,6 +76,77 @@ manifest or assembly never executes the target.
 4. Cite offsets and the SHA-256; label each fact observed, derived or inferred. Do not present a guessed layout as parsed.
 5. Offer a format request with the leading bytes, the layout found and where the samples come from.
 
+## When only binaries are present (no source)
+
+`ctxforge extract` labels a folder that contains **only compiled or packaged
+artifacts** with the purpose `binary-artifact` and the notes below. `ctxforge`
+does not read the bytes; the names are a routing hint, and the honest statement
+is that **no source was found** — not that the system is unanalysable. This is the
+normal shape of a **games reverse** (a shipped title with no code beside it), a
+vendor drop of a desktop or server binary, or a console title brought to PC.
+
+| What `ctxforge` reports | `id` | What the name proves | What it does not prove |
+| --- | --- | --- | --- |
+| Compiled executable or library | `native-binary` (`.exe`, `.dll`, `.so`, `.dylib`, `.elf`, `.com`, `.wasm`) | a compiled artifact with no source beside it | managed versus native, target platform, or any behavior |
+| Installable package or bundle | `binary-package` (`.msi`, `.dmg`, `.deb`, `.rpm`, `.apk`, `.ipa`, `.appx`, `.msix`, `.nupkg`) | a packaged build | unpacked layout or contents; unpack to a bounded member inventory first |
+| Packed game archive or asset bundle | `game-archive` (`.pak`, `.rpf`, `.unity3d`, `.assets`, `.bundle`, `.pck`, `.uasset`, `.umap`, `.wad`, `.vpk`) | packaged content | the contents; routes to format-specific extraction, not to reading |
+| Xbox Series game build | `xbox-series` (`game_scarlett_master.exe`) | a console build by its entry executable name | that it runs anywhere by itself; see the LarpCity route below |
+| Managed runtime descriptor | `dotnet` (`.deps.json`, `.runtimeconfig.json`) | a .NET host beside an assembly | whether the build is framework-dependent or self-contained |
+
+When only binaries are present, **the rebuild is mainly an assembly, metadata and
+runtime exercise, not a source reading exercise**:
+
+1. **Orientation first.** Confirm which artifacts exist and which is the entry
+   binary. A lone `game-archive` or `binary-package` routes to extraction; a lone
+   executable routes to disassembly and metadata inspection.
+2. **Static, then runtime.** Disassemble or inspect metadata for structure,
+   strings and imported calls, and cite offsets and hashes. Runtime claims need
+   runtime observation (a debugger, a trace, the user running the target); never
+   present a static reading as observed behavior.
+3. **Behavior still wins.** The output is the same document set — capabilities,
+   rules, state, contracts, failure behavior. The evidence type is
+   `static`/`runtime` rather than `source`, and every claim is labeled
+   observed / inferred / unknown with its limitations.
+4. **State the gap.** A rebuild that must reproduce observable behavior without
+   the source is the goal; the unknowns you could not resolve are part of the
+   deliverable, not a failure.
+
+`ctxforge` itself never runs or reads the artifact. Disassembly, unpacking and
+runtime observation need external tools the user approves (see *Installing REA*
+below); record exactly what you ran and what each result does and does not prove.
+
+### Console title to PC: the LarpCity route
+
+Bringing an **Xbox Series title to PC** is a source-less reverse with a known
+runtime. A shipped console title is an unpacked game folder that contains
+`game_scarlett_master.exe`, the `.rpf` archives (for example `appdata0.rpf`,
+`common.rpf`, `levels.rpf`) and `data\ttdb\graphics\ttdb_graphics.ttpf`. LarpCity
+(`github.com/larpcity/larp`, a modified **VIctory** build, GPL-3.0-or-later) is a
+**D3D12 compatibility layer**, not a hardware emulator: it answers the title's OS
+and runtime calls and translates its D3D12, shader, audio and input to PC
+equivalents, running the supplied files natively on Windows or Linux/Proton.
+
+How this shapes the investigation:
+
+- `ctxforge extract` reports the folder as `xbox-series` (kind `game`) because the
+  entry name `game_scarlett_master.exe` is present. A `game` kind otherwise routes
+  to `workflows/game-projects.md`; the runtime layer is an **external tool record**,
+  not part of the title's own behavior.
+- LarpCity **ships no game files** and requires the user's own copy; cite the game
+  directory and the `ttdb_graphics.ttpf` size (`34,411,776` bytes) as the runtime's
+  documented requirement, not as a fact about the title.
+- The runtime names its own artifacts (`larp.exe`, the `Larp\` folder,
+  `settings.ini`, `LARP_*` variables). Treat these as the compatibility layer's
+  contract. The save container is an Xbox save format under the profile folder
+  (`data\7952987A\saves\` and `storage\`, default `%LOCALAPPDATA%\larp\data\7952987A\`),
+  shared across VIctory-derived layers, so **save migration** copies both folders
+  to exactly that level. It is not affiliated with the title's publisher.
+- Name the tool and version you used (for example LarpCity `v1.2.4`) and what it
+  does not prove: it does not prove the title's gameplay rules, only that its
+  calls were translated and observed. LarpCity is distinct from other forks
+  (`larp-amd`, `VIda-LARP`, `larp-amd-linux`, `Darner`, and CNF's original larp);
+  when a user names one, record which one and its version, because behavior differs.
+
 ## Wiring into the Context Forge workflow
 
 1. **Frame** the target and decide the route: source repository (normal tools) or shipped artifact (REA path).

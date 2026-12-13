@@ -39,6 +39,7 @@ Everything else stays the same: actors, rules, state, contracts, failures, accep
 | Service or daemon | service build, unit file, main loop | process start | message handling, timers, state, retries, health |
 | System or kernel | kernel config, module build, device tree | module init, kernel entry | syscalls, device contract, interrupts, memory ownership, concurrency |
 | Data or batch pipeline | job definitions, scheduler config | schedule trigger | inputs, transforms, outputs, failure and replay |
+| **Shipped artifact with no source** | only `.exe`/`.dll`/`.so`/`.dylib`/`.wasm`, an installer (`.msi`/`.dmg`/`.apk`/`.appx`), or a packed game archive (`.rpf`/`.pak`/`.unity3d`); no source beside them | the entry executable, or a member of the entry archive | the same capabilities, rules, state and contracts as any project — read from disassembly, metadata and runtime observation, with every unresolved unknown stated; a console title brought to PC adds a compatibility-layer record (see `references/17-reverse-engineering-pattern.md`) |
 
 Do not force a project into one shape. A Laravel application with an iOS client and a shared API has three shapes plus one contract set. A typical JavaScript product has four: a browser front end, a Node or Bun backend, a serverless deployment definition, and a set of external tools for design, tracking and documentation. Record each one,
 
