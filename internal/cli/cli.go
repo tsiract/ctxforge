@@ -1581,9 +1581,19 @@ func questionsCommand(args []string, out, errOut io.Writer) int {
 	}
 }
 
+// stringList collects a repeatable string flag, e.g. --image a.png --image b.png.
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
 func rewriteCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rewrite catalog | suggest [DIRECTORY] | board [DIRECTORY] | plan [DIRECTORY] | add --target ID [--column ID] [--note TEXT] [DIRECTORY] | move --target ID --column ID [DIRECTORY] | handoff --target ID --agent NAME [DIRECTORY] | state --target ID --state queued|running|done [DIRECTORY] | remove --target ID [DIRECTORY]")
+		fmt.Fprintln(errOut, "Usage: ctxforge rewrite catalog | suggest [DIRECTORY] | board [DIRECTORY] | plan [DIRECTORY] | add --target ID [--note TEXT] [DIRECTORY] | ticket --title TEXT [--area AREA] [--note TEXT] [DIRECTORY] | move --target ID --column ID [DIRECTORY] | pickup [--agent ID] [DIRECTORY] | reopen --target ID --comment TEXT [--image FILE ...] [DIRECTORY] | remove --target ID [DIRECTORY]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -1672,14 +1682,13 @@ func rewriteCommand(args []string, out, errOut io.Writer) int {
 		flags := flag.NewFlagSet("rewrite add", flag.ContinueOnError)
 		flags.SetOutput(errOut)
 		target := flags.String("target", "", "catalog target id to add")
-		column := flags.String("column", rewrite.ColumnProposed, "column id: proposed, planned, doing or done")
 		note := flags.String("note", "", "why this target; defaults to the suggestion reason")
 		root, code := parseRoot("add", flags)
 		if code >= 0 {
 			return code
 		}
 		if *target == "" {
-			fmt.Fprintln(errOut, "Usage: ctxforge rewrite add --target ID [--column ID] [--note TEXT] [DIRECTORY]")
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite add --target ID [--note TEXT] [DIRECTORY]")
 			return 2
 		}
 		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
@@ -1687,11 +1696,32 @@ func rewriteCommand(args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		if _, err := rewrite.AddCard(root, facts, *column, *target, *note); err != nil {
+		if _, err := rewrite.AddCard(root, facts, *target, *note); err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		fmt.Fprintf(out, "Added %s to %s\n", *target, *column)
+		fmt.Fprintf(out, "Added %s to %s\n", *target, rewrite.ColumnEvaluate)
+		return 0
+	case "ticket":
+		flags := flag.NewFlagSet("rewrite ticket", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		title := flags.String("title", "", "ticket title")
+		area := flags.String("area", "", "area: backend, data, frontend, mobile, edge or desktop")
+		note := flags.String("note", "", "extra detail for the ticket")
+		root, code := parseRoot("ticket", flags)
+		if code >= 0 {
+			return code
+		}
+		if *title == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite ticket --title TEXT [--area AREA] [--note TEXT] [DIRECTORY]")
+			return 2
+		}
+		_, id, err := rewrite.AddTicket(root, *title, *area, *note)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		fmt.Fprintf(out, "Created %s in %s\n", id, rewrite.ColumnEvaluate)
 		return 0
 	case "move":
 		flags := flag.NewFlagSet("rewrite move", flag.ContinueOnError)
@@ -1712,49 +1742,71 @@ func rewriteCommand(args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprintf(out, "Moved %s to %s\n", *target, *column)
 		return 0
-	case "handoff":
-		flags := flag.NewFlagSet("rewrite handoff", flag.ContinueOnError)
+	case "pickup":
+		flags := flag.NewFlagSet("rewrite pickup", flag.ContinueOnError)
 		flags.SetOutput(errOut)
-		target := flags.String("target", "", "target id already on the board")
-		agent := flags.String("agent", "", "AI agent to hand the rewrite to")
-		root, code := parseRoot("handoff", flags)
+		agent := flags.String("agent", "", "AI tool the ticket is handed to; recorded on the board")
+		root, code := parseRoot("pickup", flags)
 		if code >= 0 {
 			return code
 		}
-		if *target == "" || *agent == "" {
-			fmt.Fprintln(errOut, "Usage: ctxforge rewrite handoff --target ID --agent NAME [DIRECTORY]")
-			return 2
+		// The scheduler's deterministic half: advance every Todo ticket through
+		// analysis, implement, verification and — for a front-end ticket — e2e.
+		// It is the command an external host (the n8n workflow) schedules.
+		board, err := rewrite.Load(root)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
 		}
+		ids := rewrite.TodoIDs(board)
 		facts, err := extractpkg.Extract(root, extractpkg.Options{MaxFiles: 20000})
 		if err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		_, sc, err := rewrite.Handoff(root, facts, *target, *agent)
-		if err != nil {
+		results := make([]rewrite.PipelineResult, 0, len(ids))
+		for _, id := range ids {
+			res, err := rewrite.RunTicket(root, facts, id, *agent)
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				return 1
+			}
+			results = append(results, res)
+		}
+		if err := emitJSON(out, results); err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		fmt.Fprintf(out, "Handed %s off to %s; recreating into %s\n", *target, *agent, sc.Rel)
 		return 0
-	case "state":
-		flags := flag.NewFlagSet("rewrite state", flag.ContinueOnError)
+	case "reopen":
+		flags := flag.NewFlagSet("rewrite reopen", flag.ContinueOnError)
 		flags.SetOutput(errOut)
-		target := flags.String("target", "", "target id already handed off")
-		state := flags.String("state", "", "queued, running or done")
-		root, code := parseRoot("state", flags)
+		target := flags.String("target", "", "Done ticket to reopen")
+		comment := flags.String("comment", "", "what went wrong; required")
+		var imagePaths stringList
+		flags.Var(&imagePaths, "image", "image file to attach (repeatable)")
+		root, code := parseRoot("reopen", flags)
 		if code >= 0 {
 			return code
 		}
-		if *target == "" || *state == "" {
-			fmt.Fprintln(errOut, "Usage: ctxforge rewrite state --target ID --state queued|running|done [DIRECTORY]")
+		if *target == "" || *comment == "" {
+			fmt.Fprintln(errOut, "Usage: ctxforge rewrite reopen --target ID --comment TEXT [--image FILE ...] [DIRECTORY]")
 			return 2
 		}
-		if _, err := rewrite.SetState(root, *target, *state); err != nil {
+		images := make([]rewrite.Attachment, 0, len(imagePaths))
+		for _, path := range imagePaths {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				return 1
+			}
+			images = append(images, rewrite.Attachment{Name: filepath.Base(path), Data: data})
+		}
+		if _, err := rewrite.ReopenCard(root, *target, *comment, images); err != nil {
 			fmt.Fprintln(errOut, err)
 			return 1
 		}
-		fmt.Fprintf(out, "Set %s to %s\n", *target, *state)
+		fmt.Fprintf(out, "Reopened %s into %s\n", *target, rewrite.ColumnDoing)
 		return 0
 	case "remove":
 		flags := flag.NewFlagSet("rewrite remove", flag.ContinueOnError)

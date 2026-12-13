@@ -668,7 +668,8 @@ func TestLogout(t *testing.T) {
 // ---- rewrite ----
 
 // TestRewriteGet covers GET /api/rewrite returning every section the board view
-// needs: suggestion, catalog, board, plan, agents and defaultAgent.
+// needs: suggestion, catalog, board, plan, agents, defaultAgent, the ticket
+// warning and the lifecycle columns.
 func TestRewriteGet(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
 	rec := serve(srv, http.MethodGet, "/api/rewrite", "")
@@ -677,7 +678,7 @@ func TestRewriteGet(t *testing.T) {
 	}
 	var body map[string]json.RawMessage
 	decodeJSON(t, rec, &body)
-	for _, key := range []string{"suggestion", "catalog", "board", "plan", "agents", "defaultAgent"} {
+	for _, key := range []string{"suggestion", "catalog", "board", "plan", "agents", "defaultAgent", "ticketWarning", "columns"} {
 		if _, ok := body[key]; !ok {
 			t.Fatalf("rewrite response missing %q: %s", key, rec.Body.String())
 		}
@@ -685,6 +686,19 @@ func TestRewriteGet(t *testing.T) {
 	var defaultAgent string
 	if err := json.Unmarshal(body["defaultAgent"], &defaultAgent); err != nil || defaultAgent == "" {
 		t.Fatalf("defaultAgent = %q (%v)", defaultAgent, err)
+	}
+	var columns []string
+	if err := json.Unmarshal(body["columns"], &columns); err != nil {
+		t.Fatalf("columns = %v", err)
+	}
+	wantCols := []string{"evaluate", "todo", "doing", "done"}
+	if len(columns) != len(wantCols) {
+		t.Fatalf("columns = %v, want %v", columns, wantCols)
+	}
+	for i := range wantCols {
+		if columns[i] != wantCols[i] {
+			t.Fatalf("columns = %v, want %v", columns, wantCols)
+		}
 	}
 }
 

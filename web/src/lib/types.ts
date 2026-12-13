@@ -272,13 +272,26 @@ export interface AnalyzeRequest {
   roles?: string[]
 }
 
-/** One card on the rewrite Kanban. */
+/** One comment recorded against a card (a reopen reason, with optional images). */
+export interface RewriteComment {
+  text: string
+  images?: string[]
+  at: string
+}
+
+/** One card on the rewrite Kanban. A curated migration has a target; a
+ * user-created ticket has Custom and its own Title. */
 export interface RewriteCard {
-  target: string
+  id: string
+  target?: string
+  title?: string
+  area?: string
+  custom?: boolean
   note?: string
   agent?: string
   state?: string
   outDir?: string
+  comments?: RewriteComment[]
   updated?: string
 }
 
@@ -338,12 +351,17 @@ export interface RewriteSuggestion {
 
 /** One entry in the plan of record. */
 export interface RewritePlanEntry {
+  id: string
   column: string
+  title: string
+  custom: boolean
+  area?: string
   target: RewriteTarget
   note?: string
   agent?: string
   state?: string
   outDir?: string
+  comments?: RewriteComment[]
   steps: string[]
 }
 
@@ -362,6 +380,9 @@ export interface RewriteView {
   plan: RewritePlanEntry[]
   agents: RewriteAgent[]
   defaultAgent: string
+  /** True when creating a ticket would alter an unfinished plan. */
+  ticketWarning: boolean
+  columns: string[]
 }
 
 /** The board + plan returned by every rewrite mutation. */
@@ -370,19 +391,28 @@ export interface RewriteMutation {
   plan: RewritePlanEntry[]
 }
 
-/** The fresh project folder scaffolded by a hand-off. */
-export interface RewriteScaffold {
-  target: string
-  agent: string
-  dir: string
-  rel: string
-  brief: string
-  files: string[]
+/** POST /api/rewrite/tickets */
+export interface RewriteTicketInput {
+  title: string
+  area?: string
+  note?: string
 }
 
-/** POST /api/rewrite/cards/:target/handoff */
-export interface RewriteHandoff extends RewriteMutation {
-  scaffold: RewriteScaffold
+/** POST /api/rewrite/tickets result — the new ticket's id plus the board. */
+export interface RewriteTicketResult extends RewriteMutation {
+  id: string
+}
+
+/** One image attached to a reopen (base64 or a data: URL). */
+export interface RewriteImage {
+  name: string
+  data: string
+}
+
+/** POST /api/rewrite/cards/:id/reopen */
+export interface RewriteReopenInput {
+  comment: string
+  images?: RewriteImage[]
 }
 
 /** One folder or file in a tool's skills tree. */

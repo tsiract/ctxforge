@@ -301,23 +301,25 @@ describe('api.rewrite', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/rewrite/cards')
   })
 
+  it('creates a ticket', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ board: {}, id: 'ticket-x' }))
+    await api.addRewriteTicket({ title: 'Add dark mode', area: 'frontend' })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/rewrite/tickets')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).title).toBe('Add dark mode')
+  })
+
   it('moves a card', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ board: {} }))
-    await api.moveRewriteCard('rust', 'approved')
+    await api.moveRewriteCard('rust', 'todo')
     expect(fetchMock.mock.calls[0][0]).toBe('/api/rewrite/cards/rust/move')
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).column).toBe('approved')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).column).toBe('todo')
   })
 
-  it('hands off a card', async () => {
+  it('reopens a card with a reason', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ board: {} }))
-    await api.handoffRewriteCard('rust', 'claude')
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/rewrite/cards/rust/handoff')
-  })
-
-  it('sets card state', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ board: {} }))
-    await api.setRewriteCardState('rust', 'done')
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/rewrite/cards/rust/state')
+    await api.reopenRewriteCard('rust', { comment: 'regression on save' })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/rewrite/cards/rust/reopen')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).comment).toBe('regression on save')
   })
 
   it('removes a card', async () => {

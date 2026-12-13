@@ -59,7 +59,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Subagents**: portable role contracts (researcher, documenter, coder, reviewer, operator) written as native files for the targets whose format is documented.
 - **Automation host integrations**: importable n8n workflow templates; ctxforge stays the local compute step while the host owns triggers and delivery.
 - **Tool-aware prompts**: `ctxforge prompt show --tool NAME` renders each CLI/IDE its own idiom, with history kept in the audit log.
-- **Re-write to (upgrade-only)**: a Kanban board that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade; it plans, and rewrites no code.
+- **Re-write to (upgrade-only)**: a four-column board (Evaluate → Todo → In Progress → Done) that plans a migration to an optimized stack (Rust, Go, sqlc, Svelte 5 + Vite, Cloudflare Workers/Pages, Tauri, Kotlin/Swift). It only offers upgrades over the stack you already use and never proposes a downgrade. You move a ticket Evaluate → Todo; the scheduler drives it through analysis → implement → verification → e2e → Done, recreating the project into a new folder. A front-end ticket gets a deterministic e2e stage with a screenshot list; a Done ticket is reopened into In Progress with a reason. It plans, and rewrites no code.
 - **Use it from your own AI**: one HTTP server (`ctxforge serve`) serves the web UI, the human API and the machine Context API (`/v1`) over the same knowledge store; `ctxforge mcp` adds an MCP server.
 - **Agent Skills**: seamless integration with Claude, Copilot, Cursor, TRAE, and more.
 

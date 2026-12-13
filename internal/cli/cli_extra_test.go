@@ -322,7 +322,8 @@ func TestRewriteCardLifecycle(t *testing.T) {
 	}
 	var out, errout bytes.Buffer
 
-	// Rust is offered as an upgrade over a Go backend, so the card is accepted.
+	// Rust is offered as an upgrade over a Go backend, so the card is accepted
+	// and lands in Evaluate.
 	if code := Run([]string{"rewrite", "add", "--target", "rust", root}, &out, &errout); code != 0 {
 		t.Fatalf("add: %d %s", code, errout.String())
 	}
@@ -335,23 +336,26 @@ func TestRewriteCardLifecycle(t *testing.T) {
 		t.Fatalf("board missing the added card: %s", out.String())
 	}
 
+	// The user hands the ticket to the AI queue by moving it Evaluate -> Todo.
 	out.Reset()
 	errout.Reset()
-	if code := Run([]string{"rewrite", "move", "--target", "rust", "--column", "planned", root}, &out, &errout); code != 0 {
+	if code := Run([]string{"rewrite", "move", "--target", "rust", "--column", "todo", root}, &out, &errout); code != 0 {
 		t.Fatalf("move: %d %s", code, errout.String())
 	}
 
+	// A user ticket can be created too; it starts in Evaluate.
 	out.Reset()
 	errout.Reset()
-	if code := Run([]string{"rewrite", "handoff", "--target", "rust", "--agent", "claude", root}, &out, &errout); code != 0 {
-		t.Fatalf("handoff: %d %s", code, errout.String())
+	if code := Run([]string{"rewrite", "ticket", "--title", "Add export button", "--area", "frontend", root}, &out, &errout); code != 0 {
+		t.Fatalf("ticket: %d %s", code, errout.String())
 	}
-
-	// A state change is only allowed on a handed-off card.
 	out.Reset()
 	errout.Reset()
-	if code := Run([]string{"rewrite", "state", "--target", "rust", "--state", "done", root}, &out, &errout); code != 0 {
-		t.Fatalf("state: %d %s", code, errout.String())
+	if code := Run([]string{"rewrite", "board", root}, &out, &errout); code != 0 {
+		t.Fatalf("board: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "ticket-add-export-button") {
+		t.Fatalf("board missing the created ticket: %s", out.String())
 	}
 
 	out.Reset()
@@ -366,6 +370,124 @@ func TestRewriteCardLifecycle(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "rust") {
 		t.Fatalf("card still present after remove: %s", out.String())
+	}
+}
+
+// TestRewriteReopenRequiresDone covers the reopen guard: only a Done ticket can
+// be reopened, and the reason is required.
+func TestRewriteReopenRequiresDone(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+	if code := Run([]string{"rewrite", "add", "--target", "rust", root}, &out, &errout); code != 0 {
+		t.Fatalf("add: %d %s", code, errout.String())
+	}
+	// Rust is still in Evaluate, not Done.
+	if code := Run([]string{"rewrite", "reopen", "--target", "rust", "--comment", "broken", root}, &out, &errout); code != 1 {
+		t.Fatalf("reopening a non-Done ticket should be 1, got %d %s", code, errout.String())
+	}
+}
+
+// TestRewriteReopenDoneCard covers the reopen happy path: a seeded Done ticket is
+// moved back to In Progress with a required comment and an attached image.
+func TestRewriteReopenDoneCard(t *testing.T) {
+	root := t.TempDir()
+	board := filepath.Join(root, ".ai-context", "rewrite", "board.json")
+	if err := os.MkdirAll(filepath.Dir(board), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seed := `{"project":"p","columns":[{"id":"done","title":"Done","cards":[{"id":"rust","target":"rust","title":"Rust","area":"backend"}]}]}`
+	if err := os.WriteFile(board, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	img := filepath.Join(root, "bug.png")
+	if err := os.WriteFile(img, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+	if code := Run([]string{"rewrite", "reopen", "--target", "rust", "--comment", "layout wrong", "--image", img, root}, &out, &errout); code != 0 {
+		t.Fatalf("reopen: %d %s", code, errout.String())
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "plan", root}, &out, &errout); code != 0 {
+		t.Fatalf("plan: %d %s", code, errout.String())
+	}
+	// The reopened ticket is back In Progress and carries the comment.
+	if !strings.Contains(out.String(), "layout wrong") || !strings.Contains(out.String(), "In Progress") {
+		t.Fatalf("plan missing the reopened ticket: %s", out.String())
+	}
+}
+
+// TestRewritePickup drives the scheduler's deterministic half from the CLI: a
+// ticket moved to Todo is advanced through the pipeline to Done, and a
+// front-end ticket gets an e2e stage with a screenshot list.
+func TestRewritePickup(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+
+	// Nothing is in Todo yet, so pickup advances nothing and prints an empty list.
+	if code := Run([]string{"rewrite", "pickup", root}, &out, &errout); code != 0 {
+		t.Fatalf("pickup (empty): %d %s", code, errout.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "[]" {
+		t.Fatalf("pickup (empty) = %q, want []", got)
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "ticket", "--title", "Add export button", "--area", "frontend", root}, &out, &errout); code != 0 {
+		t.Fatalf("ticket: %d %s", code, errout.String())
+	}
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "move", "--target", "ticket-add-export-button", "--column", "todo", root}, &out, &errout); code != 0 {
+		t.Fatalf("move: %d %s", code, errout.String())
+	}
+
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "pickup", "--agent", "claude", root}, &out, &errout); code != 0 {
+		t.Fatalf("pickup: %d %s", code, errout.String())
+	}
+	var results []struct {
+		ID          string   `json:"id"`
+		E2E         bool     `json:"e2e"`
+		Stages      []string `json:"stages"`
+		Screenshots []string `json:"screenshots"`
+		OutDir      string   `json:"outDir"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &results); err != nil {
+		t.Fatalf("pickup output is not JSON: %v (%s)", err, out.String())
+	}
+	if len(results) != 1 || results[0].ID != "ticket-add-export-button" {
+		t.Fatalf("unexpected pickup results: %+v", results)
+	}
+	if !results[0].E2E || len(results[0].Screenshots) == 0 {
+		t.Fatalf("a front-end ticket must get an e2e stage with screenshots: %+v", results[0])
+	}
+	want := "analysis,implement,verification,e2e,done"
+	if got := strings.Join(results[0].Stages, ","); got != want {
+		t.Fatalf("stages = %q, want %q", got, want)
+	}
+	// The e2e stage records the coverage a screenshot must show.
+	if _, err := os.Stat(filepath.Join(root, results[0].OutDir, "e2e", "coverage.json")); err != nil {
+		t.Fatalf("e2e coverage not written: %v", err)
+	}
+
+	// The ticket is Done, so a second pickup finds nothing to do.
+	out.Reset()
+	errout.Reset()
+	if code := Run([]string{"rewrite", "pickup", root}, &out, &errout); code != 0 {
+		t.Fatalf("pickup (done): %d %s", code, errout.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "[]" {
+		t.Fatalf("pickup after Done = %q, want []", got)
 	}
 }
 

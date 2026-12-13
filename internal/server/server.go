@@ -102,10 +102,12 @@ func New(cfg Config) (*Server, error) {
 		sessions: map[string]time.Time{},
 	}
 	// The process-ledger runner drains queued UI jobs (prompt submissions)
-	// whose due time has elapsed.
+	// whose due time has elapsed; the rewrite scheduler drives the tickets a
+	// user moved to Todo. Both share the server context.
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	go s.runJobs(ctx)
+	go s.runRewriteScheduler(ctx)
 	return s, nil
 }
 
@@ -168,16 +170,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/questions/{id}", s.protected(s.handleQuestionGet))
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.protected(s.handleQuestionAnswer))
 
-	// Rewrite: a Kanban of curated migration targets. ctxforge only offers
-	// upgrades over the detected stack and never proposes a downgrade. Handing a
-	// card off to an AI scaffolds a fresh project folder and queues the work; the
-	// source project is never edited.
+	// Rewrite: a Kanban of tickets. A curated migration is only offered as an
+	// upgrade over the detected stack; a user can also create their own ticket.
+	// The user moves a ticket Evaluate -> Todo; the scheduler picks a Todo ticket
+	// up and drives it to Done. Reopening a Done ticket needs a reason.
 	mux.HandleFunc("GET /api/rewrite", s.protected(s.handleRewriteGet))
 	mux.HandleFunc("POST /api/rewrite/cards", s.protected(s.handleRewriteAdd))
-	mux.HandleFunc("POST /api/rewrite/cards/{target}/move", s.protected(s.handleRewriteMove))
-	mux.HandleFunc("POST /api/rewrite/cards/{target}/handoff", s.protected(s.handleRewriteHandoff))
-	mux.HandleFunc("POST /api/rewrite/cards/{target}/state", s.protected(s.handleRewriteState))
-	mux.HandleFunc("DELETE /api/rewrite/cards/{target}", s.protected(s.handleRewriteRemove))
+	mux.HandleFunc("POST /api/rewrite/tickets", s.protected(s.handleRewriteTicket))
+	mux.HandleFunc("POST /api/rewrite/cards/{id}/move", s.protected(s.handleRewriteMove))
+	mux.HandleFunc("POST /api/rewrite/cards/{id}/reopen", s.protected(s.handleRewriteReopen))
+	mux.HandleFunc("DELETE /api/rewrite/cards/{id}", s.protected(s.handleRewriteRemove))
 
 	// Skill management: browse and edit the skills in the project's AI tool dir.
 	mux.HandleFunc("GET /api/skills", s.protected(s.handleSkillsList))

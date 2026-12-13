@@ -25,11 +25,12 @@ func writeFile(t *testing.T, path, body string) {
 // board without tripping the no-downgrade rule.
 func allOffered() extract.Facts { return extract.Facts{} }
 
-// Load must add the default columns it does not find, keep a column a future
-// version added, fill a missing title and never leave a nil card list.
+// Load must migrate an older board (proposed/planned), add the default columns
+// it does not find, keep a column a future version added, fill a missing title
+// and never leave a nil card list.
 func TestLoadNormalizesMissingColumnsAndTitles(t *testing.T) {
 	root := t.TempDir()
-	seed := `{"project":"p","columns":[{"id":"proposed","title":"","cards":null},{"id":"custom","title":""}]}`
+	seed := `{"project":"p","columns":[{"id":"proposed","title":"","cards":null},{"id":"planned","title":"Planned"},{"id":"custom","title":""}]}`
 	writeFile(t, filepath.Join(Dir(root), boardFile), seed)
 
 	b, err := Load(root)
@@ -40,18 +41,25 @@ func TestLoadNormalizesMissingColumnsAndTitles(t *testing.T) {
 	for _, c := range b.Columns {
 		byID[c.ID] = c
 	}
-	for _, want := range []string{ColumnProposed, ColumnPlanned, ColumnDoing, ColumnDone} {
+	for _, want := range []string{ColumnEvaluate, ColumnTodo, ColumnDoing, ColumnDone} {
 		if _, ok := byID[want]; !ok {
 			t.Fatalf("default column %q should be added; got %+v", want, b.Columns)
 		}
 	}
-	if byID[ColumnProposed].Title != "Proposed" {
-		t.Fatalf("empty title should be filled from the default, got %q", byID[ColumnProposed].Title)
+	// The legacy ids are migrated onto the current lifecycle, not left behind.
+	if _, ok := byID["proposed"]; ok {
+		t.Fatalf("the legacy proposed column should be migrated to %s", ColumnEvaluate)
+	}
+	if byID[ColumnEvaluate].Title != "Evaluate" {
+		t.Fatalf("empty title should be filled from the default, got %q", byID[ColumnEvaluate].Title)
+	}
+	if byID[ColumnTodo].Title != "Planned" {
+		t.Fatalf("a migrated title should be kept, got %q", byID[ColumnTodo].Title)
 	}
 	if byID["custom"].Title != "custom" {
 		t.Fatalf("an unknown column keeps its id as the title, got %q", byID["custom"].Title)
 	}
-	if byID[ColumnProposed].Cards == nil {
+	if byID[ColumnEvaluate].Cards == nil {
 		t.Fatalf("a nil card list must be replaced with an empty one")
 	}
 }
@@ -95,17 +103,17 @@ func TestSaveReportsWriteFailure(t *testing.T) {
 	}
 }
 
-func TestAddCardLoadAndColumnErrors(t *testing.T) {
-	// A corrupt board file surfaces the load error.
+// AddCard and AddTicket surface a corrupt board rather than overwriting it.
+func TestAddCardLoadErrors(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(Dir(root), boardFile), "{ broken")
-	if _, err := AddCard(root, goBackend(), ColumnProposed, "rust", ""); err == nil {
+	if _, err := AddCard(root, goBackend(), "rust", ""); err == nil {
 		t.Fatalf("add should surface a board load error")
 	}
-	// An unknown column is rejected after the target is validated.
 	root2 := t.TempDir()
-	if _, err := AddCard(root2, goBackend(), "nowhere", "rust", ""); err == nil || !strings.Contains(err.Error(), "unknown column") {
-		t.Fatalf("an unknown column should be rejected, got %v", err)
+	writeFile(t, filepath.Join(Dir(root2), boardFile), "{ broken")
+	if _, _, err := AddTicket(root2, "A ticket", "", ""); err == nil {
+		t.Fatalf("a ticket should surface a board load error")
 	}
 }
 
@@ -113,20 +121,20 @@ func TestMoveCardErrorPaths(t *testing.T) {
 	// Load error.
 	root := t.TempDir()
 	writeFile(t, filepath.Join(Dir(root), boardFile), "{ broken")
-	if _, err := MoveCard(root, "rust", ColumnDone); err == nil {
+	if _, err := MoveCard(root, "rust", ColumnTodo); err == nil {
 		t.Fatalf("move should surface a board load error")
 	}
 	// Moving to the same column is a no-op.
 	root2 := t.TempDir()
-	if _, err := AddCard(root2, goBackend(), ColumnProposed, "rust", ""); err != nil {
+	if _, err := AddCard(root2, goBackend(), "rust", ""); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if _, err := MoveCard(root2, "rust", ColumnProposed); err != nil {
+	if _, err := MoveCard(root2, "rust", ColumnEvaluate); err != nil {
 		t.Fatalf("moving to the same column should be a no-op, got %v", err)
 	}
 	// Unknown destination column.
 	root3 := t.TempDir()
-	if _, err := AddCard(root3, goBackend(), ColumnProposed, "rust", ""); err != nil {
+	if _, err := AddCard(root3, goBackend(), "rust", ""); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 	if _, err := MoveCard(root3, "rust", "nowhere"); err == nil || !strings.Contains(err.Error(), "unknown column") {
@@ -134,17 +142,17 @@ func TestMoveCardErrorPaths(t *testing.T) {
 	}
 	// A column that holds more than the moving card keeps its other cards.
 	root4 := t.TempDir()
-	if _, err := AddCard(root4, allOffered(), ColumnProposed, "rust", ""); err != nil {
+	if _, err := AddCard(root4, allOffered(), "rust", ""); err != nil {
 		t.Fatalf("add rust: %v", err)
 	}
-	if _, err := AddCard(root4, allOffered(), ColumnProposed, "go", ""); err != nil {
+	if _, err := AddCard(root4, allOffered(), "go", ""); err != nil {
 		t.Fatalf("add go: %v", err)
 	}
-	b, err := MoveCard(root4, "rust", ColumnDoing)
+	b, err := MoveCard(root4, "rust", ColumnTodo)
 	if err != nil {
 		t.Fatalf("move rust: %v", err)
 	}
-	if findCard(b, "go") != ColumnProposed || findCard(b, "rust") != ColumnDoing {
+	if findCard(b, "go") != ColumnEvaluate || findCard(b, "rust") != ColumnTodo {
 		t.Fatalf("only the moved card should leave; got rust=%s go=%s", findCard(b, "rust"), findCard(b, "go"))
 	}
 }
@@ -161,10 +169,10 @@ func TestRemoveCardErrorPaths(t *testing.T) {
 	}
 	// Removing one card keeps the others.
 	root3 := t.TempDir()
-	if _, err := AddCard(root3, allOffered(), ColumnProposed, "rust", ""); err != nil {
+	if _, err := AddCard(root3, allOffered(), "rust", ""); err != nil {
 		t.Fatalf("add rust: %v", err)
 	}
-	if _, err := AddCard(root3, allOffered(), ColumnProposed, "go", ""); err != nil {
+	if _, err := AddCard(root3, allOffered(), "go", ""); err != nil {
 		t.Fatalf("add go: %v", err)
 	}
 	b, err := RemoveCard(root3, "rust")
@@ -176,115 +184,150 @@ func TestRemoveCardErrorPaths(t *testing.T) {
 	}
 }
 
-func TestHandoffErrorPaths(t *testing.T) {
+// Picking up one of two Todo tickets must keep the other in Todo.
+func TestPickUpKeepsOtherCards(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := Handoff(root, goBackend(), "ghost", "claude"); err == nil {
-		t.Fatalf("an unknown target must be rejected")
-	}
-	// An agent is required.
-	root2 := t.TempDir()
-	if _, err := AddCard(root2, goBackend(), ColumnProposed, "rust", ""); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	if _, _, err := Handoff(root2, goBackend(), "rust", "  "); err == nil || !strings.Contains(err.Error(), "agent is required") {
-		t.Fatalf("an empty agent must be rejected, got %v", err)
-	}
-	// Load error.
-	root3 := t.TempDir()
-	writeFile(t, filepath.Join(Dir(root3), boardFile), "{ broken")
-	if _, _, err := Handoff(root3, goBackend(), "rust", "claude"); err == nil {
-		t.Fatalf("handoff should surface a board load error")
-	}
-	// Target not yet on the board.
-	root4 := t.TempDir()
-	if _, _, err := Handoff(root4, goBackend(), "rust", "claude"); err == nil || !strings.Contains(err.Error(), "not on the board") {
-		t.Fatalf("handing off a card that is absent must error, got %v", err)
-	}
-}
-
-func TestHandoffScaffoldError(t *testing.T) {
-	root := t.TempDir()
-	if _, err := AddCard(root, goBackend(), ColumnProposed, "rust", ""); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	// A regular file where the out directory should be blocks MkdirAll.
-	writeFile(t, filepath.Join(Dir(root), outDirName), "blocker")
-	if _, _, err := Handoff(root, goBackend(), "rust", "claude"); err == nil {
-		t.Fatalf("handoff should fail when the scaffold folder cannot be created")
-	}
-}
-
-func TestHandoffScaffoldWriteError(t *testing.T) {
-	root := t.TempDir()
-	if _, err := AddCard(root, goBackend(), ColumnProposed, "rust", ""); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	// A directory where the brief should be written makes WriteFile fail.
-	if err := os.MkdirAll(filepath.Join(OutDir(root, "rust"), briefFile), 0o700); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	if _, _, err := Handoff(root, goBackend(), "rust", "claude"); err == nil {
-		t.Fatalf("handoff should fail when the brief cannot be written")
-	}
-}
-
-// Handing off one of two cards must keep the other on the board.
-func TestHandoffKeepsOtherCards(t *testing.T) {
-	root := t.TempDir()
-	if _, err := AddCard(root, allOffered(), ColumnProposed, "rust", ""); err != nil {
+	if _, err := AddCard(root, allOffered(), "rust", ""); err != nil {
 		t.Fatalf("add rust: %v", err)
 	}
-	if _, err := AddCard(root, allOffered(), ColumnProposed, "go", ""); err != nil {
+	if _, err := AddCard(root, allOffered(), "go", ""); err != nil {
 		t.Fatalf("add go: %v", err)
 	}
-	b, _, err := Handoff(root, allOffered(), "rust", "claude")
-	if err != nil {
-		t.Fatalf("handoff: %v", err)
+	if _, err := MoveCard(root, "rust", ColumnTodo); err != nil {
+		t.Fatalf("move rust: %v", err)
 	}
-	if findCard(b, "go") != ColumnProposed {
-		t.Fatalf("the other card should stay put, got %s", findCard(b, "go"))
+	if _, err := MoveCard(root, "go", ColumnTodo); err != nil {
+		t.Fatalf("move go: %v", err)
+	}
+	b, _, err := PickUp(root, allOffered(), "rust", "claude")
+	if err != nil {
+		t.Fatalf("pick up: %v", err)
+	}
+	if findCard(b, "go") != ColumnTodo {
+		t.Fatalf("the other ticket should stay in Todo, got %s", findCard(b, "go"))
 	}
 	if findCard(b, "rust") != ColumnDoing {
-		t.Fatalf("the handed-off card should move to %s, got %s", ColumnDoing, findCard(b, "rust"))
+		t.Fatalf("the picked-up ticket should move to %s, got %s", ColumnDoing, findCard(b, "rust"))
 	}
 }
 
-func TestSetStateErrorPaths(t *testing.T) {
+// SetStage records a pipeline stage and rejects an unknown stage or an absent
+// card.
+func TestSetStageErrorPaths(t *testing.T) {
 	// Load error.
 	root := t.TempDir()
 	writeFile(t, filepath.Join(Dir(root), boardFile), "{ broken")
-	if _, err := SetState(root, "rust", StateRunning); err == nil {
-		t.Fatalf("set state should surface a board load error")
+	if _, err := SetStage(root, "rust", StageAnalysis); err == nil {
+		t.Fatalf("set stage should surface a board load error")
 	}
 	// Not on the board.
 	root2 := t.TempDir()
-	if _, err := SetState(root2, "rust", StateRunning); err == nil || !strings.Contains(err.Error(), "not on the board") {
-		t.Fatalf("setting state for an absent card must error, got %v", err)
+	if _, err := SetStage(root2, "rust", StageAnalysis); err == nil || !strings.Contains(err.Error(), "not on the board") {
+		t.Fatalf("setting a stage for an absent card must error, got %v", err)
 	}
-	// A board with another card exercises the skip branch while the state of
-	// the handed-off card advances.
+	// An unknown stage.
 	root3 := t.TempDir()
-	if _, err := AddCard(root3, allOffered(), ColumnProposed, "rust", ""); err != nil {
+	if _, err := AddCard(root3, allOffered(), "rust", ""); err != nil {
 		t.Fatalf("add rust: %v", err)
 	}
-	if _, err := AddCard(root3, allOffered(), ColumnProposed, "go", ""); err != nil {
+	if _, err := SetStage(root3, "rust", "bogus"); err == nil || !strings.Contains(err.Error(), "unknown stage") {
+		t.Fatalf("an unknown stage must be rejected, got %v", err)
+	}
+	// A valid stage advances the card while another card on the board is skipped.
+	if _, err := AddCard(root3, allOffered(), "go", ""); err != nil {
 		t.Fatalf("add go: %v", err)
 	}
-	if _, _, err := Handoff(root3, allOffered(), "rust", "claude"); err != nil {
-		t.Fatalf("handoff: %v", err)
-	}
-	b, err := SetState(root3, "rust", StateDone)
+	b, err := SetStage(root3, "rust", StageImplement)
 	if err != nil {
-		t.Fatalf("set state: %v", err)
+		t.Fatalf("set stage: %v", err)
 	}
-	if card, _ := cardByTarget(b, "rust"); card.State != StateDone {
-		t.Fatalf("state should be %s, got %s", StateDone, card.State)
+	card, _ := cardByID(b, "rust")
+	if card.State != StageImplement {
+		t.Fatalf("state should be %s, got %s", StageImplement, card.State)
+	}
+	other, _ := cardByID(b, "go")
+	if other.State != "" {
+		t.Fatalf("the other card must be untouched, got state=%q", other.State)
 	}
 }
 
-// Plan skips a card whose target is no longer in the catalog instead of
-// inventing an entry.
-func TestPlanSkipsUnknownTarget(t *testing.T) {
+// Finish requires an In Progress ticket.
+func TestFinishErrorPaths(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(Dir(root), boardFile), "{ broken")
+	if _, err := Finish(root, "rust"); err == nil {
+		t.Fatalf("finish should surface a board load error")
+	}
+	root2 := t.TempDir()
+	if _, err := AddCard(root2, allOffered(), "rust", ""); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if _, err := Finish(root2, "rust"); err == nil || !strings.Contains(err.Error(), "not In Progress") {
+		t.Fatalf("finishing a card that is not In Progress must error, got %v", err)
+	}
+}
+
+// ReopenCard needs a comment, a card that is Done and a readable board.
+func TestReopenCardErrorPaths(t *testing.T) {
+	// The comment is checked before anything else.
+	if _, err := ReopenCard(t.TempDir(), "rust", "  ", nil); err == nil || !strings.Contains(err.Error(), "requires a comment") {
+		t.Fatalf("a reopen without a comment must be rejected, got %v", err)
+	}
+	// Load error, with a valid comment.
+	root := t.TempDir()
+	writeFile(t, filepath.Join(Dir(root), boardFile), "{ broken")
+	if _, err := ReopenCard(root, "rust", "problem", nil); err == nil {
+		t.Fatalf("reopen should surface a board load error")
+	}
+	// A card that is not Done cannot be reopened.
+	root2 := t.TempDir()
+	if _, err := AddCard(root2, allOffered(), "rust", ""); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if _, err := ReopenCard(root2, "rust", "problem", nil); err == nil || !strings.Contains(err.Error(), "not a Done ticket") {
+		t.Fatalf("reopening a card that is not Done must error, got %v", err)
+	}
+}
+
+// Attachment names are reduced to a safe base name and never overwrite an
+// earlier image; an image with no data is skipped.
+func TestWriteAttachmentsSanitizesNames(t *testing.T) {
+	root := t.TempDir()
+	paths, err := writeAttachments(root, "ticket-x", []Attachment{
+		{Name: "../../evil.png", Data: []byte("a")},
+		{Name: "", Data: []byte("b")},
+		{Name: "empty.png"}, // no data: skipped
+	})
+	if err != nil {
+		t.Fatalf("write attachments: %v", err)
+	}
+	if len(paths) != 2 {
+		t.Fatalf("two attachments should be written, got %v", paths)
+	}
+	for _, p := range paths {
+		if strings.Contains(p, "..") {
+			t.Fatalf("an attachment path must not traverse: %q", p)
+		}
+		if _, err := os.Stat(filepath.Join(Dir(root), p)); err != nil {
+			t.Fatalf("attachment %q should exist: %v", p, err)
+		}
+	}
+	// A repeated name is uniquified instead of overwriting.
+	dup, err := writeAttachments(root, "ticket-x", []Attachment{
+		{Name: "evil.png", Data: []byte("1")},
+		{Name: "evil.png", Data: []byte("2")},
+	})
+	if err != nil {
+		t.Fatalf("write attachments: %v", err)
+	}
+	if len(dup) != 2 || dup[0] == dup[1] {
+		t.Fatalf("a repeated name must be uniquified, got %v", dup)
+	}
+}
+
+// Plan carries a card whose target left the catalog with a minimal target
+// instead of dropping it.
+func TestPlanCarriesUnknownTarget(t *testing.T) {
 	root := t.TempDir()
 	seed := `{"project":"p","columns":[{"id":"proposed","title":"Proposed","cards":[{"target":"ghost"}]}]}`
 	writeFile(t, filepath.Join(Dir(root), boardFile), seed)
@@ -292,8 +335,9 @@ func TestPlanSkipsUnknownTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if plan := Plan(b); len(plan) != 0 {
-		t.Fatalf("an unknown target must not appear in the plan, got %+v", plan)
+	plan := Plan(b)
+	if len(plan) != 1 || plan[0].Target.ID != "ghost" {
+		t.Fatalf("an unknown target should be carried with a minimal target, got %+v", plan)
 	}
 }
 

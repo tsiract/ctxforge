@@ -50,9 +50,10 @@ func TestHelpBranchesReturnZero(t *testing.T) {
 		{"rewrite", "board", "--help"},
 		{"rewrite", "plan", "--help"},
 		{"rewrite", "add", "--help"},
+		{"rewrite", "ticket", "--help"},
 		{"rewrite", "move", "--help"},
-		{"rewrite", "handoff", "--help"},
-		{"rewrite", "state", "--help"},
+		{"rewrite", "pickup", "--help"},
+		{"rewrite", "reopen", "--help"},
 		{"rewrite", "remove", "--help"},
 		{"questions", "list", "--help"},
 		{"questions", "show", "--help"},
@@ -131,9 +132,9 @@ func TestUsageBranches(t *testing.T) {
 		{"rewrite"},                          // no subcommand
 		{"rewrite", "bogus"},                 // unsupported
 		{"rewrite", "add"},                   // no --target
+		{"rewrite", "ticket"},                // no --title
 		{"rewrite", "move"},                  // no --target/--column
-		{"rewrite", "handoff"},               // no --target/--agent
-		{"rewrite", "state"},                 // no --target/--state
+		{"rewrite", "reopen"},                // no --target/--comment
 		{"rewrite", "remove"},                // no --target
 		{"rewrite", "suggest", "a", "b"},     // two directories
 		{"questions"},                        // no subcommand
@@ -208,15 +209,15 @@ func TestRewriteFlows(t *testing.T) {
 		{[]string{"rewrite", "board", root}, 0},
 		{[]string{"rewrite", "plan", root}, 0},
 		{[]string{"rewrite", "add", "--target", "rust", root}, 0},
-		{[]string{"rewrite", "move", "--target", "rust", "--column", "planned", root}, 0},
+		{[]string{"rewrite", "move", "--target", "rust", "--column", "todo", root}, 0},
 		{[]string{"rewrite", "add", "--target", "sqlc", "--note", "db layer", root}, 0},
-		{[]string{"rewrite", "handoff", "--target", "sqlc", "--agent", "claude", root}, 0},
-		{[]string{"rewrite", "state", "--target", "sqlc", "--state", "running", root}, 0},
+		{[]string{"rewrite", "ticket", "--title", "Add export button", "--area", "frontend", "--note", "report page", root}, 0},
 		{[]string{"rewrite", "remove", "--target", "sqlc", root}, 0},
 		// error paths
 		{[]string{"rewrite", "add", "--target", "nope", root}, 1},
-		{[]string{"rewrite", "move", "--target", "sqlc", "--column", "doing", root}, 1},
-		{[]string{"rewrite", "add", "--target", "rust", root}, 1}, // already on the board
+		{[]string{"rewrite", "move", "--target", "sqlc", "--column", "doing", root}, 1},  // removed: not on the board
+		{[]string{"rewrite", "add", "--target", "rust", root}, 1},                        // already on the board
+		{[]string{"rewrite", "reopen", "--target", "rust", "--comment", "why", root}, 1}, // rust is in Todo, not Done
 	}
 	for _, s := range steps {
 		out.Reset()

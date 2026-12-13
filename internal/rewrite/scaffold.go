@@ -55,6 +55,15 @@ type scaffoldManifest struct {
 	Created       string   `json:"created"`
 }
 
+// scaffoldTarget is the target a card's output folder is built from: the curated
+// target for a migration, or a minimal synthesized target for a user ticket.
+func scaffoldTarget(c Card) Target {
+	if t, ok := TargetByID(c.Target); ok {
+		return t
+	}
+	return Target{ID: c.ID, Label: c.Label(), Area: areaOf(c)}
+}
+
 // newScaffold creates the output folder for a hand-off and writes the brief and
 // the manifest the AI agent works from. It refuses to write outside the output
 // folder, so it can never revamp the source.
@@ -116,9 +125,15 @@ func briefMarkdown(f extract.Facts, t Target, agent, reason, rel string) string 
 
 	b.WriteString("## Target\n\n")
 	fmt.Fprintf(&b, "- **Stack:** %s (%s)\n", t.Label, t.Language)
-	fmt.Fprintf(&b, "- **Toolchain:** %s\n", t.Toolchain)
-	fmt.Fprintf(&b, "- **Parts to recreate:** %s\n", strings.Join(t.Parts, ", "))
-	fmt.Fprintf(&b, "- **Docs:** %s\n", t.Docs)
+	if t.Toolchain != "" {
+		fmt.Fprintf(&b, "- **Toolchain:** %s\n", t.Toolchain)
+	}
+	if len(t.Parts) > 0 {
+		fmt.Fprintf(&b, "- **Parts to recreate:** %s\n", strings.Join(t.Parts, ", "))
+	}
+	if t.Docs != "" {
+		fmt.Fprintf(&b, "- **Docs:** %s\n", t.Docs)
+	}
 	if reason != "" {
 		fmt.Fprintf(&b, "- **Why this target:** %s\n", reason)
 	}

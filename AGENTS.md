@@ -245,19 +245,33 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 - **Prompt history is the audit log.** Prompts are generated per tool (see
   below); submitting one writes a `prompt.submit` **event**, and that event *is*
   the history. No prompt table, no saved-template store.
-- **Re-write to is an upgrade-only planner.** The `/rewrite` board (and
-  `ctxforge rewrite`) plans a migration to a curated optimized stack; it only
-  offers a target whose optimization tier is above the project's detected tier
-  in the same area and lists everything else as blocked with a reason, so a
-  downgrade is never proposed. It rewrites and executes no code. Board state is a
-  project file under `.ai-context/rewrite/` and every move writes a `rewrite.*`
-  audit event; the same rule is enforced in the package, the CLI and the API.
-- **A card is handed off to an AI, and the rewrite recreates a new folder.**
-  Handing a card off (`rewrite.handoff`) assigns it to an AI agent, queues the
-  work on the board (`state = queued` → `running` → `done`) and scaffolds the
-  new project into a fresh folder under `.ai-context/rewrite/out/<target>/` with
-  a `BRIEF.md` and a manifest. It **never edits the source project**: the source
-  is read for facts only and every artifact lands in the new folder.
+- **Re-write to is an upgrade-only planner with a four-column board.** The
+  `/rewrite` board (and `ctxforge rewrite`) plans a migration to a curated
+  optimized stack; it only offers a target whose optimization tier is above the
+  project's detected tier in the same area and lists everything else as blocked
+  with a reason, so a downgrade is never proposed. It rewrites and executes no
+  code. The board columns are **Evaluate → Todo → In Progress → Done** and its
+  state is a project file under `.ai-context/rewrite/`; every move writes a
+  `rewrite.*` audit event; the same rule is enforced in the package, the CLI and
+  the API.
+- **The user hands a ticket to the AI; the scheduler drives the rest.** The only
+  user moves are **Evaluate → Todo** (hand the ticket to the scheduler) and
+  **Done → In Progress** (a *reopen*, which requires a comment explaining the
+  problem and may attach images). The scheduler picks up every Todo ticket and
+  drives it, deterministically, through **analysis → implement → verification →
+  e2e → Done**; `ctxforge rewrite pickup` runs the same pass for an external host
+  (the bundled n8n `rewrite` template). Picking a ticket up scaffolds the new
+  project into a fresh folder under `.ai-context/rewrite/out/<target>/` with a
+  `BRIEF.md` and a manifest. It **never edits the source project**: the source is
+  read for facts only and every artifact lands in the new folder.
+- **The e2e stage is deterministic.** Whether the e2e stage (and its screenshot
+  list) applies is derived from the ticket's area: only a **front-end** ticket
+  gets it. ctxforge records exactly which targets a screenshot must cover
+  (`e2e/coverage.json`) and captures nothing itself — the external runner does.
+- **A new ticket warns it can alter the plan.** A user may create a ticket of
+  their own; while any curated (planned) ticket is not yet Done the UI warns that
+  adding one can alter the original rewriting plan. Once every curated ticket is
+  Done the warning is hidden.
 - **Tool-aware prompts.** The prompt studio adapts to the selected CLI/IDE:
   it emits that tool's idiom (e.g. Claude `/`-commands and prompt caching;
   Copilot prompt files) and lets the user toggle which of *their activated*

@@ -14,9 +14,10 @@ import (
 // ---- rewrite lifecycle ----
 
 // TestRewriteLifecycle drives the full happy path of the rewrite board: add an
-// offered target, move it, hand it to an AI (which scaffolds a fresh folder),
-// advance its AI-work state and finally remove it. The target is discovered
-// from the suggestion so the test never adds a downgrade ctxforge would refuse.
+// offered target, move it from Evaluate to Todo (the only user-driven move), let
+// the scheduler pick it up and drive it through the pipeline to Done, then take
+// it off the board. The target is discovered from the suggestion so the test
+// never adds a downgrade ctxforge would refuse.
 func TestRewriteLifecycle(t *testing.T) {
 	root := t.TempDir()
 	srv := newTestServer(t, root, "127.0.0.1:7717", "")
@@ -40,41 +41,47 @@ func TestRewriteLifecycle(t *testing.T) {
 	}
 	target := view.Suggestion.Offers[0].Target.ID
 
-	// Place the offered target on the board.
+	// Place the offered target on the board; it starts in Evaluate.
 	add := serve(srv, http.MethodPost, "/api/rewrite/cards",
-		fmt.Sprintf(`{"column":"proposed","target":%q}`, target))
+		fmt.Sprintf(`{"target":%q}`, target))
 	if add.Code != http.StatusOK {
 		t.Fatalf("add status = %d, want 200: %s", add.Code, add.Body.String())
 	}
 
-	// Move it to another column.
-	move := serve(srv, http.MethodPost, "/api/rewrite/cards/"+target+"/move", `{"column":"planned"}`)
+	// The user moves it to Todo, handing it to the AI queue.
+	move := serve(srv, http.MethodPost, "/api/rewrite/cards/"+target+"/move", `{"column":"todo"}`)
 	if move.Code != http.StatusOK {
 		t.Fatalf("move status = %d, want 200: %s", move.Code, move.Body.String())
 	}
 
-	// Hand it off to an AI agent; this scaffolds the new project folder.
-	handoff := serve(srv, http.MethodPost, "/api/rewrite/cards/"+target+"/handoff", `{"agent":"claude"}`)
-	if handoff.Code != http.StatusOK {
-		t.Fatalf("handoff status = %d, want 200: %s", handoff.Code, handoff.Body.String())
-	}
-	var handed struct {
-		Scaffold struct {
-			Dir   string   `json:"dir"`
-			Brief string   `json:"brief"`
-			Files []string `json:"files"`
-		} `json:"scaffold"`
-	}
-	decodeJSON(t, handoff, &handed)
-	brief := filepath.Join(root, ".ai-context", "rewrite", "out", target, "BRIEF.md")
-	if _, err := os.Stat(brief); err != nil {
-		t.Fatalf("handoff did not scaffold BRIEF.md at %s: %v", brief, err)
+	// A user may not drag it any further; only the AI drives Todo -> Done.
+	past := serve(srv, http.MethodPost, "/api/rewrite/cards/"+target+"/move", `{"column":"doing"}`)
+	if past.Code != http.StatusBadRequest {
+		t.Fatalf("moving past Todo status = %d, want 400: %s", past.Code, past.Body.String())
 	}
 
-	// Advance the AI-work state of the handed-off card.
-	state := serve(srv, http.MethodPost, "/api/rewrite/cards/"+target+"/state", `{"state":"done"}`)
-	if state.Code != http.StatusOK {
-		t.Fatalf("state status = %d, want 200: %s", state.Code, state.Body.String())
+	// The scheduler picks the Todo ticket up and drives it through the pipeline.
+	srv.pickUpTickets()
+
+	// The pipeline scaffolded the fresh output folder.
+	brief := filepath.Join(root, ".ai-context", "rewrite", "out", target, "BRIEF.md")
+	if _, err := os.Stat(brief); err != nil {
+		t.Fatalf("the pipeline did not scaffold BRIEF.md at %s: %v", brief, err)
+	}
+
+	// The ticket ended in Done.
+	if col := rewriteColumnOf(t, srv, target); col != "done" {
+		t.Fatalf("ticket %s ended in %q, want done", target, col)
+	}
+
+	// The pipeline wrote one audit event per advance.
+	events := serve(srv, http.MethodGet, "/api/events?kind=rewrite.pipeline", "")
+	var ledger struct {
+		Events []eventRow `json:"events"`
+	}
+	decodeJSON(t, events, &ledger)
+	if len(ledger.Events) == 0 {
+		t.Fatalf("the pipeline advance should be recorded in the audit log")
 	}
 
 	// Take the card off the board.
@@ -82,6 +89,31 @@ func TestRewriteLifecycle(t *testing.T) {
 	if del.Code != http.StatusOK {
 		t.Fatalf("remove status = %d, want 200: %s", del.Code, del.Body.String())
 	}
+}
+
+// rewriteColumnOf reads the board and returns the column id holding a card.
+func rewriteColumnOf(t *testing.T, srv *Server, id string) string {
+	t.Helper()
+	rec := serve(srv, http.MethodGet, "/api/rewrite", "")
+	var view struct {
+		Board struct {
+			Columns []struct {
+				ID    string `json:"id"`
+				Cards []struct {
+					ID string `json:"id"`
+				} `json:"cards"`
+			} `json:"columns"`
+		} `json:"board"`
+	}
+	decodeJSON(t, rec, &view)
+	for _, col := range view.Board.Columns {
+		for _, card := range col.Cards {
+			if card.ID == id {
+				return col.ID
+			}
+		}
+	}
+	return ""
 }
 
 // ---- v1 search ----

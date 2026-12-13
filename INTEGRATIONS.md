@@ -70,5 +70,8 @@ ctxforge stays the pure local compute step and remains a normal CLI. An automati
 | `extract` | webhook POST `/ctxforge/extract` | `ctxforge extract` |
 | `pack` | webhook POST `/ctxforge/pack` | `ctxforge pack --query ...` |
 | `nightly-refresh` | schedule every 24 hours | `ctxforge search --git --query ...` |
+| `rewrite` | schedule every 5 minutes | `ctxforge rewrite pickup` |
+
+The `rewrite` template schedules the same ticket pipeline the in-process scheduler runs: it advances every ticket a user moved from Evaluate to Todo through analysis, implement and verification and — only for a front-end ticket — an e2e stage. ctxforge decides that deterministically and prints, per ticket, the stages that ran and the screenshot targets an e2e run must cover; the workflow summarises that and the runner captures the images. ctxforge captures nothing itself.
 
 Every template runs only a documented ctxforge command through the host's command executor, which has shell access on that host — the install output says so. The templates are a starting point to import and review, not a managed integration. Files are created only when absent; an edited file is never overwritten. Other hosts (tracker and wiki connectors) can be added the same way.

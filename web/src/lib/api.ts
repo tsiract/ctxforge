@@ -20,8 +20,10 @@ import type {
   QueryRequest,
   Question,
   QuestionsResponse,
-  RewriteHandoff,
   RewriteMutation,
+  RewriteReopenInput,
+  RewriteTicketInput,
+  RewriteTicketResult,
   RewriteView,
   SessionInfo,
   Settings,
@@ -140,37 +142,37 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  // Re-write to: a Kanban of curated optimized targets. ctxforge only offers
-  // upgrades over the detected stack, so a downgrade can never be placed.
-  // Handing a card off to an AI queues the work and scaffolds a fresh project
-  // folder; the source project is never edited.
+  // Re-write to: a Kanban of curated optimized targets plus user tickets.
+  // ctxforge only offers upgrades over the detected stack, so a downgrade can
+  // never be placed. The user moves a ticket Evaluate -> Todo; the scheduler
+  // drives it to Done; a Done ticket can be reopened with a reason.
   rewrite: () => request<RewriteView>('/api/rewrite'),
-  addRewriteCard: (payload: { target: string; column?: string; note?: string }) =>
+  addRewriteCard: (payload: { target: string; note?: string }) =>
     request<RewriteMutation>('/api/rewrite/cards', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(payload)
     }),
-  moveRewriteCard: (target: string, column: string) =>
-    request<RewriteMutation>(`/api/rewrite/cards/${encodeURIComponent(target)}/move`, {
+  addRewriteTicket: (payload: RewriteTicketInput) =>
+    request<RewriteTicketResult>('/api/rewrite/tickets', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload)
+    }),
+  moveRewriteCard: (id: string, column: string) =>
+    request<RewriteMutation>(`/api/rewrite/cards/${encodeURIComponent(id)}/move`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ column })
     }),
-  handoffRewriteCard: (target: string, agent: string) =>
-    request<RewriteHandoff>(`/api/rewrite/cards/${encodeURIComponent(target)}/handoff`, {
+  reopenRewriteCard: (id: string, payload: RewriteReopenInput) =>
+    request<RewriteMutation>(`/api/rewrite/cards/${encodeURIComponent(id)}/reopen`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ agent })
+      body: JSON.stringify(payload)
     }),
-  setRewriteCardState: (target: string, state: string) =>
-    request<RewriteMutation>(`/api/rewrite/cards/${encodeURIComponent(target)}/state`, {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ state })
-    }),
-  removeRewriteCard: (target: string) =>
-    request<RewriteMutation>(`/api/rewrite/cards/${encodeURIComponent(target)}`, { method: 'DELETE' }),
+  removeRewriteCard: (id: string) =>
+    request<RewriteMutation>(`/api/rewrite/cards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // The skills editor browses the detected tool's real skills directory (e.g.
   // .claude/skills) so the user sees every skill the project has, not just the

@@ -712,24 +712,24 @@ func TestRewriteGetBadRoot(t *testing.T) {
 func TestRewriteBoardErrors(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
 
-	add := serve(srv, http.MethodPost, "/api/rewrite/cards", `{"column":"proposed","target":"no-such-target"}`)
+	add := serve(srv, http.MethodPost, "/api/rewrite/cards", `{"target":"no-such-target"}`)
 	if add.Code != http.StatusBadRequest {
 		t.Fatalf("add bad target = %d, want 400: %s", add.Code, add.Body.String())
 	}
 
-	move := serve(srv, http.MethodPost, "/api/rewrite/cards/not-on-board/move", `{"column":"planned"}`)
+	move := serve(srv, http.MethodPost, "/api/rewrite/cards/not-on-board/move", `{"column":"todo"}`)
 	if move.Code != http.StatusBadRequest {
 		t.Fatalf("move unknown target = %d, want 400: %s", move.Code, move.Body.String())
 	}
 
-	state := serve(srv, http.MethodPost, "/api/rewrite/cards/not-on-board/state", `{"state":"done"}`)
-	if state.Code != http.StatusBadRequest {
-		t.Fatalf("state unknown target = %d, want 400: %s", state.Code, state.Body.String())
+	reopen := serve(srv, http.MethodPost, "/api/rewrite/cards/not-on-board/reopen", `{"comment":"problem"}`)
+	if reopen.Code != http.StatusBadRequest {
+		t.Fatalf("reopen unknown target = %d, want 400: %s", reopen.Code, reopen.Body.String())
 	}
 
-	handoff := serve(srv, http.MethodPost, "/api/rewrite/cards/not-on-board/handoff", `{"agent":"claude"}`)
-	if handoff.Code != http.StatusBadRequest {
-		t.Fatalf("handoff unknown target = %d, want 400: %s", handoff.Code, handoff.Body.String())
+	ticket := serve(srv, http.MethodPost, "/api/rewrite/tickets", `{"title":"  "}`)
+	if ticket.Code != http.StatusBadRequest {
+		t.Fatalf("ticket with a blank title = %d, want 400: %s", ticket.Code, ticket.Body.String())
 	}
 }
 

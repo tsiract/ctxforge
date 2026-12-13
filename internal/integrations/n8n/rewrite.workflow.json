@@ -1,0 +1,83 @@
+{
+  "name": "ctxforge: rewrite ticket pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      },
+      "id": "c7f0a500-0041-4000-8000-000000000041",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Advance every ticket the user moved from Evaluate to Todo. ctxforge drives\n// analysis, implement and verification, and runs the e2e stage only for a\n// front-end ticket. It writes no code; it advances board state and records the\n// e2e coverage a screenshot must show.\nconst q = (v) => \"'\".concat(String(v).replace(/'/g, \"'\\\\''\"), \"'\");\nconst dir = \"/path/to/project\";\nreturn [{ json: { command: [\"cd\", q(dir), \"&&\", \"ctxforge\", \"rewrite\", \"pickup\"].join(\" \") } }];"
+      },
+      "id": "c7f0a500-0042-4000-8000-000000000042",
+      "name": "Build command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.command }}"
+      },
+      "id": "c7f0a500-0043-4000-8000-000000000043",
+      "name": "Run ctxforge",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// ctxforge prints one JSON record per ticket it advanced. It already decided,\n// deterministically, whether the e2e stage applies: only a front-end ticket\n// carries a screenshot list. This node only summarises that decision; capturing\n// the images is the runner's job.\nlet results = [];\ntry { results = JSON.parse($json.stdout || \"[]\"); } catch (e) { results = []; }\nconst tickets = results.map((r) => ({ id: r.id, title: r.title, area: r.area, stages: r.stages || [], e2e: !!r.e2e, screenshots: r.screenshots || [], outDir: r.outDir }));\nconst screenshots = tickets.filter((t) => t.e2e).flatMap((t) => t.screenshots.map((s) => ({ ticket: t.id, target: s })));\nreturn [{ json: { count: tickets.length, tickets, screenshots } }];"
+      },
+      "id": "c7f0a500-0044-4000-8000-000000000044",
+      "name": "Summarise pipeline",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.invalid/ctxforge/rewrite",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "c7f0a500-0045-4000-8000-000000000045",
+      "name": "Deliver summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 0]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [[{ "node": "Build command", "type": "main", "index": 0 }]]
+    },
+    "Build command": {
+      "main": [[{ "node": "Run ctxforge", "type": "main", "index": 0 }]]
+    },
+    "Run ctxforge": {
+      "main": [[{ "node": "Summarise pipeline", "type": "main", "index": 0 }]]
+    },
+    "Summarise pipeline": {
+      "main": [[{ "node": "Deliver summary", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Runs every 5 minutes and advances the tickets you moved from Evaluate to Todo to Done. ctxforge drives analysis, implement and verification for every ticket and adds an e2e stage with a required screenshot list only for a front-end ticket; it never captures the images itself. Change the directory and the delivery URL, then add a browser node to capture the listed screenshots."
+  },
+  "tags": []
+}

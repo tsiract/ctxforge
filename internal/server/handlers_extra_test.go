@@ -571,20 +571,21 @@ func TestRewriteMoveInvalidJSON(t *testing.T) {
 	}
 }
 
-// TestRewriteHandoffInvalidJSON covers the 400 returned for a malformed handoff
+// TestRewriteReopenInvalidJSON covers the 400 returned for a malformed reopen
 // body.
-func TestRewriteHandoffInvalidJSON(t *testing.T) {
+func TestRewriteReopenInvalidJSON(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	rec := serve(srv, http.MethodPost, "/api/rewrite/cards/target/handoff", `{oops`)
+	rec := serve(srv, http.MethodPost, "/api/rewrite/cards/target/reopen", `{oops`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 }
 
-// TestRewriteStateInvalidJSON covers the 400 returned for a malformed state body.
-func TestRewriteStateInvalidJSON(t *testing.T) {
+// TestRewriteTicketInvalidJSON covers the 400 returned for a malformed ticket
+// body.
+func TestRewriteTicketInvalidJSON(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	rec := serve(srv, http.MethodPost, "/api/rewrite/cards/target/state", `{oops`)
+	rec := serve(srv, http.MethodPost, "/api/rewrite/tickets", `{oops`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}

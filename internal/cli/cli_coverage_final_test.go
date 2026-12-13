@@ -111,11 +111,11 @@ func TestOutputFailureBranches(t *testing.T) {
 		{"rewrite-suggest", 1, func() int { return rewriteCommand([]string{"suggest", root}, w, discard) }},
 		{"rewrite-board", 1, func() int { return rewriteCommand([]string{"board", root}, w, discard) }},
 		{"rewrite-plan", 1, func() int { return rewriteCommand([]string{"plan", root}, w, discard) }},
-		{"rewrite-handoff-error", 1, func() int {
-			return rewriteCommand([]string{"handoff", "--target", "zzz", "--agent", "claude", root}, w, discard)
+		{"rewrite-move-error", 1, func() int {
+			return rewriteCommand([]string{"move", "--target", "zzz", "--column", "todo", root}, w, discard)
 		}},
-		{"rewrite-state-error", 1, func() int {
-			return rewriteCommand([]string{"state", "--target", "zzz", "--state", "queued", root}, w, discard)
+		{"rewrite-reopen-error", 1, func() int {
+			return rewriteCommand([]string{"reopen", "--target", "zzz", "--comment", "why", root}, w, discard)
 		}},
 		{"rewrite-remove-error", 1, func() int {
 			return rewriteCommand([]string{"remove", "--target", "zzz", root}, w, discard)

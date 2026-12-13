@@ -226,6 +226,27 @@ test.describe('Rewrite route', () => {
     await page.goto('/rewrite?open=1')
     await expect(page).toHaveURL(/open=1/)
   })
+
+  test('board renders the Evaluate > Todo > In Progress > Done columns', async ({ page }) => {
+    await page.goto('/rewrite?open=1')
+    // Each column is a heading inside the board; assert on the board headings.
+    for (const title of ['Evaluate', 'Todo', 'In Progress', 'Done']) {
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    }
+    await expect(page.getByText('Move a ticket Evaluate → Todo')).toBeVisible()
+  })
+
+  test('create a ticket section warns it can alter the plan', async ({ page }) => {
+    await page.goto('/rewrite?open=1')
+    await expect(page.getByRole('heading', { name: 'Create a ticket' })).toBeVisible()
+    await expect(page.getByLabel('Ticket title')).toBeVisible()
+    await expect(page.getByLabel('Ticket area')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create ticket' })).toBeVisible()
+    // Either the plan-altering warning or the "all Done" note is shown.
+    await expect(
+      page.getByText(/can alter the original rewriting plan|will not change the rewriting plan/)
+    ).toBeVisible()
+  })
 })
 
 test.describe('Integrations route', () => {
@@ -576,6 +597,44 @@ test.describe('API endpoints (loopback = no auth)', () => {
     const body = await res.json()
     expect(body.suggestion).toBeDefined()
     expect(body.board).toBeDefined()
+    // The board lifecycle is Evaluate > Todo > In Progress > Done.
+    expect(body.columns).toEqual(['evaluate', 'todo', 'doing', 'done'])
+    expect(typeof body.ticketWarning).toBe('boolean')
+  })
+
+  test('rewrite ticket lifecycle via the API', async ({ request }) => {
+    // A ticket starts in Evaluate, moves to Todo, then a Done one reopens into
+    // In Progress with a required comment. Clean the board up afterwards.
+    const created = await request.post('/api/rewrite/tickets', {
+      data: { title: 'E2E export button', area: 'frontend', note: 'report page' }
+    })
+    expect(created.status()).toBe(200)
+    const createdBody = await created.json()
+    const id: string = createdBody.id
+    expect(id).toBeTruthy()
+
+    const columnOf = (body: { board: { columns: { id: string; cards: { id: string }[] }[] } }): string | undefined =>
+      body.board.columns.find((c) => c.cards.some((card) => card.id === id))?.id
+
+    const afterCreate = await (await request.get('/api/rewrite')).json()
+    expect(columnOf(afterCreate)).toBe('evaluate')
+
+    // Reopening needs a Done ticket; a fresh Evaluate ticket is refused.
+    const reopenTooEarly = await request.post(`/api/rewrite/cards/${id}/reopen`, {
+      data: { comment: 'not yet' }
+    })
+    expect(reopenTooEarly.status()).toBe(400)
+
+    const moved = await request.post(`/api/rewrite/cards/${id}/move`, { data: { column: 'todo' } })
+    expect(moved.status()).toBe(200)
+    expect(columnOf(await moved.json())).toBe('todo')
+
+    // Only Evaluate -> Todo is a user move; the AI owns the rest.
+    const refused = await request.post(`/api/rewrite/cards/${id}/move`, { data: { column: 'doing' } })
+    expect(refused.status()).toBe(400)
+
+    const removed = await request.delete(`/api/rewrite/cards/${id}`)
+    expect(removed.status()).toBe(200)
   })
 
   test('GET /api/skills returns tree', async ({ request }) => {
