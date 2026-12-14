@@ -37,7 +37,10 @@
       onclick={() => {
         clearRequestCache()
         void load()
-      }}>Refresh</button>
+      }}
+    >
+      Refresh
+    </button>
   </header>
 
   {#if loading}
@@ -54,7 +57,17 @@
           style="width:{pct}%"
         ></div>
       </div>
-      <p class="mt-2 text-xs text-slate-500">Output directory: {progress?.outputDir ?? '.ai-context/reconstruction'}</p>
+      <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <span>Output directory: {progress?.outputDir ?? '.ai-context/reconstruction'}</span>
+        {#if (progress?.expanded ?? 0) > 0}
+          <span class="flex items-center gap-1">
+            <span class="chip">{progress?.expanded} sub-documents</span>
+            <InfoTooltip
+              text="A large document is expanded into a folder — for example product-overview.md becomes product-overview/ with numbered sub-documents. These are counted separately."
+            />
+          </span>
+        {/if}
+      </div>
     </section>
 
     <div class="grid gap-4 lg:grid-cols-2">
@@ -65,9 +78,21 @@
         {:else}
           <ul class="space-y-2">
             {#each done as doc (doc.name)}
-              <li class="flex items-center gap-2 text-sm">
-                <span class="text-emerald-400">✔</span>
-                <span class="font-mono text-xs">{doc.name}</span>
+              <li class="text-sm">
+                <div class="flex items-center gap-2">
+                  <span class="text-emerald-400">✔</span>
+                  <span class="font-mono text-xs">{doc.name}</span>
+                  {#if doc.children?.length}
+                    <span class="chip text-[0.65rem]">expanded · {doc.children.length}</span>
+                  {/if}
+                </div>
+                {#if doc.children?.length}
+                  <ul class="mt-1 ml-6 space-y-0.5 border-l border-border pl-3">
+                    {#each doc.children as child (child)}
+                      <li class="font-mono text-xs text-slate-400">{child}</li>
+                    {/each}
+                  </ul>
+                {/if}
               </li>
             {/each}
           </ul>

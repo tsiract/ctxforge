@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/extract"
+	"github.com/tsiract/ctxforge/internal/inventory"
 	"github.com/tsiract/ctxforge/internal/registry"
 	"github.com/tsiract/ctxforge/internal/rewrite"
 )
@@ -56,6 +57,11 @@ func (s *Server) handleRewriteGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	inv, err := inventory.Load(s.root)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"suggestion":    rewrite.Suggest(facts),
 		"catalog":       rewrite.Catalog(),
@@ -64,6 +70,7 @@ func (s *Server) handleRewriteGet(w http.ResponseWriter, r *http.Request) {
 		"agents":        s.rewriteAgents(),
 		"defaultAgent":  s.resolveSkillTool("").ID,
 		"ticketWarning": rewrite.TicketWarning(board),
+		"inventory":     inv.Entries,
 		"columns":       []string{rewrite.ColumnEvaluate, rewrite.ColumnTodo, rewrite.ColumnDoing, rewrite.ColumnDone},
 	})
 }

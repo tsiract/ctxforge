@@ -30,6 +30,7 @@ test.describe('Bootstrap and session', () => {
       'Re-write to',
       'Integrations',
       'Progress',
+      'Inventory',
       'Prompt',
       'Analyze',
       'Skills',
@@ -65,6 +66,7 @@ test.describe('Deep-link SPA fallback', () => {
     '/questions',
     '/rewrite',
     '/progress',
+    '/inventory',
     '/prompt',
     '/analyze',
     '/skills',
@@ -365,36 +367,35 @@ test.describe('Progress route', () => {
 })
 
 test.describe('Prompt route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+  test('renders the heading and the chat composer', async ({ page }) => {
     await page.goto('/prompt')
     await expect(page.getByRole('heading', { name: 'Prompt studio' })).toBeVisible()
-    await expect(page.getByText('One prompt, adapted to the tool')).toBeVisible()
+    await expect(page.getByPlaceholder('Add instructions or describe your project…')).toBeVisible()
   })
 
-  test('your tool section exists', async ({ page }) => {
+  test('configuration lives in a sliding sheet', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByText('Your tool', { exact: true })).toBeVisible()
-  })
-
-  test('variables section exists', async ({ page }) => {
-    await page.goto('/prompt')
+    // The prompt is a chat surface; tool, variables, features and the template
+    // all live behind one Configure affordance rather than on the page.
+    await page.getByRole('button', { name: 'Configure', exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Prompt configuration' })).toBeVisible()
+    await expect(page.getByText('Tool', { exact: true })).toBeVisible()
     await expect(page.getByText('Variables', { exact: true })).toBeVisible()
-  })
-
-  test('project input placeholder exists', async ({ page }) => {
-    await page.goto('/prompt')
     await expect(page.getByPlaceholder('my-service')).toBeVisible()
   })
 
-  test('submit and queue buttons exist', async ({ page }) => {
+  test('prompt history opens in its own sheet', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByRole('button', { name: 'Submit now' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Queue (2h)' })).toBeVisible()
+    await page.getByRole('button', { name: /History/ }).click()
+    await expect(page.getByRole('heading', { name: 'Prompt history' })).toBeVisible()
   })
 
-  test('prompt history section exists', async ({ page }) => {
+  test('submit and queue actions are offered on the resolved prompt', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByText('Prompt history')).toBeVisible()
+    // The assistant turn carries the actions, exactly like a chat reply.
+    await expect(page.getByRole('button', { name: 'Submit now' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Queue (2h)' })).toBeVisible()
   })
 
   test('tool is recorded in the query param', async ({ page }) => {
@@ -405,35 +406,34 @@ test.describe('Prompt route', () => {
 })
 
 test.describe('Analyze route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+  test('renders the heading and the chat composer', async ({ page }) => {
     await page.goto('/analyze')
     await expect(page.getByRole('heading', { name: 'Analyze' })).toBeVisible()
-    await expect(page.getByText('Pick a model and run the investigation')).toBeVisible()
+    await expect(page.getByPlaceholder('Describe what to analyze…')).toBeVisible()
   })
 
-  test('model section exists', async ({ page }) => {
+  test('engine and model live in a sliding sheet', async ({ page }) => {
     await page.goto('/analyze')
+    await page.getByRole('button', { name: 'Configure', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Analyze configuration' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Agent CLI' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Local LLM' })).toBeVisible()
     await expect(page.getByText('Model', { exact: true })).toBeVisible()
   })
 
-  test('Agent CLI and Local LLM tabs exist', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('tab', { name: 'Agent CLI' })).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Local LLM' })).toBeVisible()
-  })
-
-  test('Run analysis button exists', async ({ page }) => {
+  test('the send button runs the analysis', async ({ page }) => {
     await page.goto('/analyze')
     await expect(page.getByRole('button', { name: 'Run analysis' })).toBeVisible()
   })
 
-  test('output section exists', async ({ page }) => {
+  test('the empty state offers the default prompt', async ({ page }) => {
     await page.goto('/analyze')
-    await expect(page.getByText('Output', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Run the default prompt' })).toBeVisible()
   })
 
   test('engine defaults to Agent CLI and Local LLM is recorded in the query param', async ({ page }) => {
     await page.goto('/analyze')
+    await page.getByRole('button', { name: 'Configure', exact: true }).click()
     // Agent CLI is the default engine, so no engine param is written to the URL.
     await expect(page.getByRole('tab', { name: 'Agent CLI' })).toHaveAttribute('aria-selected', 'true')
     await expect(page).not.toHaveURL(/engine=/)
@@ -441,7 +441,71 @@ test.describe('Analyze route', () => {
     await expect(page).toHaveURL(/engine=llm/)
     await expect(page.getByRole('tab', { name: 'Local LLM' })).toHaveAttribute('aria-selected', 'true')
     await page.reload()
+    // After a reload the engine is read back from the URL.
+    await page.getByRole('button', { name: 'Configure', exact: true }).click()
     await expect(page.getByRole('tab', { name: 'Local LLM' })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+test.describe('Inventory route', () => {
+  test('renders the heading and the Add affordance', async ({ page }) => {
+    await page.goto('/inventory')
+    await expect(page.getByRole('heading', { name: 'Service inventory' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add service' }).first()).toBeVisible()
+  })
+
+  test('add sheet records a service and its replacement', async ({ page, request }) => {
+    await page.goto('/inventory')
+    await page.getByRole('button', { name: 'Add service' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Add a service' })).toBeVisible()
+    await page.getByPlaceholder('e.g. Mailgun').fill('E2E API Mailgun')
+    await page.getByPlaceholder('e.g. AWS SES').fill('AWS SES')
+    await page.getByPlaceholder('e.g. Prefer to move this to AWS SES when we rewrite.').fill('move to AWS SES')
+    await page.getByRole('button', { name: 'Add service' }).last().click()
+    // The card shows the replacement decision the user chose.
+    await expect(page.getByText('AWS SES').first()).toBeVisible()
+
+    // Clean up through the API so the shared project file is left empty.
+    const view = await (await request.get('/api/inventory')).json()
+    const mine = view.entries.find((e: { service: string }) => e.service === 'E2E API Mailgun')
+    if (mine) await request.delete(`/api/inventory/${mine.id}`)
+  })
+})
+
+test.describe('Inventory API', () => {
+  test('GET /api/inventory returns entries and the directory', async ({ request }) => {
+    const res = await request.get('/api/inventory')
+    expect(res.status()).toBe(200)
+    const body = await res.json()
+    expect(Array.isArray(body.entries)).toBe(true)
+    expect(typeof body.directory).toBe('string')
+  })
+
+  test('POST then DELETE round-trips a service decision', async ({ request }) => {
+    const add = await request.post('/api/inventory', {
+      data: { service: 'Mailgun', responsibility: 'email', note: 'prefer AWS SES', replacement: 'AWS SES' }
+    })
+    expect(add.ok()).toBeTruthy()
+    const added = await add.json()
+    const mine = added.entries.find((e: { service: string }) => e.service === 'Mailgun')
+    expect(mine).toBeTruthy()
+    expect(mine.replacement).toBe('AWS SES')
+    expect(mine.note).toBe('prefer AWS SES')
+
+    const del = await request.delete(`/api/inventory/${mine.id}`)
+    expect(del.ok()).toBeTruthy()
+    const gone = await del.json()
+    expect(gone.entries.some((e: { id: string }) => e.id === mine.id)).toBeFalsy()
+  })
+
+  test('POST /api/inventory rejects a blank service', async ({ request }) => {
+    const res = await request.post('/api/inventory', { data: { service: '   ' } })
+    expect(res.status()).toBe(400)
+  })
+
+  test('DELETE /api/inventory/{unknown} returns 404', async ({ request }) => {
+    const res = await request.delete('/api/inventory/definitely-not-here')
+    expect(res.status()).toBe(404)
   })
 })
 
@@ -642,6 +706,16 @@ test.describe('API endpoints (loopback = no auth)', () => {
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.total).toBe(22)
+    // Each catalogue document reports any folder expansion (product-overview.md
+    // → product-overview/N-title.md) so a large project is not capped at 22
+    // files; `expanded` counts every sub-document found.
+    expect(typeof body.expanded).toBe('number')
+    expect(Array.isArray(body.documents)).toBe(true)
+    for (const doc of body.documents) {
+      expect(typeof doc.name).toBe('string')
+      expect(['present', 'missing']).toContain(doc.status)
+      if (doc.children) expect(Array.isArray(doc.children)).toBe(true)
+    }
   })
 
   test('GET /api/prompt returns template', async ({ request }) => {

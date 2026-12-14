@@ -217,6 +217,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/integrations/n8n", s.protected(s.handleN8nAdd))
 	mux.HandleFunc("DELETE /api/integrations/n8n/{id}", s.protected(s.handleN8nRemove))
 
+	// Inventory: the third-party services a project depends on, recorded as a
+	// project file beside the n8n registry.
+	mux.HandleFunc("GET /api/inventory", s.protected(s.handleInventoryGet))
+	mux.HandleFunc("POST /api/inventory", s.protected(s.handleInventoryUpsert))
+	mux.HandleFunc("DELETE /api/inventory/{id}", s.protected(s.handleInventoryRemove))
+
 	mux.HandleFunc("GET /api/models", s.protected(s.handleModels))
 	mux.HandleFunc("GET /api/progress", s.protected(s.handleProgress))
 	mux.HandleFunc("GET /api/prompt", s.protected(s.handlePromptGet))

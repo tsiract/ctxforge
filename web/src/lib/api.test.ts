@@ -654,3 +654,34 @@ describe('api.upload (XHR)', () => {
     expect(result).toBe('plain text response')
   })
 })
+
+describe('api.inventory', () => {
+  // The upload block calls vi.unstubAllGlobals(), which drops the module-level
+  // fetch stub; re-stub it here so these tests keep hitting the mock.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  it('GETs /api/inventory', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ entries: [], directory: '/p/.ai-context/inventory' }))
+    const res = await api.inventory()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/inventory')
+    expect(res.directory).toBe('/p/.ai-context/inventory')
+  })
+
+  it('POSTs a service decision to /api/inventory', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ entries: [{ id: 'mailgun', service: 'Mailgun' }] }))
+    await api.saveInventory({ service: 'Mailgun', replacement: 'AWS SES' })
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/inventory')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).replacement).toBe('AWS SES')
+  })
+
+  it('DELETEs /api/inventory/{id}', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ entries: [] }))
+    await api.removeInventory('mailgun')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/inventory/mailgun')
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE')
+  })
+})

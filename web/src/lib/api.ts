@@ -13,6 +13,9 @@ import type {
   Hit,
   ImportRequest,
   Integrations,
+  InventoryEntry,
+  InventoryUpsert,
+  InventoryView,
   Models,
   N8nAddRequest,
   N8nView,
@@ -182,6 +185,18 @@ export const api = {
     request<{ instances: N8nView['instances'] }>(`/api/integrations/n8n/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
+
+  // The service inventory: the third-party services the analysis found, with
+  // the note and replacement the user owns. It feeds the rewrite hand-off.
+  inventory: () => request<InventoryView>('/api/inventory'),
+  saveInventory: (payload: InventoryUpsert) =>
+    request<{ entries: InventoryEntry[] }>('/api/inventory', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload)
+    }),
+  removeInventory: (id: string) =>
+    request<{ entries: InventoryEntry[] }>(`/api/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   models: () => request<Models>('/api/models'),
   progress: () => request<Progress>('/api/progress'),

@@ -31,6 +31,8 @@ var eventKinds = []string{
 	"integration.import",
 	"integration.n8n.add",
 	"integration.n8n.remove",
+	"inventory.update",
+	"inventory.remove",
 	"settings.save",
 	"prompt.submit",
 	"question.answer",

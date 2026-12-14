@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -258,20 +259,26 @@ var reconstructionDocs = []string{
 }
 
 type progressDoc struct {
-	Name   string `json:"name"`
-	Status string `json:"status"` // present | missing
-	Why    string `json:"why,omitempty"`
-	Bytes  int64  `json:"bytes,omitempty"`
+	Name     string   `json:"name"`
+	Status   string   `json:"status"` // present | missing
+	Why      string   `json:"why,omitempty"`
+	Bytes    int64    `json:"bytes,omitempty"`
+	Children []string `json:"children,omitempty"`
 }
 
 // handleProgress compares the expected catalog against
-// .ai-context/reconstruction/ so the UI can show documented work and gaps.
+// .ai-context/reconstruction/ so the UI can show documented work and gaps. A
+// catalog document counts as present either as a non-empty `name.md` or as a
+// same-named folder (its name without `.md`) that holds at least one non-empty
+// `.md` file — the expansion form the skill can produce for a large document.
 func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 	dir := filepath.Join(s.root, ".ai-context", "reconstruction")
 	found := map[string]int64{}
+	folders := map[string][]string{}
 	if entries, err := os.ReadDir(dir); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
+				folders[e.Name()] = nonEmptyMarkdown(filepath.Join(dir, e.Name()), dir)
 				continue
 			}
 			if info, err := e.Info(); err == nil {
@@ -285,15 +292,27 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 
 	docs := make([]progressDoc, 0, len(reconstructionDocs))
 	present := 0
+	expanded := 0
 	for _, name := range reconstructionDocs {
-		if size, ok := found[name]; ok && size > 0 {
+		size, hasFile := found[name]
+		if hasFile && size > 0 {
 			docs = append(docs, progressDoc{Name: name, Status: "present", Bytes: size})
 			present++
 			continue
 		}
+		kids, hasFolder := folders[strings.TrimSuffix(name, ".md")]
+		if hasFolder && len(kids) > 0 {
+			docs = append(docs, progressDoc{Name: name, Status: "present", Children: kids})
+			present++
+			expanded += len(kids)
+			continue
+		}
 		why := "not generated yet"
-		if _, ok := found[name]; ok {
+		switch {
+		case hasFile:
 			why = "file is empty"
+		case hasFolder:
+			why = "folder has no documents"
 		}
 		docs = append(docs, progressDoc{Name: name, Status: "missing", Why: why})
 	}
@@ -302,7 +321,34 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		"documents": docs,
 		"present":   present,
 		"total":     len(docs),
+		"expanded":  expanded,
 	})
+}
+
+// nonEmptyMarkdown walks a folder-style document and returns the non-empty
+// `.md` files under it, as paths relative to the reconstruction dir with
+// forward slashes, sorted so the UI renders them deterministically.
+func nonEmptyMarkdown(folder, base string) []string {
+	var out []string
+	_ = filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".md") {
+			return nil
+		}
+		if info, ierr := d.Info(); ierr != nil || info.Size() == 0 {
+			return nil
+		}
+		rel, rerr := filepath.Rel(base, p)
+		if rerr != nil {
+			return nil
+		}
+		out = append(out, filepath.ToSlash(rel))
+		return nil
+	})
+	slices.Sort(out)
+	return out
 }
 
 // ---- models ----

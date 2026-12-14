@@ -91,7 +91,10 @@
           clearRequestCache()
           void load()
         }}
-        disabled={loading}>Refresh</button>
+        disabled={loading}
+      >
+        Refresh
+      </button>
     </div>
   </header>
 

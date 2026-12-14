@@ -233,6 +233,37 @@ export interface N8nAddRequest {
   note?: string
 }
 
+/**
+ * One third-party service the analysis found, with the user's note and the
+ * replacement they want for it. The note and replacement are the user's and are
+ * never invented; the rewrite hand-off (`BRIEF.md`) honours them.
+ */
+export interface InventoryEntry {
+  id: string
+  service: string
+  responsibility?: string
+  source?: string
+  note?: string
+  replacement?: string
+  updatedAt?: string
+}
+
+/** GET /api/inventory — the recorded services plus the file's directory. */
+export interface InventoryView {
+  entries: InventoryEntry[]
+  directory: string
+}
+
+/** The body of POST /api/inventory (add when id is blank, else edit in place). */
+export interface InventoryUpsert {
+  id?: string
+  service: string
+  responsibility?: string
+  source?: string
+  note?: string
+  replacement?: string
+}
+
 /** The body of POST /api/knowledge/text (index a free-form note). */
 export interface AddTextRequest {
   id?: string
@@ -269,6 +300,8 @@ export interface ProgressDoc {
   status: string
   why?: string
   bytes?: number
+  /** Sub-documents when a catalog entry is expanded into a folder. */
+  children?: string[]
 }
 
 /** GET /api/progress */
@@ -277,6 +310,8 @@ export interface Progress {
   documents: ProgressDoc[]
   present: number
   total: number
+  /** Total sub-documents produced across every expanded catalog entry. */
+  expanded?: number
 }
 
 /** One selectable AI tool in the prompt studio. */
@@ -457,6 +492,8 @@ export interface RewriteView {
   /** True when creating a ticket would alter an unfinished plan. */
   ticketWarning: boolean
   columns: string[]
+  /** Recorded third-party services and the replacement the user chose for each. */
+  inventory?: InventoryEntry[]
 }
 
 /** The board + plan returned by every rewrite mutation. */

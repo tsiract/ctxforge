@@ -148,6 +148,62 @@ func TestProgressCatalog(t *testing.T) {
 	}
 }
 
+// TestProgressCatalogFolderExpansion covers the expansion form: a catalog
+// document may be present as a same-named folder holding one or more non-empty
+// markdown files. The child paths are reported so the UI can show them.
+func TestProgressCatalogFolderExpansion(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".ai-context", "reconstruction")
+	folder := filepath.Join(dir, "product-overview")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "01-scope.md"), []byte("# Scope\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/progress", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("progress status %d", rec.Code)
+	}
+	var body struct {
+		Present   int `json:"present"`
+		Expanded  int `json:"expanded"`
+		Documents []struct {
+			Name     string   `json:"name"`
+			Status   string   `json:"status"`
+			Children []string `json:"children"`
+		} `json:"documents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Present != 1 {
+		t.Fatalf("present = %d, want 1", body.Present)
+	}
+	if body.Expanded != 1 {
+		t.Fatalf("expanded = %d, want 1", body.Expanded)
+	}
+	found := false
+	for _, d := range body.Documents {
+		if d.Name != "product-overview.md" {
+			continue
+		}
+		found = true
+		if d.Status != "present" {
+			t.Fatalf("product-overview.md status = %q, want present", d.Status)
+		}
+		if len(d.Children) != 1 || d.Children[0] != "product-overview/01-scope.md" {
+			t.Fatalf("children = %v, want [product-overview/01-scope.md]", d.Children)
+		}
+	}
+	if !found {
+		t.Fatal("product-overview.md missing from the catalog")
+	}
+}
+
 func TestIsLoopback(t *testing.T) {
 	cases := map[string]bool{
 		"127.0.0.1": true,

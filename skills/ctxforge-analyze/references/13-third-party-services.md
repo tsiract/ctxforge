@@ -58,3 +58,13 @@ Do not recommend a vendor. State the requirements and let the rebuild team choos
 ## 5. Self-hosted and internal services
 
 Treat an internal platform service the same way. It is a service with a contract and reliability, even when the team owns it. Record owner, versioning, deprecation policy and contact route if evidenced. Do not assume that owning the service means it has no failure mode.
+
+## 6. Recording services in the inventory
+
+The project keeps an Inventory of third-party services as a project file at `.ai-context/inventory/services.json`. Each entry records `id`, `service` (display name), `responsibility` (what it does for this system), `source` (where the analysis found it, for example the `EXT-*` record), `note` (the user's own decision), `replacement` (the vendor the user prefers) and `updatedAt`.
+
+- Whenever the investigation identifies a third-party or platform service — the `EXT-*` records — record it in the inventory with its `id`, `service`, `responsibility` and `source`, alongside writing the `EXT-*` record. The service list and the inventory stay consistent.
+- The USER owns `note` and `replacement`. The analysis never invents a replacement or a decision: it leaves them empty and may phrase the open question so the user can answer it.
+- The user's decisions are first-class context for any rebuild: a "Re-write to" migration and the hand-off `BRIEF.md` must honour them. A `replacement` is a constraint on the rebuild, not a recommendation from the tool.
+- The rule in §4 still holds: the analysis does not recommend a vendor; it only records what the user decided.
+- Do not include credential values, endpoints or account identifiers in the inventory, the same as the `EXT-*` record.

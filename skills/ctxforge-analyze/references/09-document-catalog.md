@@ -29,6 +29,39 @@ This is a specification for the investigating agent. These are **outputs to prod
 
 Each document has two halves. Write the capability half in domain terms without vendor names. Write the technology half as a separate, linked record. Read `10-documentation-standard.md` for structure and voice, and `13-third-party-services.md` for service records.
 
+## Expanding a document
+
+The table above fixes the top-level outputs. It is not a cap on how much evidence a topic may hold. A topic that outgrows one readable document expands into a sibling folder; no top-level entry is added, renamed or moved.
+
+- Each catalog entry (for example `product-overview.md`) is the **stable entry point** and index for its topic. It always exists and stays a concise overview that links to its expansions. Its name never changes.
+- When a topic's evidence exceeds a single readable document, split it into a sibling folder named after the entry without the extension, holding numbered sub-documents: `{name}/{N}-{title}.md`.
+- Numbering is zero-padded and stable; a number is never reused or reordered. Titles are lowercase kebab-case.
+- The top-level file becomes the index: a short summary plus a table or bullet list linking every sub-document, each with its stable IDs and status.
+- Do not create empty sub-documents. Each sub-document obeys the same evidence, classification and provenance rules as a top-level document.
+- A sub-document may expand one level deeper with the same `{name}/{N}-{title}.md` pattern when justified, never deeper than needed. A folder name must never collide with a catalog name.
+- The `index.md` coverage table lists both the top-level document and every expanded sub-document.
+
+Worked example, `product-overview`:
+
+```
+product-overview.md                  # stable entry point: summary + links
+product-overview/
+  01-scope-and-actors.md
+  02-capability-map.md
+  03-boundaries.md
+```
+
+Worked example, `integration-contracts` (whose `EXT-*` records also feed `external-services.md`):
+
+```
+integration-contracts.md             # stable entry point: summary + links
+integration-contracts/
+  01-res-payment-capture.md
+  02-ext-stripe.md
+  03-ext-ses.md
+  04-open-contracts.md
+```
+
 ## Supporting artifacts
 
 When supported and authorized, maintain `.ai-context/project.md`, `architecture.md`, `business-rules.md`, `verification.md`, `history.md`, application/module summaries, topology relationship data, integration/security/CI-CD/deployment/operations notes, questions and evidence records. Distinguish restricted evidence mapping from code-free handoff. Do not fabricate context layers, endpoint relationships, scores, diagrams or fresh hashes. Build diagrams from evidenced relationships and label inferred edges. For each output keep owner/provenance and last verified state where available.

@@ -19,6 +19,7 @@
   import PenLine from '@lucide/svelte/icons/pen-line'
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
   import Gauge from '@lucide/svelte/icons/gauge'
+  import Boxes from '@lucide/svelte/icons/boxes'
   import Plug from '@lucide/svelte/icons/plug'
   import Sparkles from '@lucide/svelte/icons/sparkles'
   import ScrollText from '@lucide/svelte/icons/scroll-text'
@@ -33,6 +34,7 @@
   import Questions from './routes/Questions.svelte'
   import Rewrite from './routes/Rewrite.svelte'
   import Integrations from './routes/Integrations.svelte'
+  import Inventory from './routes/Inventory.svelte'
   import Progress from './routes/Progress.svelte'
   import Prompt from './routes/Prompt.svelte'
   import Analyze from './routes/Analyze.svelte'
@@ -63,7 +65,8 @@
         { href: '/analyze', label: 'Analyze', icon: Zap },
         { href: '/prompt', label: 'Prompt', icon: PenLine },
         { href: '/rewrite', label: 'Re-write to', icon: ArrowLeftRight },
-        { href: '/progress', label: 'Progress', icon: Gauge }
+        { href: '/progress', label: 'Progress', icon: Gauge },
+        { href: '/inventory', label: 'Inventory', icon: Boxes }
       ]
     },
     {
@@ -92,6 +95,7 @@
     { pattern: '/questions', component: Questions },
     { pattern: '/rewrite', component: Rewrite },
     { pattern: '/integrations', component: Integrations },
+    { pattern: '/inventory', component: Inventory },
     { pattern: '/progress', component: Progress },
     { pattern: '/prompt', component: Prompt },
     { pattern: '/analyze', component: Analyze },

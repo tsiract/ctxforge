@@ -138,84 +138,82 @@
     </Card.Root>
   {:else}
     <div class="space-y-4">
-        <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Card.Root>
-            <Card.Content class="p-5">
-              <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Purpose
-                <InfoTooltip text={purposeHint} />
-              </div>
-              <div class="mt-2 text-2xl font-semibold capitalize">{purpose?.kind ?? 'unknown'}</div>
-              <div class="mt-1 text-xs text-muted-foreground">confidence: {purpose?.confidence ?? 'unknown'}</div>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Content class="p-5">
-              <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Files scanned
-                <InfoTooltip text="Deterministic extraction only — the project's code is never executed." />
-              </div>
-              <div class="mt-2 text-2xl font-semibold">{facts?.totals?.files ?? 0}</div>
-              <div class="mt-1 text-xs text-muted-foreground">
-                {facts?.totals?.truncated ? 'scan truncated' : 'full scan'}
-              </div>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Content class="p-5">
-              <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Indexed documents
-                <InfoTooltip
-                  text="Documents in the RAG store. Each is chunked and embedded so retrieval can cite it."
-                />
-              </div>
-              <div class="mt-2 text-2xl font-semibold">{docs.length}</div>
-              <div class="mt-1 text-xs text-muted-foreground">
-                {docs.reduce((a, d) => a + (d.chunks ?? 0), 0)} chunks
-              </div>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root>
-            <Card.Content class="p-5">
-              <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Docs covered
-                <InfoTooltip text="Reconstruction documents present out of the expected catalog." />
-              </div>
-              <div class="mt-2 text-2xl font-semibold">{pct}%</div>
-              <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                <div class="h-full rounded-full bg-brand-500 transition-all" style="width:{pct}%"></div>
-              </div>
-            </Card.Content>
-          </Card.Root>
-        </section>
-
+      <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card.Root>
-          <Card.Header>
-            <Card.Title class="text-base">Jump back in</Card.Title>
-            <Card.Description>Pick up where the investigation left off.</Card.Description>
-          </Card.Header>
-          <Card.Content class="grid gap-3 pt-0 sm:grid-cols-2">
-            {#each jumps as j (j.href)}
-              {@const JumpIcon = j.icon}
-              <Link
-                href={j.href}
-                class="group flex items-start gap-3 rounded-lg border border-border p-4 transition-colors hover:border-brand-500/50 hover:bg-accent/40"
-              >
-                <JumpIcon class="mt-0.5 size-5 shrink-0 text-brand-500" />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1 font-medium">
-                    {j.label}
-                    <ArrowRight class="size-3.5 opacity-0 transition-opacity group-hover:opacity-60" />
-                  </div>
-                  <div class="text-xs text-muted-foreground">{j.hint}</div>
-                </div>
-              </Link>
-            {/each}
+          <Card.Content class="p-5">
+            <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Purpose
+              <InfoTooltip text={purposeHint} />
+            </div>
+            <div class="mt-2 text-2xl font-semibold capitalize">{purpose?.kind ?? 'unknown'}</div>
+            <div class="mt-1 text-xs text-muted-foreground">confidence: {purpose?.confidence ?? 'unknown'}</div>
           </Card.Content>
         </Card.Root>
+
+        <Card.Root>
+          <Card.Content class="p-5">
+            <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Files scanned
+              <InfoTooltip text="Deterministic extraction only — the project's code is never executed." />
+            </div>
+            <div class="mt-2 text-2xl font-semibold">{facts?.totals?.files ?? 0}</div>
+            <div class="mt-1 text-xs text-muted-foreground">
+              {facts?.totals?.truncated ? 'scan truncated' : 'full scan'}
+            </div>
+          </Card.Content>
+        </Card.Root>
+
+        <Card.Root>
+          <Card.Content class="p-5">
+            <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Indexed documents
+              <InfoTooltip text="Documents in the RAG store. Each is chunked and embedded so retrieval can cite it." />
+            </div>
+            <div class="mt-2 text-2xl font-semibold">{docs.length}</div>
+            <div class="mt-1 text-xs text-muted-foreground">
+              {docs.reduce((a, d) => a + (d.chunks ?? 0), 0)} chunks
+            </div>
+          </Card.Content>
+        </Card.Root>
+
+        <Card.Root>
+          <Card.Content class="p-5">
+            <div class="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Docs covered
+              <InfoTooltip text="Reconstruction documents present out of the expected catalog." />
+            </div>
+            <div class="mt-2 text-2xl font-semibold">{pct}%</div>
+            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div class="h-full rounded-full bg-brand-500 transition-all" style="width:{pct}%"></div>
+            </div>
+          </Card.Content>
+        </Card.Root>
+      </section>
+
+      <Card.Root>
+        <Card.Header>
+          <Card.Title class="text-base">Jump back in</Card.Title>
+          <Card.Description>Pick up where the investigation left off.</Card.Description>
+        </Card.Header>
+        <Card.Content class="grid gap-3 pt-0 sm:grid-cols-2">
+          {#each jumps as j (j.href)}
+            {@const JumpIcon = j.icon}
+            <Link
+              href={j.href}
+              class="group flex items-start gap-3 rounded-lg border border-border p-4 transition-colors hover:border-brand-500/50 hover:bg-accent/40"
+            >
+              <JumpIcon class="mt-0.5 size-5 shrink-0 text-brand-500" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1 font-medium">
+                  {j.label}
+                  <ArrowRight class="size-3.5 opacity-0 transition-opacity group-hover:opacity-60" />
+                </div>
+                <div class="text-xs text-muted-foreground">{j.hint}</div>
+              </div>
+            </Link>
+          {/each}
+        </Card.Content>
+      </Card.Root>
 
       <div class="grid gap-4 lg:grid-cols-2">
         <Card.Root>

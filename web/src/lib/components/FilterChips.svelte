@@ -50,7 +50,9 @@
   {#each options as o (o.value)}
     <button
       type="button"
-      class="chip cursor-pointer transition {current === o.value ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}"
+      class="chip cursor-pointer transition {current === o.value
+        ? 'border-brand-500 bg-brand-500/20'
+        : 'hover:border-brand-500/50'}"
       aria-pressed={current === o.value}
       onclick={() => select(o.value)}
     >

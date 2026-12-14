@@ -5,6 +5,7 @@
   import type { RewriteCard, RewriteImage, RewriteView } from '../lib/types'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import InfoTooltip from '../components/InfoTooltip.svelte'
+  import Link from '../components/Link.svelte'
   import { Button } from '$lib/components/ui/button'
   import { Badge } from '$lib/components/ui/badge'
   import * as Card from '$lib/components/ui/card'
@@ -263,7 +264,10 @@
         clearRequestCache()
         void load()
       }}
-      disabled={loading}>Refresh</Button>
+      disabled={loading}
+    >
+      Refresh
+    </Button>
   </header>
 
   {#if loading}
@@ -392,6 +396,36 @@
             {/if}
           </Card.Content>
         </Card.Root>
+
+        <!-- Service decisions from the inventory: the replacements the user
+             chose, carried into the hand-off brief when a ticket is picked up. -->
+        {#if (data.inventory ?? []).some((e) => e.note || e.replacement)}
+          <Card.Root>
+            <Card.Header>
+              <Card.Title class="text-base">Service decisions</Card.Title>
+              <Card.Description>
+                Third-party services and the replacement you chose — honoured by the hand-off brief.
+              </Card.Description>
+            </Card.Header>
+            <Card.Content class="space-y-2 pt-0">
+              {#each (data.inventory ?? []).filter((e) => e.note || e.replacement) as e (e.id)}
+                <div class="rounded-lg border border-border p-3 text-sm">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-medium">{e.service}</span>
+                    {#if e.replacement}
+                      <ArrowRight class="size-3.5 text-muted-foreground" />
+                      <span>{e.replacement}</span>
+                    {/if}
+                  </div>
+                  {#if e.note}<p class="mt-1 text-xs text-muted-foreground">{e.note}</p>{/if}
+                </div>
+              {/each}
+              <Link href="/inventory" class="inline-block text-xs text-brand-500 hover:underline">
+                Manage in Inventory
+              </Link>
+            </Card.Content>
+          </Card.Root>
+        {/if}
 
         <!-- Alternative targets: browsable, but never the lead. -->
         {#if rec.alternatives.length}

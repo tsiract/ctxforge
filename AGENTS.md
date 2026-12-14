@@ -82,6 +82,7 @@ internal/
   githistory/            read-only Git history via go-git (when/where files changed)
   gostructure/           Go-specific structure analysis
   integrations/          embedded n8n automation templates + the add-driven n8n integration catalog/registry (ctxforge integrations)
+  inventory/             the project's third-party service inventory (a project file; user decisions feed "re-write to")
   mcpserver/             MCP server: stdio (`ctxforge mcp`) and HTTP (`/mcp` under serve)
   pack/                  bounded context document builder
   prompt/                tool-aware analysis prompt generation
@@ -269,6 +270,15 @@ tool directory (see §9 and §11).
 - Generated reconstruction documents land under `.ai-context/reconstruction/`
   and follow the catalog in `06-clarification-and-deviations.md` /
   `09-document-catalog.md`.
+- **A catalog entry may expand.** The catalog fixes the top-level entry points,
+  not the ceiling. A topic that outgrows one readable document keeps its
+  top-level file as the stable entry point and index and splits into a sibling
+  folder of numbered sub-documents — `product-overview.md` →
+  `product-overview/{N}-{title}.md` (zero-padded, stable, lowercase kebab-case).
+  Nothing in the catalog is renamed, moved or dropped, and no empty sub-document
+  is created. `ctxforge progress` / `/api/progress` count and list each
+  expansion (`children` per document, a total `expanded`), so a large project is
+  never capped at the top-level count.
 
 ---
 

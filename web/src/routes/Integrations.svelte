@@ -152,8 +152,8 @@
     <div class="card grid place-items-center gap-3 p-10 text-center">
       <Plug class="size-8 text-slate-400" />
       <p class="max-w-md text-sm text-slate-400">
-        No integrations yet. Add one to record the n8n workflow ctxforge should point at — n8n owns the connector and its
-        credentials.
+        No integrations yet. Add one to record the n8n workflow ctxforge should point at — n8n owns the connector and
+        its credentials.
       </p>
       <button class="btn btn-primary" onclick={openAdd}><Plus class="size-4" /> Add integration</button>
     </div>
@@ -207,8 +207,9 @@
       {/each}
     </div>
     <p class="text-xs text-slate-500">
-      The registry is a plain file under <code class="rounded bg-slate-700/40 px-1">{view.directory}/registry.json</code>.
-      ctxforge stores no credentials — they stay in n8n.
+      The registry is a plain file under <code class="rounded bg-slate-700/40 px-1">
+        {view.directory}/registry.json
+      </code>. ctxforge stores no credentials — they stay in n8n.
     </p>
   {/if}
 </div>
@@ -281,7 +282,11 @@
             <div class="flex gap-2">
               <input class="field" bind:value={row.k} placeholder="key" />
               <input class="field" bind:value={row.v} placeholder="value" />
-              <button class="btn btn-ghost px-2 py-1" onclick={() => removeRow(rows.indexOf(row))} aria-label="Remove parameter">
+              <button
+                class="btn btn-ghost px-2 py-1"
+                onclick={() => removeRow(rows.indexOf(row))}
+                aria-label="Remove parameter"
+              >
                 <Trash2 class="size-3.5" />
               </button>
             </div>

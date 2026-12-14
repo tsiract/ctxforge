@@ -265,10 +265,11 @@ hidden).
 
 The UI covers a dashboard/progress view, a knowledge view (text, PDF and image
 upload plus Jira/Confluence import), integrations sign-in, model selection (chat,
-embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated on
-loopback only; bound to a network address, the UI requires a session unlocked
-with the PIN, and `/v1` and `/mcp` require `--key`. URLs use the History API, so
-every page is bookmarkable and browser back/forward works.
+embedding, vision/OCR), a **service inventory**, the tool-aware prompt studio and
+the analyze chat. It is unauthenticated on loopback only; bound to a network
+address, the UI requires a session unlocked with the PIN, and `/v1` and `/mcp`
+require `--key`. URLs use the History API, so every page is bookmarkable and
+browser back/forward works.
 
 ## Subagents, automation, history and prompts
 
@@ -312,6 +313,19 @@ This is the migration case. The work starts with orientation, not documents.
 3. `ctxforge pack --budget 200000 --output .ai-context/evidence/context-pack.md` for a bounded first read.
 4. Read the fixed order in `workflows/unfamiliar-codebase-orientation.md`: boundary, entrances, one full path, state, rules, time and failure, operations.
 5. Write `product-overview.md` first, then the rest of the catalogue.
+
+The catalogue fixes the top-level entry points, not the ceiling. A topic that
+outgrows one readable document keeps its top-level file as the stable entry point
+and splits into a sibling folder of numbered sub-documents —
+`product-overview.md` → `product-overview/{N}-{title}.md` — so no knowledge is
+crammed into a fixed set of files. `ctxforge progress` lists each expansion (a
+document's `children`) and counts the total.
+
+When the analysis finds a third-party service it is recorded in the project's
+service inventory (`.ai-context/inventory/services.json`, the `/inventory` view).
+Add a note or a replacement there and it becomes part of the system: it is
+injected into the rewrite hand-off, so a decision such as "we found Mailgun, but
+use AWS SES here" is honoured when a target is planned.
 
 `pack` puts the files that match `--query` first, then fills the budget with manifests, entry points and shallow files. Every selected file shows its reason, and every file left out is listed.
 
