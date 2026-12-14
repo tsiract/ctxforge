@@ -156,9 +156,7 @@
             <div class="nav-section">{group.label}</div>
             <div class="space-y-1">
               {#each group.items as item (item.href)}
-                {@const active = item.href === '/'
-                  ? router.path === '/'
-                  : matchPath(router.path, item.href) !== null}
+                {@const active = item.href === '/' ? router.path === '/' : matchPath(router.path, item.href) !== null}
                 <Link
                   href={item.href}
                   class="nav-link"
@@ -216,13 +214,7 @@
       <header
         class="sticky top-0 z-20 flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface-2)]/80 px-4 py-3 backdrop-blur lg:px-8"
       >
-        <button
-          class="btn btn-ghost lg:hidden"
-          onclick={() => (menuOpen = true)}
-          aria-label="Open menu"
-        >
-          ☰
-        </button>
+        <button class="btn btn-ghost lg:hidden" onclick={() => (menuOpen = true)} aria-label="Open menu"> ☰ </button>
         <nav class="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
           <span class="font-semibold lg:hidden">Context Forge</span>
           <span class="hidden text-slate-400 lg:inline">Context Forge</span>
