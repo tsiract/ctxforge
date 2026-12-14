@@ -6,6 +6,18 @@ DEADCODE ?= deadcode
 GOVULNCHECK ?= govulncheck
 AIR ?= air
 
+# The toolchain installs into directories that are not necessarily on the
+# caller's PATH: the pinned Go tools land in GOBIN (($(go env GOPATH)/bin unless
+# GOBIN is set) and, when Node comes from nvm, npm lives under ~/.nvm. Prepending
+# both lets `make check`, `make build` and `make dev` run in the same shell that
+# ran `make install`, before the terminal is reopened.
+GOBIN := $(shell $(GO) env GOBIN 2>/dev/null)
+ifeq ($(strip $(GOBIN)),)
+GOBIN := $(shell $(GO) env GOPATH 2>/dev/null)/bin
+endif
+NVM_NODE_BIN := $(lastword $(sort $(wildcard $(HOME)/.nvm/versions/node/*/bin)))
+export PATH := $(GOBIN):$(if $(NVM_NODE_BIN),$(NVM_NODE_BIN):)$(PATH)
+
 # Quality-gate tools, pinned for deterministic results. `make tools` installs
 # exactly these versions into GOBIN ($(go env GOPATH)/bin by default).
 # golangci-lint must be recent enough to analyse a go1.26 module; v2.1.6 was
@@ -84,7 +96,7 @@ build-go:
 
 # Build the Svelte UI into internal/webui/dist for embedding.
 web:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run build
 
 # Run the Vite dev server alone (the backend is `ctxforge serve`, which reads
@@ -108,19 +120,19 @@ test:
 
 # Run frontend unit tests (Vitest + jsdom + @testing-library/svelte).
 web-test:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run test
 
 # Run frontend unit tests with coverage report.
 web-coverage:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run test:coverage
 
 # Run Playwright e2e tests against the embedded SPA + real API. Builds the Go
 # binary and starts `ctxforge serve` on the shared ctxforge.config.json e2ePort
 # (set CTXFORGE_E2E_PORT to override). Requires `npx playwright install` once.
 e2e:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run e2e
 
 # Format the Go tree in place (gofmt + gofumpt + goimports, per .golangci.yml).
@@ -137,7 +149,7 @@ lint:
 # the committed eslint.config.js / .prettierrc.json / tsconfig.json, and fails
 # on any finding.
 lint-web:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run lint
 	cd web && $(NPM) run format:check
 	cd web && $(NPM) run check
@@ -146,7 +158,7 @@ lint-web:
 # advisory database. Kept out of `gate` because it needs network access; CI runs
 # it on every change.
 audit-web:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) audit --audit-level=high
 
 # Report functions that are unreachable from the CLI and MCP entry points.

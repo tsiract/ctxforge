@@ -279,9 +279,11 @@ fi
 
 if have npm; then
 	say "Installing web dependencies..."
-	(cd web && npm install --no-audit --no-fund) || warn "'npm install' failed; run 'make web' later."
+	# `npm ci` installs exactly the committed lockfile and never rewrites it, so
+	# a machine with a newer npm cannot drift the lockfile out of the repo.
+	(cd web && npm ci --no-audit --no-fund) || warn "'npm ci' failed; run 'make web' later."
 else
-	warn "npm is still missing; skipping 'npm install'."
+	warn "npm is still missing; skipping 'npm ci'."
 fi
 
 say ""
