@@ -1,4 +1,4 @@
-.PHONY: dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
+.PHONY: install dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
 GO ?= go
 NPM ?= npm
 GOLANGCI_LINT ?= golangci-lint
@@ -17,6 +17,16 @@ TOOLS := \
 	golang.org/x/tools/cmd/deadcode@v0.54.0 \
 	golang.org/x/vuln/cmd/govulncheck@v1.11.0 \
 	github.com/air-verse/air@v1.61.7
+
+# Prepare this machine for the development workflow. Detects what is already
+# installed and installs only what is missing: git, make and curl (the workflow
+# itself), Go (the binary and the pinned tools), Node.js + npm via nvm (the
+# Svelte UI) and — optionally — Docker + Compose (a local Qdrant). It is
+# idempotent, never upgrades what it did not install, and never runs project
+# code. Docker is optional: the default retrieval path uses SQLite.
+#   make install
+install:
+	@sh scripts/install.sh
 
 # Development: run the ctxforge backend (serve) and the Vite UI together with
 # live reload. Ctrl+C stops both. This is how you develop the tooling UI; the

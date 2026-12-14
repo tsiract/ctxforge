@@ -369,6 +369,7 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 ## 12. Build, test, lint, release
 
 ```sh
+make install        # detect and install the missing toolchain (Go, Node via nvm, optional Docker)
 make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
 make check          # golangci-lint + go test ./... + frontend unit tests
 make gate           # lint + deadcode + govulncheck + tests (full quality gate)

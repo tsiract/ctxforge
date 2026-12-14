@@ -25,6 +25,23 @@ The binary is a single file. It needs no runtime.
 
 `make release` cross-compiles Windows, Linux and macOS binaries for amd64 and arm64. It does not sign or publish them.
 
+### Prepare a machine to build from source
+
+`make install` prepares a fresh machine (or a clean checkout) for building and running Context Forge. It detects what is already installed and installs only what is missing, then finishes the last mile so the workflow runs immediately:
+
+| Tool | Why | Installed how |
+| --- | --- | --- |
+| `git`, `make`, `curl` | the build workflow itself | the system package manager (on macOS, the Xcode command line tools) |
+| Go | builds `ctxforge` and the pinned `make tools` tools | Homebrew on macOS; the official tarball on Linux (a distro Go can be older than the pinned toolchain) |
+| Node.js + npm | builds the Svelte UI | `nvm`, installing the LTS release |
+| Docker + Compose | optional; only needed for a local Qdrant | the official installer on Linux, Docker Desktop on macOS |
+
+```sh
+make install
+```
+
+It is idempotent: anything already on `PATH` is left untouched, and a tool it did not install is never upgraded or removed. Docker is the only optional step — if it cannot be installed the script carries on, because the default retrieval path uses SQLite. When Go and npm are present it also runs `make tools` and `npm install`, so `make check`, `make build` and `make dev` work right away. It never runs the project's code; it only prepares the toolchain.
+
 Then, in the project folder:
 
 ```sh

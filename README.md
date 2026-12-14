@@ -133,12 +133,18 @@ Context Forge builds on the work of others.
 ## Development
 
 ```sh
+make install # detect and install the missing toolchain (Go, Node via nvm, optional Docker)
 make tools   # install the pinned quality-gate tools
 make check   # static analysis + Go tests + frontend unit tests
 make gate    # full quality gate: lint, dead code, vulnerabilities, tests
 make dev     # run the backend + live-reload UI together
 make build   # compile the Svelte UI + the distribution binary
 ```
+
+`make install` bootstraps a fresh machine or clean checkout: it installs only
+what is missing (git/make/curl, Go, Node.js + npm via nvm, and optionally Docker
+for a local Qdrant), then runs `make tools` and `npm install`. See
+[HOWTO.md](HOWTO.md#install) for the details.
 
 `make dev` gives you a hot reload on **both** sides: the Go backend is rebuilt and
 restarted by [air](https://github.com/air-verse/air) (see `.air.toml`) whenever a
