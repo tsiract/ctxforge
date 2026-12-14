@@ -1,22 +1,29 @@
 .PHONY: install dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
 GO ?= go
 NPM ?= npm
-GOLANGCI_LINT ?= golangci-lint
-DEADCODE ?= deadcode
-GOVULNCHECK ?= govulncheck
-AIR ?= air
 
-# The toolchain installs into directories that are not necessarily on the
-# caller's PATH: the pinned Go tools land in GOBIN (($(go env GOPATH)/bin unless
-# GOBIN is set) and, when Node comes from nvm, npm lives under ~/.nvm. Prepending
-# both lets `make check`, `make build` and `make dev` run in the same shell that
-# ran `make install`, before the terminal is reopened.
+# The toolchain `make install`/`make tools` builds lands in directories that are
+# not necessarily on the caller's PATH: the pinned Go tools go into GOBIN
+# (($(go env GOPATH)/bin unless GOBIN is set) and, when Node comes from nvm, npm
+# lives under ~/.nvm. Two things make the gates work in the same shell that ran
+# `make install`, before the terminal is reopened:
+#   * the Go tools are invoked by absolute path, because GNU Make execs a simple
+#     command (one with no shell metacharacter) directly and that lookup does not
+#     see a PATH the makefile exported; and
+#   * PATH is exported with both directories prepended, so the recipes that do
+#     go through the shell — and the scripts they call (dev.sh, kill.sh) — find
+#     npm, node and air.
 GOBIN := $(shell $(GO) env GOBIN 2>/dev/null)
 ifeq ($(strip $(GOBIN)),)
 GOBIN := $(shell $(GO) env GOPATH 2>/dev/null)/bin
 endif
 NVM_NODE_BIN := $(lastword $(sort $(wildcard $(HOME)/.nvm/versions/node/*/bin)))
 export PATH := $(GOBIN):$(if $(NVM_NODE_BIN),$(NVM_NODE_BIN):)$(PATH)
+
+GOLANGCI_LINT ?= $(GOBIN)/golangci-lint
+DEADCODE ?= $(GOBIN)/deadcode
+GOVULNCHECK ?= $(GOBIN)/govulncheck
+AIR ?= $(GOBIN)/air
 
 # Quality-gate tools, pinned for deterministic results. `make tools` installs
 # exactly these versions into GOBIN ($(go env GOPATH)/bin by default).

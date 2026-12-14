@@ -40,7 +40,7 @@ The binary is a single file. It needs no runtime.
 make install
 ```
 
-It is idempotent: anything already on `PATH` is left untouched, and a tool it did not install is never upgraded or removed. Docker is the only optional step — if it cannot be installed the script carries on, because the default retrieval path uses SQLite. When Go and npm are present it also runs `make tools` and `npm ci`, so `make check`, `make build` and `make dev` work right away. The Makefile adds the directories the toolchain installs into — the Go `GOBIN` and, for an `nvm` Node, `~/.nvm` — to `PATH` itself, so the gates run even before you reopen the terminal. It never runs the project's code; it only prepares the toolchain.
+It is idempotent: anything already on `PATH` is left untouched, and a tool it did not install is never upgraded or removed. Docker is the only optional step — if it cannot be installed the script carries on, because the default retrieval path uses SQLite. When Go and npm are present it also runs `make tools` and `npm ci`, so `make check`, `make build` and `make dev` work right away. The Makefile resolves the Go tools by absolute path from `GOBIN` and adds `GOBIN` and, for an `nvm` Node, `~/.nvm` to `PATH`, so the gates run even before you reopen the terminal. It never runs the project's code; it only prepares the toolchain.
 
 Then, in the project folder:
 
