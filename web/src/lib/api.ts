@@ -1,5 +1,6 @@
 // Thin JSON client for the ctxforge server. Every request is same-origin;
 // the server issues a short-lived session cookie after the PIN check.
+import { app } from './app.svelte'
 import type {
   AddTextRequest,
   AnalyzeRequest,
@@ -13,6 +14,8 @@ import type {
   ImportRequest,
   Integrations,
   Models,
+  N8nAddRequest,
+  N8nView,
   OkResponse,
   Progress,
   PromptSubmit,
@@ -46,23 +49,71 @@ export class ApiError extends Error {
   }
 }
 
+// Reads are memoized per view: a page that renders twice reuses the loaded data
+// instead of refetching, but any write clears the memo so a reload after a write
+// is never stale. The map lives only in memory, so a browser refresh starts
+// empty, and a history move (back/forward) empties it too (see router.svelte.ts)
+// so navigating back always re-requests and re-renders from the server.
+const readCache = new Map<string, Promise<unknown>>()
+
+/** Drop every memoized read. Called after a write and on a history move. */
+export function clearRequestCache(): void {
+  readCache.clear()
+}
+
 async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { credentials: 'same-origin', ...options })
-  const text = await res.text()
-  let body: unknown = null
-  if (text) {
+  const method = (options.method ?? 'GET').toUpperCase()
+  if (method === 'GET' && readCache.has(path)) return readCache.get(path) as Promise<T>
+
+  const run = (async (): Promise<T> => {
+    // Every request belongs to the current view; it carries the view's abort
+    // signal and keeps the header loading bar up until it settles.
+    app.loading++
     try {
-      body = JSON.parse(text)
-    } catch {
-      body = text
+      let res: Response
+      try {
+        res = await fetch(path, { credentials: 'same-origin', signal: app.signal, ...options })
+      } catch (e) {
+        // A navigation aborted this request. The view that wanted the data is
+        // gone, so resolve to a promise that never settles rather than
+        // surfacing a spurious error toast for work nobody is waiting on.
+        if ((e as Error)?.name === 'AbortError') {
+          // Never leave a cancelled read memoized, or a later visit to the same
+          // path would await a promise that can no longer resolve.
+          readCache.delete(path)
+          return new Promise<never>(() => {})
+        }
+        throw e
+      }
+      const text = await res.text()
+      let body: unknown = null
+      if (text) {
+        try {
+          body = JSON.parse(text)
+        } catch {
+          body = text
+        }
+      }
+      if (!res.ok) {
+        const message =
+          body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
+        throw new ApiError(message, res.status)
+      }
+      return body as T
+    } finally {
+      app.loading = Math.max(0, app.loading - 1)
     }
+  })()
+
+  if (method === 'GET') {
+    readCache.set(path, run)
+    // A read that fails or is cancelled must not be remembered.
+    void run.catch(() => readCache.delete(path))
+  } else {
+    // A write invalidates every memoized read, so the next load is fresh.
+    void run.then(() => clearRequestCache()).catch(() => {})
   }
-  if (!res.ok) {
-    const message =
-      body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
-    throw new ApiError(message, res.status)
-  }
-  return body as T
+  return run
 }
 
 export const api = {
@@ -115,6 +166,21 @@ export const api = {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(payload)
+    }),
+
+  // Integrations are an add-driven catalog of n8n marketplace integrations:
+  // ctxforge implements no connector, it records the node, workflow id and
+  // parameters the user configured in n8n.
+  n8n: () => request<N8nView>('/api/integrations/n8n'),
+  addN8n: (payload: N8nAddRequest) =>
+    request<{ instances: N8nView['instances'] }>('/api/integrations/n8n', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload)
+    }),
+  removeN8n: (id: string) =>
+    request<{ instances: N8nView['instances'] }>(`/api/integrations/n8n/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
     }),
 
   models: () => request<Models>('/api/models'),
@@ -233,6 +299,8 @@ function upload<T = unknown>(formData: FormData, onProgress?: (pct: number) => v
         body = xhr.responseText
       }
       if (xhr.status >= 200 && xhr.status < 300) {
+        // Upload is a write: drop memoized reads so the next list load is fresh.
+        clearRequestCache()
         resolve(body as T)
         return
       }

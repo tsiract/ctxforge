@@ -5,6 +5,7 @@
   import type { EventFilters, EventsResponse } from '../lib/types'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import FilterChips from '../lib/components/FilterChips.svelte'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
 
   let data = $state<EventsResponse>({ events: [], total: 0, queued: 0, kinds: [] })
   let loading = $state(true)
@@ -99,12 +100,11 @@
 
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
+    <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Audit log</h1>
-      <p class="text-sm text-slate-400">
-        Every process the tooling UI runs is recorded here. Deferred work waits in the queue until its timer elapses or
-        you run it now.
-      </p>
+      <InfoTooltip
+        text="Every process the tooling UI runs is recorded here. Deferred work waits in the queue until its timer elapses or you run it now."
+      />
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <span class="chip">{data.total} events</span>

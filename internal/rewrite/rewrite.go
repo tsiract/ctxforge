@@ -208,20 +208,51 @@ func tokens(f extract.Facts) map[string]bool {
 	return set
 }
 
+// languageSignals are bare programming-language names. A framework, manifest or
+// platform signal is more specific and should name the detected stack, so a
+// Node.js backend that also has a stray Python file is reported as a Node.js
+// server, never as Python.
+var languageSignals = map[string]bool{
+	"php": true, "python": true, "ruby": true, "javascript": true, "typescript": true,
+	"java": true, "kotlin": true, "c#": true, "go": true, "rust": true, "c++": true,
+	"c": true, "swift": true, "sql": true,
+}
+
 func sourceStates(f extract.Facts) map[string]areaState {
 	set := tokens(f)
 	states := map[string]areaState{}
 	for _, rule := range areaRules {
 		st := areaState{Area: rule.area}
 		for _, tr := range rule.tiers {
+			// Within a tier, a specific signal (framework, manifest, platform)
+			// names the stack; a bare language is only a fallback. This keeps a
+			// real backend framework from being masked by any stray source file.
+			specific, fallback := "", ""
 			for _, sig := range tr.signals {
-				if set[sig] && tr.tier > st.Tier {
-					st.Present = true
-					st.Tier = tr.tier
-					st.Stack = displaySignal(sig)
-				} else if set[sig] {
-					st.Present = true
+				if !set[sig] {
+					continue
 				}
+				if languageSignals[sig] {
+					if fallback == "" {
+						fallback = displaySignal(sig)
+					}
+					continue
+				}
+				if specific == "" {
+					specific = displaySignal(sig)
+				}
+			}
+			name := specific
+			if name == "" {
+				name = fallback
+			}
+			if name == "" {
+				continue
+			}
+			st.Present = true
+			if tr.tier > st.Tier {
+				st.Tier = tr.tier
+				st.Stack = name
 			}
 		}
 		states[rule.area] = st

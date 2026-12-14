@@ -316,7 +316,7 @@
     <!-- Content column: its own scroll, a sticky breadcrumb and a readable width. -->
     <div class="flex min-w-0 flex-1 flex-col">
       <header
-        class="sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-[var(--surface-2)]/80 px-4 py-3 backdrop-blur lg:px-8"
+        class="relative sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-[var(--surface-2)]/80 px-4 py-3 backdrop-blur lg:px-8"
       >
         <span class="lg:hidden">
           <Button variant="ghost" size="icon" aria-label="Open menu" onclick={() => (menuOpen = true)}>
@@ -329,6 +329,13 @@
           <span class="hidden text-slate-600 lg:inline">/</span>
           <span class="hidden font-medium lg:inline">{activeLabel}</span>
         </nav>
+        <!-- Page-load indicator: a fixed blue bar pinned to the header edge that
+             slides while any page request is in flight. -->
+        {#if app.loading > 0}
+          <div class="loading-bar" role="progressbar" aria-label="Loading">
+            <span></span>
+          </div>
+        {/if}
       </header>
       <main class="mx-auto w-full max-w-[1100px] flex-1 px-4 py-6 lg:px-8 lg:py-8">
         <Page />

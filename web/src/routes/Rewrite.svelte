@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api } from '../lib/api'
+  import { api, clearRequestCache } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import { router, navigate } from '../lib/router.svelte'
   import type { RewriteCard, RewriteImage, RewriteView } from '../lib/types'
@@ -256,7 +256,14 @@
         text="Context Forge reads the facts it already extracted and gives one verdict: rewrite the best-fit area into a more optimized stack, or improve in place when the project is already optimized. It plans and executes no code, and recreates the project into a new folder — the source is never edited."
       />
     </div>
-    <Button variant="ghost" size="sm" onclick={load} disabled={loading}>Refresh</Button>
+    <Button
+      variant="ghost"
+      size="sm"
+      onclick={() => {
+        clearRequestCache()
+        void load()
+      }}
+      disabled={loading}>Refresh</Button>
   </header>
 
   {#if loading}

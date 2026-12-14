@@ -17,7 +17,7 @@
     bind:ref
     {sideOffset}
     class={cn(
-      'z-50 max-w-xs overflow-hidden rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md animate-tooltip',
+      'z-50 max-w-xs overflow-hidden rounded-md border border-brand-500 bg-brand-500 px-2.5 py-1.5 text-xs font-medium text-white shadow-md animate-tooltip',
       className
     )}
     {...restProps}

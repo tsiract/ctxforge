@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { api } from '../lib/api'
+  import { api, clearRequestCache } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import type { Progress } from '../lib/types'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
 
   let progress = $state<Progress | null>(null)
   let loading = $state(true)
@@ -27,11 +28,16 @@
 
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
-      <h1 class="text-2xl font-semibold">Progress & gaps</h1>
-      <p class="text-sm text-slate-400">Documented deliverables versus what is still missing.</p>
+    <div class="flex items-center gap-2">
+      <h1 class="text-2xl font-semibold">Progress &amp; gaps</h1>
+      <InfoTooltip text="Documented deliverables versus what is still missing." />
     </div>
-    <button class="btn btn-ghost" onclick={load}>Refresh</button>
+    <button
+      class="btn btn-ghost"
+      onclick={() => {
+        clearRequestCache()
+        void load()
+      }}>Refresh</button>
   </header>
 
   {#if loading}

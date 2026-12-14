@@ -1,19 +1,14 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import { router, navigate } from '../lib/router.svelte'
   import type { DocumentInfo, Facts, Progress, SetupStatus } from '../lib/types'
   import type { Component } from 'svelte'
-  import { SvelteURLSearchParams } from 'svelte/reactivity'
   import Link from '../components/Link.svelte'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import { Button } from '$lib/components/ui/button'
   import * as Card from '$lib/components/ui/card'
-  import * as Tabs from '$lib/components/ui/tabs'
   import * as Dialog from '$lib/components/ui/dialog'
 
-  import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard'
-  import Layers from '@lucide/svelte/icons/layers'
   import FileStack from '@lucide/svelte/icons/file-stack'
   import Library from '@lucide/svelte/icons/library'
   import Gauge from '@lucide/svelte/icons/gauge'
@@ -61,23 +56,10 @@
     }
   }
 
-  // Tabs are URL state (?tab=) so an open tab is linkable and survives a hard
-  // refresh; back/forward re-reads the query instead of losing the selection.
-  const TABS = ['overview', 'stack', 'coverage']
-  let activeTab = $derived.by(() => {
-    const t = new SvelteURLSearchParams(router.search).get('tab') ?? 'overview'
-    return TABS.includes(t) ? t : 'overview'
-  })
-
-  function setTab(value: string) {
-    const p = new SvelteURLSearchParams(router.search)
-    if (value === 'overview') p.delete('tab')
-    else p.set('tab', value)
-    const qs = p.toString()
-    navigate('/' + (qs ? `?${qs}` : ''))
-  }
-
   let purpose = $derived(facts?.purpose ?? null)
+
+  // The explanation lives in an (i) tooltip instead of a paragraph so the card
+  // stays scannable.
   let languages = $derived(
     (facts?.languages ?? [])
       .slice()
@@ -107,14 +89,11 @@
 </script>
 
 <div class="space-y-6">
-  <header>
+  <header class="flex items-center gap-2">
     <h1 class="text-2xl font-semibold">Dashboard</h1>
-    <div class="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-      <span>Facts, knowledge and reconstruction at a glance.</span>
-      <InfoTooltip
-        text="Everything here is extracted from the project without running its code. Anything unknown is labelled unknown, never guessed."
-      />
-    </div>
+    <InfoTooltip
+      text="Facts, knowledge and reconstruction at a glance. Everything here is extracted from the project without running its code. Anything unknown is labelled unknown, never guessed."
+    />
   </header>
 
   {#if setup && !setup.initialized}
@@ -158,20 +137,7 @@
       <Card.Content class="p-6 text-muted-foreground">Loading project facts…</Card.Content>
     </Card.Root>
   {:else}
-    <Tabs.Root value={activeTab} onValueChange={setTab}>
-      <Tabs.List class="w-full justify-start overflow-x-auto sm:w-auto">
-        <Tabs.Trigger value="overview" class="flex-none gap-2">
-          <LayoutDashboard class="size-4" /> Overview
-        </Tabs.Trigger>
-        <Tabs.Trigger value="stack" class="flex-none gap-2">
-          <Layers class="size-4" /> Stack
-        </Tabs.Trigger>
-        <Tabs.Trigger value="coverage" class="flex-none gap-2">
-          <FileStack class="size-4" /> Coverage
-        </Tabs.Trigger>
-      </Tabs.List>
-
-      <Tabs.Content value="overview" class="mt-4 space-y-4">
+    <div class="space-y-4">
         <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Card.Root>
             <Card.Content class="p-5">
@@ -250,9 +216,8 @@
             {/each}
           </Card.Content>
         </Card.Root>
-      </Tabs.Content>
 
-      <Tabs.Content value="stack" class="mt-4 grid gap-4 lg:grid-cols-2">
+      <div class="grid gap-4 lg:grid-cols-2">
         <Card.Root>
           <Card.Header>
             <Card.Title class="text-base">Languages</Card.Title>
@@ -287,52 +252,7 @@
             {/if}
           </Card.Content>
         </Card.Root>
-      </Tabs.Content>
-
-      <Tabs.Content value="coverage" class="mt-4 space-y-4">
-        <Card.Root>
-          <Card.Content class="p-5">
-            <div class="flex items-center justify-between text-sm">
-              <span class="font-medium">Reconstruction coverage</span>
-              <span class="tabular-nums text-muted-foreground">{doneCount} / {totalDocs} · {pct}%</span>
-            </div>
-            <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div class="h-full rounded-full bg-brand-500 transition-all" style="width:{pct}%"></div>
-            </div>
-          </Card.Content>
-        </Card.Root>
-        {#if progress?.documents?.length}
-          <Card.Root>
-            <Card.Content class="p-0">
-              <ul class="divide-y divide-border">
-                {#each progress.documents as d (d.name)}
-                  <li class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-                    <span class="truncate">{d.name}</span>
-                    <span
-                      class="flex items-center gap-2 text-xs {d.status === 'present'
-                        ? 'text-emerald-500'
-                        : 'text-muted-foreground'}"
-                    >
-                      <span
-                        class="h-1.5 w-1.5 rounded-full {d.status === 'present'
-                          ? 'bg-emerald-500'
-                          : 'bg-muted-foreground/50'}"
-                      ></span>
-                      {d.status}
-                    </span>
-                  </li>
-                {/each}
-              </ul>
-            </Card.Content>
-          </Card.Root>
-        {:else}
-          <Card.Root>
-            <Card.Content class="p-6 text-sm text-muted-foreground">
-              No reconstruction documents yet. Run the analysis to produce them.
-            </Card.Content>
-          </Card.Root>
-        {/if}
-      </Tabs.Content>
-    </Tabs.Root>
+      </div>
+    </div>
   {/if}
 </div>

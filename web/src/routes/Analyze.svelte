@@ -5,6 +5,7 @@
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import * as Tabs from '$lib/components/ui/tabs'
   import type { Models } from '../lib/types'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
 
   let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
   let loadingModels = $state(true)
@@ -132,9 +133,9 @@
 </script>
 
 <div class="space-y-6">
-  <header>
+  <header class="flex items-center gap-2">
     <h1 class="text-2xl font-semibold">Analyze</h1>
-    <p class="text-sm text-slate-400">Pick a model and run the investigation against your facts and knowledge base.</p>
+    <InfoTooltip text="Pick a model and run the investigation against your facts and knowledge base." />
   </header>
 
   <section class="grid gap-4 lg:grid-cols-3">

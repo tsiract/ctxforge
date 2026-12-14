@@ -29,6 +29,8 @@ var eventKinds = []string{
 	"integration.save",
 	"integration.verify",
 	"integration.import",
+	"integration.n8n.add",
+	"integration.n8n.remove",
 	"settings.save",
 	"prompt.submit",
 	"question.answer",

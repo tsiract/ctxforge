@@ -81,7 +81,7 @@ internal/
   freshness/             staleness checks for generated context
   githistory/            read-only Git history via go-git (when/where files changed)
   gostructure/           Go-specific structure analysis
-  integrations/          embedded n8n automation templates (ctxforge integrations)
+  integrations/          embedded n8n automation templates + the add-driven n8n integration catalog/registry (ctxforge integrations)
   mcpserver/             MCP server: stdio (`ctxforge mcp`) and HTTP (`/mcp` under serve)
   pack/                  bounded context document builder
   prompt/                tool-aware analysis prompt generation

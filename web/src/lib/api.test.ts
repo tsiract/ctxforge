@@ -6,7 +6,7 @@ const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 
 // Import after stubbing global fetch.
-const { api } = await import('./api')
+const { api, clearRequestCache } = await import('./api')
 
 function jsonResponse(body: unknown, status = 200) {
   return {
@@ -27,6 +27,8 @@ const emptyIntegration: IntegrationView = {
 
 beforeEach(() => {
   fetchMock.mockReset()
+  // Reads are memoized per view; drop the memo so each test fetches afresh.
+  clearRequestCache()
 })
 
 afterEach(() => {
@@ -37,7 +39,10 @@ describe('api.session', () => {
   it('GETs /api/session', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ local: true, authenticated: true }))
     const res = await api.session()
-    expect(fetchMock).toHaveBeenCalledWith('/api/session', { credentials: 'same-origin' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/session', {
+      credentials: 'same-origin',
+      signal: expect.any(AbortSignal)
+    })
     expect(res.local).toBe(true)
   })
 })
@@ -186,6 +191,34 @@ describe('api.integrations', () => {
     fetchMock.mockResolvedValue(jsonResponse({ id: 'card-1' }))
     await api.importFrom('trello', { id: 'card-1' })
     expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/trello/import')
+  })
+})
+
+describe('api.n8n', () => {
+  it('lists the catalog and instances', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ catalog: [{ id: 'slack', name: 'Slack', category: 'Communication', docs: '' }], instances: [] })
+    )
+    const view = await api.n8n()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/n8n')
+    expect(view.catalog[0].id).toBe('slack')
+  })
+
+  it('adds an integration with its workflow id', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
+    await api.addN8n({ node: 'slack', workflowId: 'wf-1' })
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/integrations/n8n')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).workflowId).toBe('wf-1')
+  })
+
+  it('removes an integration by id', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
+    await api.removeN8n('slack')
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/integrations/n8n/slack')
+    expect(opts.method).toBe('DELETE')
   })
 })
 

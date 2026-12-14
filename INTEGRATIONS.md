@@ -74,4 +74,20 @@ ctxforge stays the pure local compute step and remains a normal CLI. An automati
 
 The `rewrite` template schedules the same ticket pipeline the in-process scheduler runs: it advances every ticket a user moved from Evaluate to Todo through analysis, implement and verification and — only for a front-end ticket — an e2e stage. ctxforge decides that deterministically and prints, per ticket, the stages that ran and the screenshot targets an e2e run must cover; the workflow summarises that and the runner captures the images. ctxforge captures nothing itself.
 
+### The Integrations page: an add-driven n8n catalog
+
+The UI page at `/integrations` is **not** a tracker form and adds no connector of its own. It is an **Add integration** flow over a curated, offline list of the n8n marketplace (`internal/integrations/catalog.go`), grouped by category. n8n owns the connector, its credentials and its triggers; ctxforge only records *which* n8n node the user wired up. The running server never calls the marketplace.
+
+Adding one records a single configured instance as a project file at `.ai-context/integrations/n8n/registry.json` (mirroring the rewrite board's atomic tmp-then-rename write). Each instance captures:
+
+| Field | Meaning |
+| --- | --- |
+| `node` | the catalog node id (must be one of the catalog entries) |
+| `workflowId` | the n8n workflow the integration lives in — the id the automation host needs |
+| `baseUrl` | the optional n8n instance URL, when it is not the default |
+| `params` | free-form key/value parameters the workflow needs |
+| `note` | an optional human note |
+
+The endpoint surface is `GET/POST /api/integrations/n8n` and `DELETE /api/integrations/n8n/{id}`, all behind the same session/PIN protection as the rest of the UI; each mutation writes an `integration.n8n.add` / `integration.n8n.remove` audit event. ctxforge stores **no credentials** — they stay in n8n; the registry holds only the node, its workflow id and the non-secret parameters. The schema version is shared with the template set (`integrations.SchemaVersion`).
+
 Every template runs only a documented ctxforge command through the host's command executor, which has shell access on that host — the install output says so. The templates are a starting point to import and review, not a managed integration. Files are created only when absent; an edited file is never overwritten. Other hosts (tracker and wiki connectors) can be added the same way.

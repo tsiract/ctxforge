@@ -4,6 +4,8 @@
   import { router } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import FilterChips from '../lib/components/FilterChips.svelte'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import type { Event, PromptFeature, PromptTool, PromptView } from '../lib/types'
 
   let tools = $state<PromptTool[]>([])
@@ -16,6 +18,10 @@
   let history = $state<Event[]>([])
   let loading = $state(true)
   let saving = $state(false)
+
+  // The tool list is long, so it is tucked into an accordion instead of a wall
+  // of chips; the current tool stays visible in the collapsed header.
+  let toolOpen = $state(false)
 
   let vars = $state({ project: '', purpose: '', scope: '', extra: '' })
 
@@ -184,24 +190,39 @@
 </script>
 
 <div class="space-y-6">
-  <header>
+  <header class="flex items-center gap-2">
     <h1 class="text-2xl font-semibold">Prompt studio</h1>
-    <p class="text-sm text-slate-400">
-      One prompt, adapted to the tool you actually use. Pick your tool below and switch on the capabilities it has
-      activated — the prompt rewrites itself in that tool's idiom.
-    </p>
+    <InfoTooltip
+      text="One prompt, adapted to the tool you actually use. Pick your tool and switch on the capabilities it has activated — the prompt rewrites itself in that tool's idiom."
+    />
   </header>
 
   {#if loading}
     <div class="card p-6 text-slate-400">Loading template…</div>
   {:else}
-    <!-- Tool selector -->
-    <section class="card space-y-3 p-5">
-      <h2 class="font-semibold">Your tool</h2>
-      <FilterChips param="tool" base="/prompt" options={toolOptions} active={tool} />
-      <p class="text-xs text-slate-400">
-        {cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}
-      </p>
+    <!-- Tool selector: an accordion, so the long tool list stays trimmed until
+         the user wants to switch. -->
+    <section class="card p-5">
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
+        aria-expanded={toolOpen}
+        onclick={() => (toolOpen = !toolOpen)}
+      >
+        <span class="flex flex-wrap items-center gap-2">
+          <h2 class="font-semibold">Your tool</h2>
+          {#if label}<span class="chip">{label}</span>{/if}
+          <InfoTooltip
+            text={cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}
+          />
+        </span>
+        <ChevronDown class="size-4 shrink-0 text-slate-400 transition-transform {toolOpen ? 'rotate-180' : ''}" />
+      </button>
+      {#if toolOpen}
+        <div class="mt-3">
+          <FilterChips param="tool" base="/prompt" options={toolOptions} active={tool} />
+        </div>
+      {/if}
     </section>
 
     <div class="grid gap-4 lg:grid-cols-2">
@@ -230,12 +251,14 @@
       <!-- Tool features -->
       <section class="card space-y-3 p-5">
         <div class="flex items-center justify-between">
-          <h2 class="font-semibold">Features in the prompt</h2>
+          <span class="flex items-center gap-2">
+            <h2 class="font-semibold">Features in the prompt</h2>
+            <InfoTooltip
+              text={`Derived from what ${label} documents. Switch on whichever you have activated; the prompt only mentions those.`}
+            />
+          </span>
           <span class="chip">{activeCount} on</span>
         </div>
-        <p class="text-xs text-slate-400">
-          Derived from what {label} documents. Switch on whichever you have activated; the prompt only mentions those.
-        </p>
         <ul class="space-y-2">
           {#each features as f (f.id)}
             <li class="flex items-start gap-3 rounded-xl border border-slate-700/40 bg-slate-900/30 p-3">
@@ -262,16 +285,15 @@
     <!-- Template -->
     <section class="card space-y-4 p-5">
       <div class="flex items-center justify-between">
-        <h2 class="font-semibold">Template · {label}</h2>
+        <span class="flex items-center gap-2">
+          <h2 class="font-semibold">Template · {label}</h2>
+          <InfoTooltip
+            text={'Placeholders: {{tools}} (switched-on features), {{project}}, {{purpose}}, {{scope}}, {{extra}}.'}
+          />
+        </span>
         <button class="btn btn-ghost text-xs" onclick={resetTemplate} disabled={saving}>Reset to default</button>
       </div>
       <textarea class="field h-56 resize-y font-mono text-xs" bind:value={template} spellcheck="false"></textarea>
-      <p class="text-xs text-slate-400">
-        Placeholders: <code>&#123;&#123;tools&#125;&#125;</code> (switched-on features),
-        <code>&#123;&#123;project&#125;&#125;</code>,
-        <code>&#123;&#123;purpose&#125;&#125;</code>, <code>&#123;&#123;scope&#125;&#125;</code>,
-        <code>&#123;&#123;extra&#125;&#125;</code>
-      </p>
     </section>
 
     <!-- Resolved -->
@@ -291,13 +313,16 @@
     <!-- Prompt history: the audited prompt.submit processes, newest first. -->
     <section class="card p-5">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="font-semibold">Prompt history</h2>
+        <span class="flex items-center gap-2">
+          <h2 class="font-semibold">Prompt history</h2>
+          <InfoTooltip
+            text="Submitting or queueing a prompt logs it here as an audited process — this history is the audit log, not a saved-template store."
+          />
+        </span>
         <span class="chip">{history.length} submissions</span>
       </div>
       {#if history.length === 0}
-        <p class="text-sm text-slate-400">
-          No prompts submitted yet. Submitting or queueing a prompt logs it here as an audited process.
-        </p>
+        <p class="text-sm text-slate-400">No prompts submitted yet.</p>
       {:else}
         <ul class="divide-y divide-slate-700/40">
           {#each history as rec (rec.id)}

@@ -1,120 +1,46 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import type { Integrations, IntegrationView, TrackerKind } from '../lib/types'
+  import * as Dialog from '$lib/components/ui/dialog'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
+  import Plus from '@lucide/svelte/icons/plus'
+  import Plug from '@lucide/svelte/icons/plug'
+  import Search from '@lucide/svelte/icons/search'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import ExternalLink from '@lucide/svelte/icons/external-link'
+  import type { N8nInstance, N8nNode, N8nView } from '../lib/types'
 
-  type FieldKey = 'baseUrl' | 'email' | 'token'
-
-  interface Field {
-    key: FieldKey
-    label: string
-    placeholder: string
-    password?: boolean
-  }
-
-  // Tracker describes one connector's form. The set mirrors internal/rag/tickets.go
-  // (and the server's integrationKinds), so the UI never invents a tracker the
-  // engine cannot import from.
-  interface Tracker {
-    id: TrackerKind
-    name: string
-    monogram: string
-    hint: string
-    fields: Field[]
-    refField: 'key' | 'id'
-    refPlaceholder: string
-    importLabel: string
-  }
-
-  const TRACKERS: Tracker[] = [
-    {
-      id: 'jira',
-      name: 'Jira',
-      monogram: 'JI',
-      hint: 'Issues, epics and sub-tasks',
-      fields: [
-        { key: 'baseUrl', label: 'Base URL', placeholder: 'https://your-domain.atlassian.net' },
-        { key: 'email', label: 'Email', placeholder: 'you@company.com' },
-        { key: 'token', label: 'API token', placeholder: '••••••••', password: true }
-      ],
-      refField: 'key',
-      refPlaceholder: 'PROJ-123',
-      importLabel: 'Import issue'
-    },
-    {
-      id: 'confluence',
-      name: 'Confluence',
-      monogram: 'CF',
-      hint: 'Pages and spaces',
-      fields: [
-        { key: 'baseUrl', label: 'Base URL', placeholder: 'https://your-domain.atlassian.net' },
-        { key: 'email', label: 'Email', placeholder: 'you@company.com' },
-        { key: 'token', label: 'API token', placeholder: '••••••••', password: true }
-      ],
-      refField: 'id',
-      refPlaceholder: 'Page id',
-      importLabel: 'Import page'
-    },
-    {
-      id: 'github',
-      name: 'GitHub',
-      monogram: 'GH',
-      hint: 'Issues and sub-issues',
-      fields: [
-        { key: 'baseUrl', label: 'API base URL (optional)', placeholder: 'https://api.github.com' },
-        { key: 'token', label: 'Personal access token', placeholder: '••••••••', password: true }
-      ],
-      refField: 'key',
-      refPlaceholder: 'owner/repo#42',
-      importLabel: 'Import issue'
-    },
-    {
-      id: 'gitlab',
-      name: 'GitLab',
-      monogram: 'GL',
-      hint: 'Issues and epics',
-      fields: [
-        { key: 'baseUrl', label: 'Base URL (optional)', placeholder: 'https://gitlab.com' },
-        { key: 'token', label: 'Personal access token', placeholder: '••••••••', password: true }
-      ],
-      refField: 'key',
-      refPlaceholder: 'group/project#7',
-      importLabel: 'Import issue'
-    },
-    {
-      id: 'trello',
-      name: 'Trello',
-      monogram: 'TR',
-      hint: 'Cards and boards',
-      fields: [
-        { key: 'baseUrl', label: 'API base URL (optional)', placeholder: 'https://api.trello.com' },
-        { key: 'email', label: 'API key', placeholder: 'your Trello API key' },
-        { key: 'token', label: 'Token', placeholder: '••••••••', password: true }
-      ],
-      refField: 'id',
-      refPlaceholder: 'Card id',
-      importLabel: 'Import card'
-    }
-  ]
-
-  function blank(): IntegrationView {
-    return { baseUrl: '', email: '', token: '', hasToken: false, scopeId: 'default', scopeRoles: '' }
-  }
-  function blankAll(): Integrations {
-    return { jira: blank(), confluence: blank(), github: blank(), gitlab: blank(), trello: blank() }
-  }
-
-  let cfg = $state<Integrations>(blankAll())
-  let refs = $state<Record<string, string>>({})
+  // Integrations are an add-driven catalog of n8n marketplace integrations.
+  // ctxforge implements no connector of its own: n8n owns the connector, its
+  // credentials and its triggers, and ctxforge records which node the user
+  // wired up, the workflow id it lives in and the parameters they set. The
+  // registry is a plain project file under .ai-context/integrations/n8n/.
+  let view = $state<N8nView | null>(null)
   let loading = $state(true)
-  let saving = $state<TrackerKind | ''>('')
-  let verifying = $state<TrackerKind | ''>('')
-  let importing = $state<TrackerKind | ''>('')
+  let busy = $state(false)
+
+  // Add/edit dialog state. A blank editingId adds a new instance; a set id
+  // edits the existing one in place.
+  let dialogOpen = $state(false)
+  let editingId = $state('')
+  let pickNodeID = $state('')
+  let search = $state('')
+  let workflowId = $state('')
+  let baseUrl = $state('')
+  let note = $state('')
+
+  interface Row {
+    id: number
+    k: string
+    v: string
+  }
+  let nextRowID = 0
+  let rows = $state<Row[]>([])
 
   async function load() {
     loading = true
     try {
-      cfg = await api.integrations()
+      view = await api.n8n()
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
@@ -123,158 +49,263 @@
   }
   void load()
 
-  // The server saves every tracker in one request, so the payload carries all
-  // five: a partial body would blank the trackers it omits.
-  function payload(): Integrations {
-    const out = blankAll()
-    for (const t of TRACKERS) {
-      const v = cfg[t.id]
-      out[t.id] = {
-        baseUrl: v.baseUrl,
-        email: v.email,
-        token: v.token,
-        hasToken: v.hasToken,
-        scopeId: v.scopeId,
-        scopeRoles: v.scopeRoles
-      }
+  let nodes = $derived(new Map((view?.catalog ?? []).map((n) => [n.id, n])))
+  let filtered = $derived.by(() => {
+    const q = search.trim().toLowerCase()
+    const list = view?.catalog ?? []
+    if (!q) return list
+    return list.filter((n) => n.name.toLowerCase().includes(q) || n.category.toLowerCase().includes(q))
+  })
+
+  function nodeName(id: string): string {
+    return nodes.get(id)?.name ?? id
+  }
+  function nodeOf(id: string): N8nNode | undefined {
+    return nodes.get(id)
+  }
+
+  function resetForm() {
+    editingId = ''
+    pickNodeID = ''
+    search = ''
+    workflowId = ''
+    baseUrl = ''
+    note = ''
+    rows = []
+  }
+
+  function openAdd() {
+    resetForm()
+    dialogOpen = true
+  }
+
+  function openEdit(inst: N8nInstance) {
+    editingId = inst.id
+    pickNodeID = inst.node
+    search = ''
+    workflowId = inst.workflowId ?? ''
+    baseUrl = inst.baseUrl ?? ''
+    note = inst.note ?? ''
+    rows = Object.entries(inst.params ?? {}).map(([k, v]) => ({ id: nextRowID++, k, v }))
+    dialogOpen = true
+  }
+
+  function addRow() {
+    rows = [...rows, { id: nextRowID++, k: '', v: '' }]
+  }
+  function removeRow(i: number) {
+    rows = rows.filter((_, idx) => idx !== i)
+  }
+
+  async function submit() {
+    if (!pickNodeID) return
+    const params: Record<string, string> = {}
+    for (const r of rows) {
+      const k = r.k.trim()
+      if (k) params[k] = r.v
     }
-    return out
-  }
-
-  function rolesToArray(csv: string) {
-    return csv
-      .split(',')
-      .map((r) => r.trim())
-      .filter(Boolean)
-  }
-
-  async function save(id: TrackerKind) {
-    saving = id
+    const editing = !!editingId
+    busy = true
     try {
-      await api.saveIntegrations(payload())
-      app.toast(`${nameOf(id)} settings saved locally`, 'success')
+      await api.addN8n({ id: editingId || undefined, node: pickNodeID, workflowId, baseUrl, params, note })
+      dialogOpen = false
+      resetForm()
+      app.toast(editing ? 'Integration updated' : 'Integration added', 'success')
       await load()
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      saving = ''
+      busy = false
     }
   }
 
-  async function verify(id: TrackerKind) {
-    verifying = id
+  async function remove(inst: N8nInstance) {
+    busy = true
     try {
-      await api.verifyIntegration(id)
-      app.toast(`${nameOf(id)} credentials accepted`, 'success')
+      await api.removeN8n(inst.id)
+      app.toast('Integration removed', 'success')
+      await load()
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      verifying = ''
+      busy = false
     }
-  }
-
-  async function runImport(t: Tracker) {
-    const ref = (refs[t.id] ?? '').trim()
-    if (!ref) return
-    importing = t.id
-    try {
-      const v = cfg[t.id]
-      const body = t.refField === 'key' ? { key: ref } : { id: ref }
-      const res = (await api.importFrom(t.id, {
-        ...body,
-        scope: { id: v.scopeId, roles: rolesToArray(v.scopeRoles) }
-      })) as { id?: string }
-      app.toast(`Indexed ${res?.id ?? ref}`, 'success')
-      refs[t.id] = ''
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    } finally {
-      importing = ''
-    }
-  }
-
-  function nameOf(id: TrackerKind): string {
-    return TRACKERS.find((t) => t.id === id)?.name ?? id
   }
 </script>
 
 <div class="space-y-6">
-  <header>
-    <h1 class="text-2xl font-semibold">Integrations</h1>
-    <p class="text-sm text-slate-400">
-      Connect your trackers — Jira, Confluence, GitHub, GitLab and Trello. Credentials stay on this machine.
-    </p>
+  <header class="flex flex-wrap items-start justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <h1 class="text-2xl font-semibold">Integrations</h1>
+      <InfoTooltip
+        text="Integrations are n8n workflows. ctxforge implements no connector of its own — you build the workflow in n8n (which owns the credentials and triggers), then record the node, workflow id and parameters it uses here. ctxforge sends nothing anywhere."
+      />
+    </div>
+    <button class="btn btn-primary" onclick={openAdd}>
+      <Plus class="size-4" /> Add integration
+    </button>
   </header>
 
   {#if loading}
     <div class="card p-6 text-slate-400">Loading…</div>
+  {:else if !view || view.instances.length === 0}
+    <div class="card grid place-items-center gap-3 p-10 text-center">
+      <Plug class="size-8 text-slate-400" />
+      <p class="max-w-md text-sm text-slate-400">
+        No integrations yet. Add one to record the n8n workflow ctxforge should point at — n8n owns the connector and its
+        credentials.
+      </p>
+      <button class="btn btn-primary" onclick={openAdd}><Plus class="size-4" /> Add integration</button>
+    </div>
   {:else}
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {#each TRACKERS as t (t.id)}
-        <section class="card space-y-4 p-5">
-          <div class="flex items-center gap-3">
-            <span class="grid h-10 w-10 place-items-center rounded-xl bg-brand-500/20 text-xs font-semibold">
-              {t.monogram}
-            </span>
-            <div>
-              <h2 class="font-semibold">{t.name}</h2>
-              <p class="text-xs text-slate-400">
-                {cfg[t.id].hasToken ? 'credentials stored' : 'not configured'} · {t.hint}
-              </p>
+      {#each view.instances as inst (inst.id)}
+        <section class="card space-y-3 p-5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h2 class="truncate font-semibold">{nodeName(inst.node)}</h2>
+              <p class="text-xs text-slate-400">{nodeOf(inst.node)?.category ?? 'n8n'}</p>
             </div>
+            {#if nodeOf(inst.node)}
+              <a
+                class="inline-flex shrink-0 items-center gap-1 text-xs text-brand-500 hover:underline"
+                href={nodeOf(inst.node)!.docs}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Docs <ExternalLink class="size-3" />
+              </a>
+            {/if}
           </div>
 
-          {#each t.fields as f (f.key)}
-            <label class="block space-y-1">
-              <span class="text-xs uppercase tracking-wide text-slate-400">
-                {f.label}{f.password && cfg[t.id].hasToken ? ' (stored — leave blank to keep)' : ''}
-              </span>
-              <input
-                class="field"
-                type={f.password ? 'password' : 'text'}
-                bind:value={cfg[t.id][f.key]}
-                placeholder={f.placeholder}
-              />
-            </label>
-          {/each}
+          <dl class="space-y-1 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <dt class="text-slate-400">Workflow id</dt>
+              <dd class="truncate font-mono">{inst.workflowId || '—'}</dd>
+            </div>
+            {#if inst.baseUrl}
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-400">n8n base URL</dt>
+                <dd class="truncate font-mono">{inst.baseUrl}</dd>
+              </div>
+            {/if}
+            <div class="flex items-center justify-between gap-2">
+              <dt class="text-slate-400">Parameters</dt>
+              <dd>{Object.keys(inst.params ?? {}).length}</dd>
+            </div>
+          </dl>
 
-          <div class="grid grid-cols-2 gap-3">
-            <input class="field" bind:value={cfg[t.id].scopeId} placeholder="scope id" />
-            <input class="field" bind:value={cfg[t.id].scopeRoles} placeholder="roles" />
-          </div>
+          {#if inst.note}<p class="text-xs text-slate-400">{inst.note}</p>{/if}
 
           <div class="flex gap-2">
-            <button class="btn btn-primary" onclick={() => save(t.id)} disabled={saving === t.id}>
-              {saving === t.id ? 'Saving…' : `Save ${t.name}`}
+            <button class="btn btn-ghost text-xs" onclick={() => openEdit(inst)} disabled={busy}>Edit</button>
+            <button class="btn btn-danger text-xs" onclick={() => remove(inst)} disabled={busy}>
+              <Trash2 class="size-3" /> Remove
             </button>
-            <button class="btn btn-ghost" onclick={() => verify(t.id)} disabled={verifying === t.id}>
-              {verifying === t.id ? 'Checking…' : 'Verify'}
-            </button>
-          </div>
-
-          <div class="border-t border-slate-700/40 pt-4">
-            <div class="flex gap-2">
-              <input
-                class="field"
-                bind:value={refs[t.id]}
-                placeholder={t.refPlaceholder}
-                onkeydown={(e) => e.key === 'Enter' && runImport(t)}
-              />
-              <button
-                class="btn btn-ghost whitespace-nowrap"
-                onclick={() => runImport(t)}
-                disabled={importing === t.id || !(refs[t.id] ?? '').trim()}
-              >
-                {importing === t.id ? 'Importing…' : t.importLabel}
-              </button>
-            </div>
           </div>
         </section>
       {/each}
     </div>
     <p class="text-xs text-slate-500">
-      Secrets are stored in the local SQLite database under <code>.ai-context/</code> and are never sent to third parties
-      by Context Forge itself.
+      The registry is a plain file under <code class="rounded bg-slate-700/40 px-1">{view.directory}/registry.json</code>.
+      ctxforge stores no credentials — they stay in n8n.
     </p>
   {/if}
 </div>
+
+<Dialog.Root bind:open={dialogOpen}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Title>{editingId ? 'Edit integration' : 'Add an integration'}</Dialog.Title>
+    <Dialog.Description>
+      Pick an n8n integration, then record the workflow id it lives in and any parameters it uses.
+    </Dialog.Description>
+
+    {#if !pickNodeID}
+      <div class="relative">
+        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
+        <input
+          class="field pl-8"
+          placeholder="Search n8n integrations"
+          bind:value={search}
+          aria-label="Search integrations"
+        />
+      </div>
+      <div class="max-h-72 space-y-1 overflow-y-auto">
+        {#each filtered as node (node.id)}
+          <button
+            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-slate-500/10"
+            onclick={() => (pickNodeID = node.id)}
+          >
+            <span class="truncate">{node.name}</span>
+            <span class="chip shrink-0 text-[0.65rem]">{node.category}</span>
+          </button>
+        {/each}
+        {#if filtered.length === 0}
+          <p class="p-2 text-sm text-slate-400">No integration matches “{search}”.</p>
+        {/if}
+      </div>
+    {:else}
+      <div class="space-y-3">
+        <div class="flex items-center gap-2">
+          <span class="chip">{nodeName(pickNodeID)}</span>
+          {#if nodeOf(pickNodeID)}
+            <a
+              class="inline-flex items-center gap-1 text-xs text-brand-500 hover:underline"
+              href={nodeOf(pickNodeID)!.docs}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Docs <ExternalLink class="size-3" />
+            </a>
+          {/if}
+          {#if !editingId}
+            <button class="btn btn-ghost ml-auto px-2 py-1 text-xs" onclick={() => (pickNodeID = '')}>Change</button>
+          {/if}
+        </div>
+        <label class="block space-y-1">
+          <span class="text-xs uppercase tracking-wide text-slate-400">n8n workflow id</span>
+          <input class="field font-mono" bind:value={workflowId} placeholder="e.g. 1712" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-xs uppercase tracking-wide text-slate-400">n8n base URL (optional)</span>
+          <input class="field" bind:value={baseUrl} placeholder="https://your-n8n.example.com" />
+        </label>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs uppercase tracking-wide text-slate-400">Parameters</span>
+            <button class="btn btn-ghost cursor-pointer px-2 py-1 text-xs" onclick={addRow}>
+              <Plus class="size-3" /> Add parameter
+            </button>
+          </div>
+          {#each rows as row (row.id)}
+            <div class="flex gap-2">
+              <input class="field" bind:value={row.k} placeholder="key" />
+              <input class="field" bind:value={row.v} placeholder="value" />
+              <button class="btn btn-ghost px-2 py-1" onclick={() => removeRow(rows.indexOf(row))} aria-label="Remove parameter">
+                <Trash2 class="size-3.5" />
+              </button>
+            </div>
+          {/each}
+          {#if rows.length === 0}
+            <p class="text-xs text-slate-500">No parameters. Add any key/value the workflow needs.</p>
+          {/if}
+        </div>
+        <label class="block space-y-1">
+          <span class="text-xs uppercase tracking-wide text-slate-400">Note (optional)</span>
+          <textarea class="field" rows="2" bind:value={note}></textarea>
+        </label>
+      </div>
+    {/if}
+
+    <footer class="flex justify-end gap-2">
+      <Dialog.Close>
+        {#snippet child({ props })}<button {...props} class="btn btn-ghost">Cancel</button>{/snippet}
+      </Dialog.Close>
+      {#if pickNodeID}
+        <button class="btn btn-primary" onclick={submit} disabled={busy}>
+          {busy ? 'Saving…' : editingId ? 'Save' : 'Add integration'}
+        </button>
+      {/if}
+    </footer>
+  </Dialog.Content>
+</Dialog.Root>

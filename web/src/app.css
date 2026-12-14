@@ -204,6 +204,35 @@ body {
   }
 }
 
+/* Page-load indicator pinned to the bottom edge of the admin header. An
+   indeterminate blue bar slides across while a request is in flight. */
+.loading-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.loading-bar span {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 9999px;
+  background: var(--color-brand-500);
+  animation: loading-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes loading-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+
 .card {
   border: 1px solid var(--border);
   background: var(--card-bg);

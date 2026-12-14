@@ -14,6 +14,48 @@ func goBackend() extract.Facts {
 	return extract.Facts{Languages: []extract.Count{{Name: "Go", Count: 12}}}
 }
 
+// A Node.js backend that happens to contain a stray Python file must still be
+// reported as a Node.js server: the concrete backend signal wins over the bare
+// language name, so the detected stack is not masked by one unrelated file.
+func TestDetectedStackPrefersSpecificSignal(t *testing.T) {
+	facts := extract.Facts{
+		Languages: []extract.Count{
+			{Name: "JavaScript", Count: 40},
+			{Name: "TypeScript", Count: 6},
+			{Name: "Python", Count: 1},
+		},
+		Platforms: []extract.Platform{{ID: "nodejs-backend", Name: "Node.js backend", Kind: "backend"}},
+	}
+	s := Suggest(facts)
+	var backend *Source
+	for i := range s.Source {
+		if s.Source[i].Area == "backend" {
+			backend = &s.Source[i]
+		}
+	}
+	if backend == nil {
+		t.Fatalf("a backend stack should be detected; source=%v", s.Source)
+	}
+	if backend.Stack != "Node.js server" {
+		t.Fatalf("expected the Node.js backend signal to name the stack; got %q", backend.Stack)
+	}
+}
+
+// A project that is genuinely only Python still reports Python as its backend.
+func TestDetectedStackFallsBackToLanguage(t *testing.T) {
+	facts := extract.Facts{Languages: []extract.Count{{Name: "Python", Count: 20}}}
+	s := Suggest(facts)
+	var backend *Source
+	for i := range s.Source {
+		if s.Source[i].Area == "backend" {
+			backend = &s.Source[i]
+		}
+	}
+	if backend == nil || backend.Stack != "Python" {
+		t.Fatalf("a pure Python project should report Python; got %+v", backend)
+	}
+}
+
 func offerIDs(s Suggestion) map[string]bool {
 	set := map[string]bool{}
 	for _, o := range s.Offers {

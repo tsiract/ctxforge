@@ -197,6 +197,42 @@ export interface ImportRequest {
   scope?: Scope
 }
 
+/** One n8n marketplace integration in the add-catalog. */
+export interface N8nNode {
+  id: string
+  name: string
+  category: string
+  docs: string
+}
+
+/** One configured n8n integration: a catalog node, its workflow id and params. */
+export interface N8nInstance {
+  id: string
+  node: string
+  workflowId: string
+  baseUrl?: string
+  params?: Record<string, string>
+  note?: string
+  addedAt?: string
+}
+
+/** GET /api/integrations/n8n — the catalog plus the project's added instances. */
+export interface N8nView {
+  catalog: N8nNode[]
+  instances: N8nInstance[]
+  directory: string
+}
+
+/** The body of POST /api/integrations/n8n (add when id is blank, else update). */
+export interface N8nAddRequest {
+  id?: string
+  node: string
+  workflowId?: string
+  baseUrl?: string
+  params?: Record<string, string>
+  note?: string
+}
+
 /** The body of POST /api/knowledge/text (index a free-form note). */
 export interface AddTextRequest {
   id?: string

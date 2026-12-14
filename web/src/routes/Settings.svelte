@@ -2,6 +2,7 @@
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import type { Settings } from '../lib/types'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
 
   type SettingsForm = Pick<
     Settings,
@@ -79,9 +80,9 @@
 </script>
 
 <div class="space-y-6">
-  <header>
+  <header class="flex items-center gap-2">
     <h1 class="text-2xl font-semibold">Settings</h1>
-    <p class="text-sm text-slate-400">Local configuration. Nothing here leaves this machine.</p>
+    <InfoTooltip text="Local configuration. Nothing here leaves this machine." />
   </header>
 
   {#if loading}
@@ -109,9 +110,9 @@
     </section>
 
     <section class="card max-w-2xl space-y-4 p-5">
-      <div>
+      <div class="flex items-center gap-2">
         <h2 class="font-semibold">Image OCR</h2>
-        <p class="text-sm text-slate-400">How uploaded images are turned into searchable text.</p>
+        <InfoTooltip text="How uploaded images are turned into searchable text." />
       </div>
 
       <div class="grid gap-3 sm:grid-cols-3">

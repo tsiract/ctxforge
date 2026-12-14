@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte'
   import { navigate } from '../lib/router.svelte'
   import type { DocumentInfo, Hit } from '../lib/types'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
 
   // The server may return either a flat hit or one nesting the chunk; the
   // markup reads both, so the local type mirrors that defensively.
@@ -194,9 +195,9 @@
 
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
+    <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Knowledge base</h1>
-      <p class="text-sm text-slate-400">Upload files, add notes and search everything with role-aware retrieval.</p>
+      <InfoTooltip text="Upload files, add notes and search everything with role-aware retrieval." />
     </div>
     <span class="chip">{docs.length} documents</span>
   </header>

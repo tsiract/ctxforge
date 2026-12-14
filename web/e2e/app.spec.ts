@@ -278,49 +278,70 @@ test.describe('Rewrite route', () => {
 })
 
 test.describe('Integrations route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+  test('renders heading and the Add button', async ({ page }) => {
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible()
-    await expect(page.getByText('Connect your trackers')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add integration' }).first()).toBeVisible()
   })
 
-  test('every supported tracker has a section', async ({ page }) => {
+  test('add dialog lists n8n marketplace integrations and is searchable', async ({ page }) => {
     await page.goto('/integrations')
-    for (const name of ['Jira', 'Confluence', 'GitHub', 'GitLab', 'Trello']) {
-      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
-    }
+    await page.getByRole('button', { name: 'Add integration' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Add an integration' })).toBeVisible()
+    const search = page.getByLabel('Search integrations')
+    await expect(search).toBeVisible()
+    await search.fill('slack')
+    await expect(page.getByRole('button', { name: /^Slack/ })).toBeVisible()
+    // A non-matching term shows the empty message instead of a stale list.
+    await search.fill('zzz-nothing')
+    await expect(page.getByText(/No integration matches/)).toBeVisible()
   })
 
-  test('Jira section is present', async ({ page }) => {
+  test('adds an integration with its n8n workflow id, then removes it', async ({ page }) => {
     await page.goto('/integrations')
-    await expect(page.getByRole('heading', { name: 'Jira', exact: true })).toBeVisible()
-    await expect(page.getByPlaceholder('https://your-domain.atlassian.net').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Add integration' }).first().click()
+    await page.getByLabel('Search integrations').fill('slack')
+    await page.getByRole('button', { name: /^Slack/ }).click()
+    await page.getByPlaceholder('e.g. 1712').fill('wf-e2e-1')
+    await page.getByRole('button', { name: 'Add integration' }).last().click()
+
+    // The configured instance shows the workflow id it captured.
+    await expect(page.getByText('wf-e2e-1')).toBeVisible()
+
+    // Remove cleans up so the shared project registry is left empty.
+    await page.getByRole('button', { name: 'Remove' }).first().click()
+    await expect(page.getByText('wf-e2e-1')).toHaveCount(0)
+  })
+})
+
+test.describe('Integrations n8n API', () => {
+  test('GET /api/integrations/n8n serves the catalog', async ({ request }) => {
+    const res = await request.get('/api/integrations/n8n')
+    expect(res.ok()).toBeTruthy()
+    const body = await res.json()
+    expect(Array.isArray(body.catalog)).toBeTruthy()
+    expect(body.catalog.length).toBeGreaterThan(0)
+    expect(typeof body.directory).toBe('string')
   })
 
-  test('Confluence section is present', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByRole('heading', { name: 'Confluence', exact: true })).toBeVisible()
+  test('POST then DELETE /api/integrations/n8n round-trips an instance', async ({ request }) => {
+    const add = await request.post('/api/integrations/n8n', {
+      data: { node: 'slack', workflowId: 'wf-e2e-api', params: { channel: '#ops' } }
+    })
+    expect(add.ok()).toBeTruthy()
+    const added = await add.json()
+    const mine = added.instances.find((i: { workflowId: string }) => i.workflowId === 'wf-e2e-api')
+    expect(mine).toBeTruthy()
+
+    const del = await request.delete(`/api/integrations/n8n/${mine.id}`)
+    expect(del.ok()).toBeTruthy()
+    const gone = await del.json()
+    expect(gone.instances.some((i: { id: string }) => i.id === mine.id)).toBeFalsy()
   })
 
-  test('Save buttons exist', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByRole('button', { name: 'Save Jira' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Confluence' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save GitHub' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save GitLab' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Trello' })).toBeVisible()
-  })
-
-  test('import buttons exist', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByRole('button', { name: 'Import issue' }).first()).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Import page' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Import card' })).toBeVisible()
-  })
-
-  test('secrets info message is shown', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByText('Secrets are stored in the local SQLite')).toBeVisible()
+  test('POST /api/integrations/n8n rejects an unknown node', async ({ request }) => {
+    const res = await request.post('/api/integrations/n8n', { data: { node: 'not-a-real-node' } })
+    expect(res.status()).toBe(400)
   })
 })
 

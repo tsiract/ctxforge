@@ -8,7 +8,9 @@
 <TabsPrimitive.List
   bind:ref
   class={cn(
-    'inline-flex h-auto items-center justify-start gap-1 border-b border-border text-muted-foreground',
+    // A grid with equal columns gives every tab the width of the widest one, so
+    // switching tabs never shifts or flickers the layout.
+    'grid h-auto grid-flow-col auto-cols-fr gap-1 border-b border-border text-muted-foreground',
     className
   )}
   {...restProps}

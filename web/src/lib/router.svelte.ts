@@ -1,6 +1,8 @@
 // History-API router for the local Context Forge UI.
 // It keeps real URL paths (no hash), preserves browser history, and wraps
 // navigation in the View Transition API when the browser supports it.
+import { app } from './app.svelte'
+import { clearRequestCache } from './api'
 
 class Router {
   path = $state(window.location.pathname || '/')
@@ -8,7 +10,14 @@ class Router {
   params = $state<Record<string, string>>({})
 
   constructor() {
-    window.addEventListener('popstate', () => this.sync())
+    // A history move must always refetch: beginView() cancels the previous
+    // view's requests and clearRequestCache() drops the remembered reads, so
+    // back/forward re-renders from the server rather than replaying a snapshot.
+    window.addEventListener('popstate', () => {
+      app.beginView()
+      clearRequestCache()
+      this.sync()
+    })
   }
 
   sync(): void {
@@ -30,6 +39,10 @@ export const router = new Router()
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
   if (to === router.full()) return
   const apply = (): void => {
+    // A new view: cancel the previous view's in-flight requests so fast link
+    // clicks do not race. Loaded reads stay memoized (only a history move or a
+    // write empties that cache) so moving between pages stays instant.
+    app.beginView()
     if (replace) window.history.replaceState({}, '', to)
     else window.history.pushState({}, '', to)
     router.sync()

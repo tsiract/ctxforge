@@ -2,9 +2,11 @@
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import { renderMarkdown } from '../lib/markdown'
+  import { untrack } from 'svelte'
   import { router, navigate } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import FilterChips from '../lib/components/FilterChips.svelte'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
   import type { SkillNode, SkillsView } from '../lib/types'
 
   // The skills editor is a window onto the project's real AI-tool directory,
@@ -73,6 +75,17 @@
       info = await api.skills(tool)
       const open: Record<string, boolean> = {}
       for (const n of info.tree ?? []) if (n.dir) open[n.path] = true
+      // A deep link (?file=a/b/c.md) must expand every ancestor folder so the
+      // selected row is actually rendered on a hard refresh. `untrack` keeps the
+      // selection out of this effect's dependencies, so picking another file in
+      // the tree does not reload the list or collapse what the user opened.
+      const want = untrack(() => selected)
+      const parts = want.split('/')
+      let prefix = ''
+      for (let i = 0; i < parts.length - 1; i++) {
+        prefix = prefix ? `${prefix}/${parts[i]}` : parts[i]
+        open[prefix] = true
+      }
       expanded = open
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -214,15 +227,11 @@
 
 <div class="flex h-[calc(100vh-3rem)] flex-col gap-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
+    <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Skills</h1>
-      <p class="text-sm text-slate-400">
-        Browse and edit the skills in your tool's own directory. The ctxforge-analyze bundle is installed there by <code
-          class="rounded bg-slate-700/40 px-1"
-        >
-          ctxforge init
-        </code>; any other skill the project has sits alongside it.
-      </p>
+      <InfoTooltip
+        text="Browse and edit the skills in your tool's own directory. The ctxforge-analyze bundle is installed there by ctxforge init; any other skill the project has sits alongside it."
+      />
     </div>
     {#if info?.directory}<span class="chip">📁 {info.directory}</span>{/if}
   </header>

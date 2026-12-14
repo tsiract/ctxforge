@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { api } from '../lib/api'
+  import { api, clearRequestCache } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import { router } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import FilterChips from '../lib/components/FilterChips.svelte'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
   import type { Question, QuestionsResponse } from '../lib/types'
 
   // The ctxforge-analyze investigation raises these questions; the UI mirrors
@@ -75,17 +76,22 @@
 
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
+    <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Questions remaining</h1>
-      <p class="text-sm text-slate-400">
-        The investigation raises these when it cannot infer something from the code. You supply the answer; the agent
-        reads it back on its next session.
-      </p>
+      <InfoTooltip
+        text="The investigation raises these when it cannot infer something from the code. You supply the answer; the agent reads it back on its next session."
+      />
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <span class="chip">{data.open} open</span>
       <span class="chip">{data.questions.length} total</span>
-      <button class="btn btn-ghost text-xs" onclick={load} disabled={loading}>Refresh</button>
+      <button
+        class="btn btn-ghost text-xs"
+        onclick={() => {
+          clearRequestCache()
+          void load()
+        }}
+        disabled={loading}>Refresh</button>
     </div>
   </header>
 
