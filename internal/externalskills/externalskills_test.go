@@ -58,6 +58,9 @@ func TestSuggestMatchesBySignal(t *testing.T) {
 		{"unreal-engine", []string{"unreal"}, []string{"unreal"}},
 		{"godot-engine", []string{"godot"}, []string{"godot"}},
 		{"qt-app", []string{"qt"}, []string{"qt"}},
+		{"front-end", []string{"front-end"}, []string{"dashboard-design", "build-admin-panel"}},
+		{"svelte-ui", []string{"svelte"}, []string{"dashboard-design", "build-admin-panel"}},
+		{"laravel-admin", []string{"laravel"}, []string{"build-admin-panel"}},
 		{"empty", nil, nil},
 		{"unrelated", []string{"web-application"}, nil},
 	}

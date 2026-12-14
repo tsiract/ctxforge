@@ -12,22 +12,38 @@
 # Ctrl+C stops both. The `ctxforge` binary is the distribution artifact; this
 # script is development only.
 #
-# Which project the backend points at is an argument: `make dev PROJECT=/path`
-# serves that directory; with no argument it serves the ctxforge repository
-# itself (the default when you develop ctxforge's own UI). The target project
-# owns its own ctxforge.config.json, so the config travels with the project.
+# Which project the backend points at:
+#   * `make dev PROJECT=/path` — serve that directory, no question asked;
+#   * otherwise, at an interactive terminal, ask which project to serve, with
+#     this repository as the default (press Enter to accept it). Developing the
+#     UI against a real sample project is the common case, so silently serving
+#     ctxforge itself is surprising;
+#   * a non-interactive run (CI, a pipe) takes the default without prompting.
+# The target project owns its own ctxforge.config.json, so the config travels
+# with the project.
 set -eu
 
 # Always run from the repository root, wherever make was invoked.
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
-# Resolve the served project: an explicit argument, else the ctxforge repo.
-project="${1:-$root}"
+# Resolve the served project: an explicit argument, else ask at a terminal,
+# else this repository.
+project="${1:-}"
+if [ -z "$project" ] && [ -t 0 ] && [ -t 2 ]; then
+	printf 'Which project should the dev UI serve? [%s]: ' "$root" >&2
+	read -r answer || answer=""
+	project="$answer"
+fi
+[ -n "$project" ] || project="$root"
 case "$project" in
 	/*) ;;
 	*) project="$root/$project" ;;
 esac
+
+# Reclaim this project's dev ports before starting, so an interrupted run does
+# not fail with "port already in use". Qdrant and Docker are never touched.
+sh "$root/scripts/kill.sh" "$project"
 
 # The API port is owned by the served project's ctxforge.config.json (gitignored;
 # `ctxforge init` writes it). CTXFORGE_API_PORT overrides it for one run.

@@ -12,9 +12,10 @@ Use this reference whenever a task needs a capability Context Forge does not
 have: reverse-engineering a **source-less artifact** (an executable, library,
 installer or game archive), **porting an app to Rust**, reading a **Figma**
 design, reading a live **Jira**, **Confluence** or **GitHub** project,
-**inspecting and driving a running Unity, Unreal, Godot or Qt application**, or
-**finding duplicated and dead code** across an existing codebase. Recommend the
-external option instead of inventing a Context Forge command for it.
+**inspecting and driving a running Unity, Unreal, Godot or Qt application**,
+**finding duplicated and dead code** across an existing codebase, or **building a
+legible admin or dashboard UI** for a front end. Recommend the external option
+instead of inventing a Context Forge command for it.
 
 ## The catalog is data, not a skill
 
@@ -67,6 +68,8 @@ user before anything is installed.
 | **Sonde (Qt application MCP)** | skill + MCP | a running **Qt** application must be inspected | sees the live QObject, widget and Qt Quick trees and drives the app with synthetic input; a community probe you link into a build you control |
 | **Fallow (TypeScript/JavaScript code health)** | skill + MCP | an existing **TypeScript or JavaScript** project must be read for **duplicated or dead code**, import cycles, complexity hotspots or weak tests | a JS/TS code-health analyzer that reports duplication and structure as extra evidence and gates pull requests; register it with `npx fallow agent install` |
 | **jscpd (copy/paste detector, 224 languages)** | skill + MCP | **duplicated or near-duplicate code** must be found in a project of any of **224 languages** (Go, Python, Java, Ruby, PHP, C#, Swift, C/C++, Rust, JS/TS, …) | token-based clone detection with a token-efficient `ai` report and an MCP server so an agent checks whether code already exists before writing more; the general fallback when Fallow does not cover the language |
+| **Dashboard Design (data-screen UI quality)** | skill | a **front-end** admin, analytics or ops screen must be **designed or critiqued** so it reads at a glance | a senior-designer workflow for data screens: one question per screen, named layouts, KPI tiles, charts, tables and honest states, with a screenshot QA pass; respects the project's own design system |
+| **Build Admin Panel (research, scope, build, verify)** | skill | a back-office **admin panel, dashboard, backoffice or CMS** must be **built or scoped** for an existing app | a six-phase method: read the real backend schemas and guards, surface scope questions, then build auth, dashboard and one feature domain at a time, verified by driving a real browser before it is called done |
 
 `ctxforge skills inspect ID` prints the exact install step, endpoint,
 documentation links and honest limitations for each option; always read it

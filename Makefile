@@ -53,16 +53,18 @@ install:
 # serve` alone.
 #
 # PROJECT selects which project the backend serves (and whose
-# ctxforge.config.json owns the port); it defaults to this repository:
-#   make dev                       # backend + live-reload UI for ctxforge itself
+# ctxforge.config.json owns the port). With PROJECT set, `dev` serves that
+# directory silently; with no PROJECT it asks at a terminal, defaulting to this
+# repository (press Enter), and falls back to this repository when not
+# interactive:
+#   make dev                       # serve ctxforge itself (the default)
 #   make dev PROJECT=/path/to/app  # develop the UI against another project
 #
-# `dev` always stops a previously interrupted run first (`make kill PROJECT=...`,
-# which reclaims that project's ports), then starts the services the served
+# `dev` always reclaims the served project's dev ports first (scripts/kill.sh,
+# which never touches Docker or Qdrant), then starts the services the served
 # project needs: when its ctxforge.config.json enables qdrant, docker compose
 # brings Qdrant up; otherwise only the backend and the Vite UI start.
 dev:
-	@sh scripts/kill.sh $(PROJECT)
 	@sh scripts/dev.sh $(PROJECT)
 
 # Run a ctxforge command straight from source, exactly like the built binary:
