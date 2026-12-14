@@ -1,7 +1,7 @@
-// Shared chat primitives for the Prompt studio and the Analyze console. Both
-// faces read as a chat: a thread of messages with one composer at the bottom,
-// so a generated prompt and a streaming analysis output look the same to the
-// eye. These are plain types — no framework code — so the routes own the state.
+// Shared chat primitives for Analyze & Prompt. It reads as a chat: a thread of
+// messages with one composer at the bottom, so a generated prompt and a
+// streaming analysis output look the same to the eye. These are plain types —
+// no framework code — so the route owns the state.
 export type ChatRole = 'user' | 'assistant' | 'system' | 'activity'
 
 export interface ChatMessage {

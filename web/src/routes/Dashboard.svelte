@@ -13,7 +13,6 @@
   import Library from '@lucide/svelte/icons/library'
   import Gauge from '@lucide/svelte/icons/gauge'
   import PenLine from '@lucide/svelte/icons/pen-line'
-  import Zap from '@lucide/svelte/icons/zap'
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
 
   let facts = $state<Facts | null>(null)
@@ -83,8 +82,7 @@
   const jumps: { href: string; label: string; hint: string; icon: JumpIcon }[] = [
     { href: '/knowledge', label: 'Knowledge base', hint: 'Upload files, connect your trackers', icon: Library },
     { href: '/progress', label: 'Progress & gaps', hint: 'What is documented, what is missing', icon: Gauge },
-    { href: '/prompt', label: 'Prompt studio', hint: 'One prompt, every AI tool', icon: PenLine },
-    { href: '/analyze', label: 'Analyze', hint: 'Pick a model and run the investigation', icon: Zap }
+    { href: '/prompt', label: 'Analyze & Prompt', hint: 'Build the prompt and run the investigation', icon: PenLine }
   ]
 </script>
 

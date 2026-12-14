@@ -349,6 +349,13 @@ export interface PromptFeature {
   supported: boolean
 }
 
+/** One selectable analysis pre-text (a short, focused investigation brief). */
+export interface PromptBrief {
+  id: string
+  label: string
+  text: string
+}
+
 /** GET /api/prompt */
 export interface PromptView {
   tool: string
@@ -357,6 +364,7 @@ export interface PromptView {
   template: string
   tools: PromptTool[]
   features: PromptFeature[]
+  briefs: PromptBrief[]
 }
 
 /** The body of POST /api/prompt. */

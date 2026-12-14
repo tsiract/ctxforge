@@ -15,7 +15,6 @@
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard'
   import Library from '@lucide/svelte/icons/library'
   import MessagesSquare from '@lucide/svelte/icons/messages-square'
-  import Zap from '@lucide/svelte/icons/zap'
   import PenLine from '@lucide/svelte/icons/pen-line'
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
   import Gauge from '@lucide/svelte/icons/gauge'
@@ -37,7 +36,6 @@
   import Inventory from './routes/Inventory.svelte'
   import Progress from './routes/Progress.svelte'
   import Prompt from './routes/Prompt.svelte'
-  import Analyze from './routes/Analyze.svelte'
   import Skills from './routes/Skills.svelte'
   import Audit from './routes/Audit.svelte'
   import Settings from './routes/Settings.svelte'
@@ -62,8 +60,7 @@
     {
       label: 'Workbench',
       items: [
-        { href: '/analyze', label: 'Analyze', icon: Zap },
-        { href: '/prompt', label: 'Prompt', icon: PenLine },
+        { href: '/prompt', label: 'Analyze & Prompt', icon: PenLine },
         { href: '/rewrite', label: 'Re-write to', icon: ArrowLeftRight },
         { href: '/progress', label: 'Progress', icon: Gauge },
         { href: '/inventory', label: 'Inventory', icon: Boxes }
@@ -98,7 +95,6 @@
     { pattern: '/inventory', component: Inventory },
     { pattern: '/progress', component: Progress },
     { pattern: '/prompt', component: Prompt },
-    { pattern: '/analyze', component: Analyze },
     { pattern: '/skills', component: Skills },
     { pattern: '/audit', component: Audit },
     { pattern: '/settings', component: Settings }

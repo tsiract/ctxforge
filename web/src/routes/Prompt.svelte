@@ -1,14 +1,16 @@
 <script lang="ts">
-  // Prompt studio, as a chat. The assistant turn is the resolved prompt for the
-  // chosen tool; the composer lets the user add instructions that regenerate it
-  // in place. Everything that configures the prompt — the tool, its variables,
-  // the switchable features and the template — lives in a sliding sheet so the
-  // surface stays as compact as a chat box.
+  // Analyze & Prompt. One surface that both builds the reverse-engineering
+  // prompt for the tool the user actually uses and runs the investigation. The
+  // assistant turn is the resolved prompt (copy it, submit it, or queue it for
+  // the configured AI); running it streams the model's output live below. Every
+  // knob — the engine, model, effort, RAG and the tool-adapted template — lives
+  // in a sliding sheet so the surface stays as quiet as a chat box.
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import { router } from '../lib/router.svelte'
+  import { router, navigate } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
-  import FilterChips from '../lib/components/FilterChips.svelte'
+  import SearchSelect from '../lib/components/SearchSelect.svelte'
+  import * as Tabs from '$lib/components/ui/tabs'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import ChatThread from '../components/chat/ChatThread.svelte'
   import ChatComposer from '../components/chat/ChatComposer.svelte'
@@ -18,7 +20,8 @@
   import Copy from '@lucide/svelte/icons/copy'
   import Clock from '@lucide/svelte/icons/clock'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
-  import type { Event, PromptFeature, PromptTool, PromptView } from '../lib/types'
+  import Play from '@lucide/svelte/icons/play'
+  import type { Event, Models, PromptBrief, PromptFeature, PromptTool, PromptView } from '../lib/types'
 
   let tools = $state<PromptTool[]>([])
   let tool = $state('')
@@ -26,55 +29,76 @@
   let cli = $state('')
   let template = $state('')
   let features = $state<PromptFeature[]>([])
+  let briefs = $state<PromptBrief[]>([])
   let enabled = $state<Record<string, boolean>>({})
   let history = $state<Event[]>([])
   let loading = $state(true)
   let saving = $state(false)
+  let running = $state(false)
   let sheetOpen = $state(false)
   let historyOpen = $state(false)
   let draft = $state('')
 
   let vars = $state({ project: '', purpose: '', scope: '', extra: '' })
 
-  // The thread. Every assistant turn renders the resolved prompt as it stood
-  // when that turn was added, so each send leaves a readable history of how the
-  // prompt evolved. The live turn is kept in sync below as configuration moves.
+  // The thread. The live assistant turn — tracked by id so a run's output is
+  // never clobbered — always shows the current resolved prompt. Sending folds
+  // extra instructions in and appends a fresh turn so the prompt's evolution
+  // stays readable.
   let messages = $state<ChatMessage[]>([])
+  let promptTurnId = $state('')
 
   // The chosen tool lives in the URL (?tool=) so the studio is linkable and
-  // survives a hard refresh; back/forward re-reads the query.
+  // survives a hard refresh; the engine shares the query (?engine=).
   let requestedTool = $derived(new SvelteURLSearchParams(router.search).get('tool') ?? '')
 
-  const SYSTEM_HINT =
-    'Describe your project or add instructions below — the prompt is rewritten in your tool’s own idiom. Submit or queue it when you are happy.'
+  const ENGINES = ['agent', 'llm']
+  let engine = $derived.by(() => {
+    const e = new SvelteURLSearchParams(router.search).get('engine') ?? 'agent'
+    return ENGINES.includes(e) ? e : 'agent'
+  })
+  let engineLabel = $derived(engine === 'agent' ? 'Agent CLI' : 'Local LLM')
 
-  // applyTool swaps the studio to a tool's idiom: its template and the
-  // capabilities it actually documents. Unsupported features are shown but
-  // cannot be switched on, so the prompt never claims tooling the tool lacks.
+  // The analyze half's settings. A local model is the default provider; Agent
+  // CLI is the default engine because the skill is what does the work.
+  let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
+  let loadingModels = $state(true)
+  let chatModel = $state('')
+  let embeddingModel = $state('')
+  let effort = $state('medium')
+  let useRag = $state(true)
+  let ragQuery = $state('')
+  let ragRoles = $state('')
+
+  const SYSTEM_HINT =
+    'Describe your project or add instructions — the prompt is rewritten in your tool’s idiom. Copy it, submit it, or run it live.'
+
+  // applyTool swaps the studio to a tool's idiom: its template, its selectable
+  // pre-texts and the capabilities it actually documents. Unsupported features
+  // are shown but cannot be switched on, so the prompt never claims tooling the
+  // tool lacks.
   function applyTool(p: PromptView) {
     tool = p.tool
     label = p.label
     cli = p.cli
     template = p.template
     features = p.features ?? []
+    briefs = p.briefs ?? []
     const next: Record<string, boolean> = {}
     for (const f of features) if (f.supported) next[f.id] = true
     enabled = next
+    // Seed the focus from the full brief on first load; a custom focus the user
+    // typed is never overwritten by a later tool switch.
+    if (!vars.scope && briefs.length) vars.scope = briefs[0].text
     seedThread()
   }
 
-  // A fresh thread for the current tool: a quiet banner and the resolved prompt.
+  // A fresh thread for the current tool: one assistant turn carrying the
+  // resolved prompt. No masthead — the tool is shown by the selector itself.
   function seedThread() {
-    messages = [
-      { id: nextId('sys'), role: 'system', text: `Adapted for ${label || 'your tool'}` },
-      {
-        id: nextId('a'),
-        role: 'assistant',
-        text: resolved,
-        meta: `Resolved prompt · ${label || 'tool'}`,
-        markdown: false
-      }
-    ]
+    const id = nextId('a')
+    promptTurnId = id
+    messages = [{ id, role: 'assistant', text: resolved, markdown: false }]
   }
 
   async function load() {
@@ -97,6 +121,20 @@
   }
   void load()
 
+  async function loadModels() {
+    loadingModels = true
+    try {
+      models = await api.models()
+      chatModel = models.chat[0] ?? ''
+      embeddingModel = models.embedding[0] ?? ''
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      loadingModels = false
+    }
+  }
+  void loadModels()
+
   // Re-apply whenever the tool in the URL changes (including back/forward).
   $effect(() => {
     const id = requestedTool
@@ -112,7 +150,33 @@
     }
   }
 
-  let toolOptions = $derived(tools.map((t) => ({ value: t.id, label: t.label })))
+  let toolOptions = $derived(tools.map((t) => ({ value: t.id, label: t.label, hint: t.hint })))
+
+  // The pre-text the user picked is the one whose text matches the focus field,
+  // so editing the focus by hand reads as a custom (unselected) brief.
+  let briefId = $derived(briefs.find((b) => b.text === vars.scope)?.id ?? '')
+  let briefOptions = $derived(briefs.map((b) => ({ value: b.id, label: b.label, hint: b.text })))
+
+  function setTool(id: string) {
+    const p = new SvelteURLSearchParams(router.search)
+    if (id) p.set('tool', id)
+    else p.delete('tool')
+    const qs = p.toString()
+    navigate('/prompt' + (qs ? `?${qs}` : ''))
+  }
+
+  function setBrief(id: string) {
+    const b = briefs.find((x) => x.id === id)
+    if (b) vars.scope = b.text
+  }
+
+  function setEngine(value: string) {
+    const p = new SvelteURLSearchParams(router.search)
+    if (value === 'agent') p.delete('engine')
+    else p.set('engine', value)
+    const qs = p.toString()
+    navigate('/prompt' + (qs ? `?${qs}` : ''))
+  }
 
   // The {{tools}} block is built from the features the user kept switched on
   // for this tool, rendered in the tool's own voice.
@@ -135,12 +199,12 @@
 
   let activeCount = $derived(features.filter((f) => f.supported && enabled[f.id]).length)
 
-  // Keep the live (last) assistant turn in step with the resolved prompt as the
-  // sheet's variables, features and template change.
+  // Keep the prompt turn in step with the resolved prompt as the focus,
+  // features and template change.
   $effect(() => {
     const r = resolved
-    const last = messages[messages.length - 1]
-    if (last && last.role === 'assistant') last.text = r
+    const turn = messages.find((m) => m.id === promptTurnId)
+    if (turn) turn.text = r
   })
 
   // Sending folds the text into {{extra}} and appends a user turn plus a fresh
@@ -148,13 +212,100 @@
   function send(text: string) {
     messages.push({ id: nextId('u'), role: 'user', text })
     vars.extra = vars.extra ? `${vars.extra}\n${text}` : text
+    const id = nextId('a')
+    promptTurnId = id
+    messages.push({ id, role: 'assistant', text: resolved, markdown: false })
+  }
+
+  // run streams one analysis of the prompt. Deltas are appended to a live
+  // assistant turn as they arrive, so the output paints progressively — the UI
+  // never waits for the whole response.
+  async function run(text: string) {
+    if (running) return
+    const brief = text.trim()
+    if (!brief) return
+    running = true
+
+    messages.push({ id: nextId('u'), role: 'user', text: brief })
+    const liveId = nextId('a')
     messages.push({
-      id: nextId('a'),
+      id: liveId,
       role: 'assistant',
       text: '',
-      meta: `Resolved prompt · ${label || 'tool'}`,
-      markdown: false
+      meta: `${engineLabel}${chatModel ? ` · ${chatModel}` : ''}`,
+      markdown: true,
+      pending: true
     })
+
+    const live = () => messages.find((m) => m.id === liveId)
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          engine,
+          model: chatModel,
+          embeddingModel,
+          effort,
+          prompt: brief,
+          useRag,
+          query: ragQuery,
+          roles: ragRoles
+            .split(',')
+            .map((r) => r.trim())
+            .filter(Boolean)
+        })
+      })
+      if (!res.ok || !res.body) {
+        const t = await res.text()
+        throw new Error(t || `Analyze failed (${res.status})`)
+      }
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          let evt: { type: string; data: string }
+          try {
+            evt = JSON.parse(line) as { type: string; data: string }
+          } catch {
+            continue
+          }
+          if (evt.type === 'delta') {
+            const m = live()
+            if (m) m.text += evt.data
+          } else if (evt.type === 'log') {
+            messages.push({ id: nextId('log'), role: 'activity', text: evt.data })
+          } else if (evt.type === 'error') {
+            app.toast(evt.data, 'error')
+            const m = live()
+            if (m) m.text += `\n\n> error: ${evt.data}`
+          }
+        }
+      }
+      const m = live()
+      if (m) {
+        m.pending = false
+        if (!m.text.trim()) m.text = '_The analysis finished without any output._'
+      }
+      app.toast('Analysis finished', 'success')
+    } catch (e) {
+      const m = live()
+      if (m) {
+        m.pending = false
+        m.text = m.text.trim() ? `${m.text}\n\n> error: ${(e as Error).message}` : `> error: ${(e as Error).message}`
+      }
+      app.toast((e as Error).message, 'error')
+    } finally {
+      running = false
+    }
   }
 
   async function copy(text: string) {
@@ -243,11 +394,10 @@
 <div class="chat-page">
   <header class="mb-1 flex flex-wrap items-center justify-between gap-2">
     <div class="flex items-center gap-2">
-      <h1 class="text-xl font-semibold">Prompt studio</h1>
+      <h1 class="text-xl font-semibold">Analyze &amp; Prompt</h1>
       <InfoTooltip
-        text="One prompt, adapted to the tool you actually use. Pick your tool and switch on the capabilities it has activated — the prompt rewrites itself in that tool's idiom."
+        text="Build the reverse-engineering prompt for the tool you actually use, then run the investigation from the same page. Pick your tool and a focus, switch on the capabilities it has activated, then copy, submit or run the prompt."
       />
-      {#if label}<span class="chip">{label}</span>{/if}
     </div>
     <div class="flex items-center gap-2">
       <button class="chat-tool" onclick={() => (historyOpen = true)}>
@@ -265,6 +415,23 @@
   {#if loading}
     <div class="flex flex-1 items-center justify-center text-slate-400">Loading template…</div>
   {:else}
+    <div class="mb-2 flex flex-wrap items-end gap-3">
+      <SearchSelect
+        label="AI tool"
+        options={toolOptions}
+        bind:value={tool}
+        onchange={setTool}
+        placeholder="Choose a tool…"
+      />
+      <SearchSelect
+        label="Analysis focus"
+        options={briefOptions}
+        value={briefId}
+        onchange={setBrief}
+        placeholder="Custom focus"
+      />
+    </div>
+
     <ChatThread {messages}>
       {#snippet actions(m: ChatMessage)}
         <button class="btn btn-ghost text-xs" onclick={() => copy(m.text)}>
@@ -276,9 +443,6 @@
         <button class="btn btn-primary text-xs" onclick={() => persist(m.text, true)} disabled={saving}>
           <Clock class="size-3.5" /> Queue (2h)
         </button>
-      {/snippet}
-      {#snippet empty()}
-        <p class="chat-empty">Choose your tool from Configure, then treat the prompt like a chat.</p>
       {/snippet}
     </ChatThread>
 
@@ -292,28 +456,88 @@
       {#snippet leading()}
         <button class="chat-tool" onclick={() => (sheetOpen = true)}>
           <SlidersHorizontal class="size-3.5" />
-          {label || 'Configure'}
+          Configure
           <span class="text-slate-500">· {activeCount} features</span>
+        </button>
+        <button class="chat-tool" onclick={() => run(resolved)} disabled={running || loading}>
+          <Play class="size-3.5" />
+          Run analysis
         </button>
       {/snippet}
     </ChatComposer>
   {/if}
 </div>
 
-<!-- Everything that configures the prompt: tool, variables, features, template
-     and the audited submission history. -->
+<!-- Everything that shapes the prompt and the run: the engine and model, the
+     RAG knobs, the tool's variables, its switchable features and the template. -->
 <ConfigSheet
   bind:open={sheetOpen}
-  title="Prompt configuration"
+  title="Analyze &amp; prompt configuration"
   description={cli
-    ? `Launch with \`${cli}\`, then paste the prompt.`
-    : `Open the project in ${label} and use its chat.`}
+    ? `Run locally, or paste the prompt into ${label} (launch with \`${cli}\`).`
+    : `Run locally, or paste the prompt into ${label}'s chat.`}
 >
   {#snippet icon()}<SlidersHorizontal class="size-4" />{/snippet}
 
   <section>
-    <span class="sheet-label">Tool</span>
-    <FilterChips param="tool" base="/prompt" options={toolOptions} active={tool} />
+    <span class="sheet-label">Engine</span>
+    <Tabs.Root value={engine} onValueChange={setEngine}>
+      <Tabs.List class="w-full">
+        <Tabs.Trigger value="agent" class="flex-1 justify-center">Agent CLI</Tabs.Trigger>
+        <Tabs.Trigger value="llm" class="flex-1 justify-center">Local LLM</Tabs.Trigger>
+      </Tabs.List>
+    </Tabs.Root>
+  </section>
+
+  <section class="space-y-3">
+    <span class="sheet-label">Model</span>
+    {#if engine === 'llm'}
+      {#if loadingModels}
+        <p class="text-sm text-slate-400">Querying the local LLM…</p>
+      {:else if models.chat.length === 0}
+        <p class="text-sm text-amber-400">No models found. Is the local LLM running? Set its URL in Settings.</p>
+      {:else}
+        <label class="block">
+          <span class="mb-1 block text-xs text-slate-400">Chat model</span>
+          <select class="field" bind:value={chatModel}>
+            {#each models.chat as m (m)}<option value={m}>{m}</option>{/each}
+          </select>
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs text-slate-400">Embedding model</span>
+          <select class="field" bind:value={embeddingModel}>
+            {#each models.embedding as m (m)}<option value={m}>{m}</option>{/each}
+          </select>
+        </label>
+      {/if}
+    {:else}
+      <label class="block">
+        <span class="mb-1 block text-xs text-slate-400">Agent executable</span>
+        <input class="field" bind:value={chatModel} placeholder="claude, codex, kiro-cli…" />
+      </label>
+    {/if}
+
+    <label class="block">
+      <span class="mb-1 block text-xs text-slate-400">Reasoning effort</span>
+      <select class="field" bind:value={effort}>
+        <option value="low">low</option>
+        <option value="medium">medium</option>
+        <option value="high">high</option>
+        <option value="max">max</option>
+      </select>
+    </label>
+  </section>
+
+  <section class="space-y-3">
+    <span class="sheet-label">Knowledge base</span>
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" bind:checked={useRag} />
+      <span>Augment with the knowledge base (RAG)</span>
+    </label>
+    {#if useRag}
+      <input class="field" bind:value={ragQuery} placeholder="Retrieval query (optional)" />
+      <input class="field" bind:value={ragRoles} placeholder="roles for retrieval (comma-separated)" />
+    {/if}
   </section>
 
   <section class="space-y-3">
@@ -327,8 +551,8 @@
       <input class="field" bind:value={vars.purpose} placeholder="web-application" />
     </label>
     <label class="block">
-      <span class="mb-1 block text-xs text-slate-400">Scope</span>
-      <input class="field" bind:value={vars.scope} placeholder="src/ and docs/" />
+      <span class="mb-1 block text-xs text-slate-400">Focus</span>
+      <textarea class="field h-20 resize-none" bind:value={vars.scope} placeholder="the whole repository"></textarea>
     </label>
     <label class="block">
       <span class="mb-1 block text-xs text-slate-400">Extra instructions</span>

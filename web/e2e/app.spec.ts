@@ -31,8 +31,7 @@ test.describe('Bootstrap and session', () => {
       'Integrations',
       'Progress',
       'Inventory',
-      'Prompt',
-      'Analyze',
+      'Analyze & Prompt',
       'Skills',
       'Audit',
       'Settings'
@@ -68,7 +67,6 @@ test.describe('Deep-link SPA fallback', () => {
     '/progress',
     '/inventory',
     '/prompt',
-    '/analyze',
     '/skills',
     '/audit',
     '/settings'
@@ -95,8 +93,7 @@ test.describe('Dashboard route', () => {
     await expect(page.getByText('Jump back in')).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole('link', { name: 'Knowledge base' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Progress & gaps' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Prompt studio' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Analyze' }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Analyze & Prompt' }).first()).toBeVisible()
   })
 
   test('navigating from dashboard to knowledge via link', async ({ page }) => {
@@ -375,21 +372,25 @@ test.describe('Progress route', () => {
   })
 })
 
-test.describe('Prompt route', () => {
-  test('renders the heading and the chat composer', async ({ page }) => {
+test.describe('Analyze & Prompt route', () => {
+  test('renders the heading, the selectors and the chat composer', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByRole('heading', { name: 'Prompt studio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Analyze & Prompt' })).toBeVisible()
+    // The AI tool and the analysis focus are searchable selects, not chips.
+    await expect(page.getByText('AI tool', { exact: true })).toBeVisible()
+    await expect(page.getByText('Analysis focus', { exact: true })).toBeVisible()
     await expect(page.getByPlaceholder('Add instructions or describe your project…')).toBeVisible()
   })
 
   test('configuration lives in a sliding sheet', async ({ page }) => {
     await page.goto('/prompt')
-    // The prompt is a chat surface; tool, variables, features and the template
-    // all live behind one Configure affordance rather than on the page.
+    // One sheet holds everything that shapes the prompt and the run: the
+    // engine and model, the RAG knobs, the variables, the features and the
+    // template — all behind a single Configure affordance.
     await page.getByRole('button', { name: 'Configure', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Prompt configuration' })).toBeVisible()
-    await expect(page.getByText('Tool', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Analyze & prompt configuration' })).toBeVisible()
+    await expect(page.getByText('Engine', { exact: true })).toBeVisible()
     await expect(page.getByText('Variables', { exact: true })).toBeVisible()
     await expect(page.getByPlaceholder('my-service')).toBeVisible()
   })
@@ -409,39 +410,25 @@ test.describe('Prompt route', () => {
 
   test('tool is recorded in the query param', async ({ page }) => {
     await page.goto('/prompt?tool=copilot')
-    await expect(page.getByRole('heading', { name: 'Prompt studio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Analyze & Prompt' })).toBeVisible()
     await expect(page).toHaveURL(/tool=copilot/)
   })
-})
 
-test.describe('Analyze route', () => {
-  test('renders the heading and the chat composer', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('heading', { name: 'Analyze' })).toBeVisible()
-    await expect(page.getByPlaceholder('Describe what to analyze…')).toBeVisible()
+  test('the run button streams the analysis', async ({ page }) => {
+    await page.goto('/prompt')
+    await expect(page.getByRole('button', { name: 'Run analysis' })).toBeVisible()
   })
 
-  test('engine and model live in a sliding sheet', async ({ page }) => {
-    await page.goto('/analyze')
+  test('engine and model live in the configuration sheet', async ({ page }) => {
+    await page.goto('/prompt')
     await page.getByRole('button', { name: 'Configure', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Analyze configuration' })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Agent CLI' })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Local LLM' })).toBeVisible()
     await expect(page.getByText('Model', { exact: true })).toBeVisible()
   })
 
-  test('the send button runs the analysis', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('button', { name: 'Run analysis' })).toBeVisible()
-  })
-
-  test('the empty state offers the default prompt', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('button', { name: 'Run the default prompt' })).toBeVisible()
-  })
-
   test('engine defaults to Agent CLI and Local LLM is recorded in the query param', async ({ page }) => {
-    await page.goto('/analyze')
+    await page.goto('/prompt')
     await page.getByRole('button', { name: 'Configure', exact: true }).click()
     // Agent CLI is the default engine, so no engine param is written to the URL.
     await expect(page.getByRole('tab', { name: 'Agent CLI' })).toHaveAttribute('aria-selected', 'true')

@@ -156,17 +156,70 @@ func defaultPromptFor(toolID string) string {
 			}
 		}
 	}
-	return lead + `
+	// One idea per line, joined by single newlines. A prompt is pasted into a
+	// terminal, so blank lines are noise the user would have to trim — the
+	// template carries none. Each line does one job: set the role, name the
+	// procedure, scope the investigation, list the enabled tooling, name the
+	// evidence rule, name the deliverable, then the user's own instruction.
+	lines := []string{
+		lead,
+		"Load the ctxforge-analyze skill, then reverse-engineer this project into evidence-backed, technology-neutral specifications another team could rebuild from without the original code.",
+		`Investigate the project "{{project}}" (inferred purpose: {{purpose}}). Focus the investigation on: {{scope}}.`,
+		"{{tools}}",
+		"Start from deterministic facts: run `ctxforge extract`, then use `ctxforge search` and `ctxforge pack` to find and read the relevant files.",
+		"For every material claim, cite the file and line it came from; label anything you cannot verify as unknown, and never invent evidence.",
+		"Record each gap, contradiction or unresolved decision as a question under `.ai-context/questions/`, and write the reconstruction documents under `.ai-context/reconstruction/`.",
+		"{{extra}}",
+	}
+	return strings.Join(lines, "\n")
+}
 
-{{tools}}
-You are investigating the project "{{project}}".
+// promptBrief is one selectable analysis pre-text — a short, focused brief that
+// seeds the investigation. The briefs mirror the reconstruction areas, so
+// picking one narrows the scope instead of the user writing the prompt afresh.
+type promptBrief struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Text  string `json:"text"`
+}
 
-Context Forge reports the project purpose as: {{purpose}}.
-Focus your investigation on: {{scope}}.
-
-{{extra}}
-
-Use the ctxforge-analyze skill. Begin from deterministic facts, cite evidence for every material claim, and mark unknowns explicitly. Produce the reconstruction documents under .ai-context/reconstruction/.`
+// promptBriefs returns the selectable analysis pre-texts, in default-first
+// order. Each Text is written to slot straight after "Focus the investigation
+// on: " in the template, so it reads as a scope the user narrowed rather than a
+// second sentence competing with the prompt.
+func promptBriefs() []promptBrief {
+	return []promptBrief{
+		{
+			ID:    "full",
+			Label: "Full reverse-engineering",
+			Text:  "the complete reconstruction set — purpose and capabilities, the data model, the interfaces, security and operations, and how the parts wire together.",
+		},
+		{
+			ID:    "data",
+			Label: "Data model",
+			Text:  "the data model: the entities, schemas, storage and migrations, and every flow that reads or writes data.",
+		},
+		{
+			ID:    "interfaces",
+			Label: "Interfaces & APIs",
+			Text:  "the interfaces: the HTTP/API surface, the CLI commands, events and messages, and the contracts between them.",
+		},
+		{
+			ID:    "security",
+			Label: "Security",
+			Text:  "security: authentication, authorization, secrets handling, input validation, and the trust boundaries between components.",
+		},
+		{
+			ID:    "operations",
+			Label: "Operations & deployment",
+			Text:  "operations: build and packaging, configuration, deployment, runtime dependencies, and observability.",
+		},
+		{
+			ID:    "questions",
+			Label: "Open questions",
+			Text:  "what is unresolved: the contradictions, gaps and unknowns in the extracted facts, each raised as a question the user can answer.",
+		},
+	}
 }
 
 // handlePromptGet returns the tool-aware template and its feature catalog. The
@@ -184,6 +237,7 @@ func (s *Server) handlePromptGet(w http.ResponseWriter, r *http.Request) {
 		"template": defaultPromptFor(t.ID),
 		"tools":    promptTools(),
 		"features": toolFeatures(t),
+		"briefs":   promptBriefs(),
 	})
 }
 
