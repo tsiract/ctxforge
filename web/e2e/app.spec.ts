@@ -170,8 +170,9 @@ test.describe('Knowledge route', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from('hello world')
     })
-    await expect(page.getByRole('button', { name: 'Image to text only' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Image to text' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Vision model' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Paid vision service' })).toBeVisible()
   })
 
   test('Index note button exists', async ({ page }) => {
