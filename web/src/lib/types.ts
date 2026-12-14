@@ -28,18 +28,22 @@ export interface SetupStatus {
 
 /** GET /api/settings (and POST echo). */
 export interface Settings {
-  ollamaUrl: string
+  llmUrl: string
   embeddingModel: string
   chatModel: string
   ocrModel: string
   ocrEngine: string
   plainOcrReady: boolean
   plainOcrNote: string
+  cloudOcrReady: boolean
+  ocrCloudUrl: string
+  ocrCloudModel: string
+  hasOcrCloudKey: boolean
 }
 
 /** The subset the shared app store keeps in memory. */
 export interface AppSettings {
-  ollamaUrl: string
+  llmUrl: string
   embeddingModel: string
   chatModel: string
 }
@@ -174,10 +178,16 @@ export interface IntegrationView {
   scopeRoles: string
 }
 
-/** GET /api/integrations */
+/** Every tracker connector ctxforge supports. */
+export type TrackerKind = 'jira' | 'confluence' | 'github' | 'gitlab' | 'trello'
+
+/** GET /api/integrations — every tracker connector ctxforge supports. */
 export interface Integrations {
   jira: IntegrationView
   confluence: IntegrationView
+  github: IntegrationView
+  gitlab: IntegrationView
+  trello: IntegrationView
 }
 
 /** The body of a tracker import. */

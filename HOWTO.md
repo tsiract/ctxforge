@@ -34,6 +34,7 @@ The binary is a single file. It needs no runtime.
 | `git`, `make`, `curl` | the build workflow itself | the system package manager (on macOS, the Xcode command line tools) |
 | Go | builds `ctxforge` and the pinned `make tools` tools | Homebrew on macOS; the official tarball on Linux (a distro Go can be older than the pinned toolchain) |
 | Node.js + npm | builds the Svelte UI | `nvm`, installing the LTS release |
+| Tesseract | the default `plain` image → text OCR | the system package manager |
 | Docker + Compose | optional; only needed for a local Qdrant | the official installer on Linux, Docker Desktop on macOS |
 
 ```sh
@@ -99,7 +100,8 @@ ctxforge rag sync                                              # migrate existin
 
 Retrieval is always role-scoped: an empty scope role list means public. Each hit
 returns `DocumentID`, `source`, `type`, `metadata` and `Score` so it can be
-cited. Plain image→text OCR is the default; the vision model is opt-in.
+cited. Plain image→text OCR is the default; the local vision model and the
+paid cloud provider are opt-in.
 
 Retrieval is **hybrid**: a dense vector ranking and a chunk-level lexical BM25
 ranking are fused with Reciprocal Rank Fusion, then filtered by scope,
@@ -223,7 +225,7 @@ make kill PROJECT=/path/to/app            # reclaim another project's dev ports
 
 The host and the ports live in one gitignored file, `ctxforge.config.json`,
 read by both the Go server and the Svelte tooling (Vite and Playwright) so they
-cannot drift apart. Secrets and per-machine overrides — the Ollama URL and
+cannot drift apart. Secrets and per-machine overrides — the local LLM URL and
 tracker tokens — live in a gitignored `ctxforge.env`. The `ctxforge.` prefix
 keeps both from colliding with a project's own `config.json` or `.env`. Both
 files belong to the **project you serve**: the directory you pass to `ctxforge
@@ -243,17 +245,17 @@ blocks a fresh scaffold leaves at their off/neutral defaults:
   `denseWeight`, `lexicalWeight`, `rrfK`, `expand`, `neighborRadius`,
   `contextBudget`). Omitted fields keep their built-in defaults.
 
-`ctxforge.env` starts as a commented template — `OLLAMA_URL`, the
-JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens, a `QDRANT_API_KEY` for an
-authenticated Qdrant, plus a commented `CTXFORGE_PIN` and `CTXFORGE_API_KEY` you
-can uncomment to bypass the serve prompt.
+`ctxforge.env` starts as a commented template — `OLLAMA_URL` (the local LLM
+URL), the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens, a `QDRANT_API_KEY`
+for an authenticated Qdrant, plus a commented `CTXFORGE_PIN` and
+`CTXFORGE_API_KEY` you can uncomment to bypass the serve prompt.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `--host` | `ctxforge.config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires a UI PIN and `--key`. |
 | `--port` | `ctxforge.config.json` `port` (`7717`) | HTTP port. |
 | `--key` | `$CTXFORGE_API_KEY` | Machine API bearer key for `/v1` and `/mcp`. Required for network binds. |
-| `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
+| `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Local LLM endpoint (an Ollama-compatible HTTP API) for embeddings, chat and OCR. |
 | `--store` | `<root>/.ai-context/ctxforge.db` | SQLite knowledge store path. |
 
 The non-loopback UI PIN is deliberately **not** a flag: a flag would leak through

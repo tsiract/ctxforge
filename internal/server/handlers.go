@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,15 @@ import (
 )
 
 // ---- integrations ----
+
+// integrationKinds is the closed set of tracker connectors ctxforge supports.
+// It mirrors the connectors in internal/rag/tickets.go and the UI's TrackerKind,
+// so a new tracker is added in exactly one place per layer.
+var integrationKinds = []string{"jira", "confluence", "github", "gitlab", "trello"}
+
+// errMissingRef marks a request that did not carry the ticket reference an
+// import needs, so the handler can answer 400 rather than blame the upstream.
+var errMissingRef = errors.New("missing ticket reference")
 
 type integrationView struct {
 	BaseURL    string `json:"baseUrl"`
@@ -32,8 +42,14 @@ type integrationView struct {
 type integrationsView struct {
 	Jira       integrationView `json:"jira"`
 	Confluence integrationView `json:"confluence"`
+	GitHub     integrationView `json:"github"`
+	GitLab     integrationView `json:"gitlab"`
+	Trello     integrationView `json:"trello"`
 }
 
+// view maps a stored integration to its JSON shape. The store has one generic
+// account slot (`email`): Jira/Confluence keep the login email there, while
+// Trello keeps its public API key there because it has no email.
 func view(it store.Integration) integrationView {
 	return integrationView{
 		BaseURL:    it.BaseURL,
@@ -45,14 +61,25 @@ func view(it store.Integration) integrationView {
 }
 
 func (s *Server) handleIntegrationsGet(w http.ResponseWriter, r *http.Request) {
-	jira, _ := s.store.GetIntegration("jira")
-	conf, _ := s.store.GetIntegration("confluence")
-	writeJSON(w, http.StatusOK, integrationsView{Jira: view(jira), Confluence: view(conf)})
+	get := func(id string) integrationView {
+		it, _ := s.store.GetIntegration(id)
+		return view(it)
+	}
+	writeJSON(w, http.StatusOK, integrationsView{
+		Jira:       get("jira"),
+		Confluence: get("confluence"),
+		GitHub:     get("github"),
+		GitLab:     get("gitlab"),
+		Trello:     get("trello"),
+	})
 }
 
 type integrationsPayload struct {
 	Jira       integrationView `json:"jira"`
 	Confluence integrationView `json:"confluence"`
+	GitHub     integrationView `json:"github"`
+	GitLab     integrationView `json:"gitlab"`
+	Trello     integrationView `json:"trello"`
 }
 
 func (s *Server) handleIntegrationsPost(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +91,13 @@ func (s *Server) handleIntegrationsPost(w http.ResponseWriter, r *http.Request) 
 	saved := []struct {
 		id string
 		v  integrationView
-	}{{"jira", body.Jira}, {"confluence", body.Confluence}}
+	}{
+		{"jira", body.Jira},
+		{"confluence", body.Confluence},
+		{"github", body.GitHub},
+		{"gitlab", body.GitLab},
+		{"trello", body.Trello},
+	}
 	for _, pair := range saved {
 		it := store.Integration{
 			BaseURL: strings.TrimSpace(pair.v.BaseURL),
@@ -77,8 +110,44 @@ func (s *Server) handleIntegrationsPost(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	s.record("integration.save", "save integrations", "done", "jira,confluence", "")
+	s.record("integration.save", "save integrations", "done", strings.Join(integrationKinds, ","), "")
 	s.handleIntegrationsGet(w, r)
+}
+
+// verifyConnector makes the cheapest authenticated call a connector offers, so
+// the user can confirm their credentials without importing anything.
+func verifyConnector(ctx context.Context, kind string, it store.Integration) error {
+	switch kind {
+	case "jira":
+		return rag.JiraConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}.Verify(ctx)
+	case "confluence":
+		return rag.ConfluenceConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}.Verify(ctx)
+	case "github":
+		return rag.GitHubConnector{BaseURL: it.BaseURL, Token: it.Token}.Verify(ctx)
+	case "gitlab":
+		return rag.GitLabConnector{BaseURL: it.BaseURL, Token: it.Token}.Verify(ctx)
+	case "trello":
+		return rag.TrelloConnector{BaseURL: it.BaseURL, Key: it.Email, Token: it.Token}.Verify(ctx)
+	default:
+		return fmt.Errorf("unknown integration %q", kind)
+	}
+}
+
+func (s *Server) handleIntegrationVerify(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !slices.Contains(integrationKinds, kind) {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown integration %q", kind))
+		return
+	}
+	it, _ := s.store.GetIntegration(kind)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	if err := verifyConnector(ctx, kind, it); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	s.record("integration.verify", "verify "+kind, "done", it.BaseURL, "")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 type importRequest struct {
@@ -87,31 +156,61 @@ type importRequest struct {
 	Scope store.Scope `json:"scope"`
 }
 
-func (s *Server) handleJiraVerify(w http.ResponseWriter, r *http.Request) {
-	it, _ := s.store.GetIntegration("jira")
-	conn := rag.JiraConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	if err := conn.Verify(ctx); err != nil {
-		writeErr(w, http.StatusBadGateway, err)
-		return
+// fetchTicket dispatches to the connector for one kind. Jira, GitHub and GitLab
+// take a ticket ref in Key (e.g. PROJ-1, owner/repo#42, group/project#7);
+// Confluence and Trello take an id in ID.
+func fetchTicket(ctx context.Context, kind string, it store.Integration, body importRequest) (*rag.Document, error) {
+	switch kind {
+	case "jira":
+		if strings.TrimSpace(body.Key) == "" {
+			return nil, fmt.Errorf("%w: Jira issue key", errMissingRef)
+		}
+		return rag.JiraConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}.FetchIssue(ctx, strings.TrimSpace(body.Key))
+	case "confluence":
+		if strings.TrimSpace(body.ID) == "" {
+			return nil, fmt.Errorf("%w: Confluence page id", errMissingRef)
+		}
+		return rag.ConfluenceConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}.FetchPage(ctx, strings.TrimSpace(body.ID))
+	case "github":
+		if strings.TrimSpace(body.Key) == "" {
+			return nil, fmt.Errorf("%w: GitHub issue ref (owner/repo#42)", errMissingRef)
+		}
+		return rag.GitHubConnector{BaseURL: it.BaseURL, Token: it.Token}.FetchIssue(ctx, strings.TrimSpace(body.Key))
+	case "gitlab":
+		if strings.TrimSpace(body.Key) == "" {
+			return nil, fmt.Errorf("%w: GitLab issue ref (group/project#7)", errMissingRef)
+		}
+		return rag.GitLabConnector{BaseURL: it.BaseURL, Token: it.Token}.FetchIssue(ctx, strings.TrimSpace(body.Key))
+	case "trello":
+		if strings.TrimSpace(body.ID) == "" {
+			return nil, fmt.Errorf("%w: Trello card id", errMissingRef)
+		}
+		return rag.TrelloConnector{BaseURL: it.BaseURL, Key: it.Email, Token: it.Token}.FetchCard(ctx, strings.TrimSpace(body.ID))
+	default:
+		return nil, fmt.Errorf("unknown integration %q", kind)
 	}
-	s.record("integration.verify", "verify Jira", "done", it.BaseURL, "")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) handleJiraImport(w http.ResponseWriter, r *http.Request) {
-	var body importRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || strings.TrimSpace(body.Key) == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("missing Jira issue key"))
+func (s *Server) handleIntegrationImport(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !slices.Contains(integrationKinds, kind) {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown integration %q", kind))
 		return
 	}
-	it, _ := s.store.GetIntegration("jira")
-	conn := rag.JiraConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}
+	var body importRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid import request"))
+		return
+	}
+	it, _ := s.store.GetIntegration(kind)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	doc, err := conn.FetchIssue(ctx, strings.TrimSpace(body.Key))
+	doc, err := fetchTicket(ctx, kind, it, body)
 	if err != nil {
+		if errors.Is(err, errMissingRef) {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
@@ -121,45 +220,11 @@ func (s *Server) handleJiraImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	s.record("integration.import", "import Jira issue", "done", strings.TrimSpace(body.Key), "")
-	writeJSON(w, http.StatusOK, info)
-}
-
-func (s *Server) handleConfluenceVerify(w http.ResponseWriter, r *http.Request) {
-	it, _ := s.store.GetIntegration("confluence")
-	conn := rag.ConfluenceConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	if err := conn.Verify(ctx); err != nil {
-		writeErr(w, http.StatusBadGateway, err)
-		return
+	subject := strings.TrimSpace(body.Key)
+	if subject == "" {
+		subject = strings.TrimSpace(body.ID)
 	}
-	s.record("integration.verify", "verify Confluence", "done", it.BaseURL, "")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleConfluenceImport(w http.ResponseWriter, r *http.Request) {
-	var body importRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("missing Confluence page id"))
-		return
-	}
-	it, _ := s.store.GetIntegration("confluence")
-	conn := rag.ConfluenceConnector{BaseURL: it.BaseURL, Email: it.Email, APIToken: it.Token}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-	doc, err := conn.FetchPage(ctx, strings.TrimSpace(body.ID))
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err)
-		return
-	}
-	doc.Scope = rag.Scope{ID: body.Scope.ID, Roles: body.Scope.Roles}
-	info, err := s.process(ctx, doc)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err)
-		return
-	}
-	s.record("integration.import", "import Confluence page", "done", strings.TrimSpace(body.ID), "")
+	s.record("integration.import", "import "+kind, "done", subject, "")
 	writeJSON(w, http.StatusOK, info)
 }
 
@@ -243,13 +308,13 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 // ---- models ----
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	names, err := s.pipeline.Ollama.Tags(r.Context())
+	names, err := s.pipeline.LLM.Tags(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"embedding": []string{},
 			"chat":      []string{},
 			"vision":    []string{},
-			"warning":   "Cannot reach Ollama: " + err.Error(),
+			"warning":   "Cannot reach the local LLM: " + err.Error(),
 		})
 		return
 	}
@@ -341,7 +406,7 @@ func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emit("log", "Generating with "+model+"…")
-	err := s.pipeline.Ollama.GenerateStream(ctx, model, prompt, func(delta string) error {
+	err := s.pipeline.LLM.GenerateStream(ctx, model, prompt, func(delta string) error {
 		emit("delta", delta)
 		return nil
 	})
@@ -374,7 +439,7 @@ func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, body 
 	}
 	embedCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(embedCtx, model, truncate(query, 4000))
+	vec, err := s.pipeline.LLM.Embed(embedCtx, model, truncate(query, 4000))
 	if err != nil {
 		return err
 	}

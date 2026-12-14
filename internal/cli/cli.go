@@ -98,7 +98,7 @@ Search ranks files by lexical similarity and caches the index locally; --git
 nudges the ranking with local history.
 Pack writes one bounded context document; it runs no project code.
 Inventory emits JSON or creates FILE without overwriting it.
-Rag indexes files, tickets and pages for retrieval (local Ollama). Ticket
+Rag indexes files, tickets and pages for retrieval (local LLM). Ticket
 connectors label each item epic/parent/subtask so containers are distinguishable.
 Serve runs the server: the web UI, the human API, the machine Context API (/v1)
 and MCP over HTTP (/mcp) from one process. To develop the tooling UI or build
@@ -2068,21 +2068,21 @@ func openVectorStore(qc config.Qdrant) (vector.Store, error) {
 }
 
 // openRAG resolves the shared store and a pipeline for the local RAG commands.
-func openRAG(storePath, ollamaURL string) (*store.Store, *rag.Pipeline, error) {
+func openRAG(storePath, llmURL string) (*store.Store, *rag.Pipeline, error) {
 	if storePath == "" {
 		storePath = defaultStorePath(".")
 	}
-	if ollamaURL == "" {
-		ollamaURL = os.Getenv("OLLAMA_URL")
+	if llmURL == "" {
+		llmURL = os.Getenv("OLLAMA_URL")
 	}
-	if ollamaURL == "" {
-		ollamaURL = "http://localhost:11434"
+	if llmURL == "" {
+		llmURL = "http://localhost:11434"
 	}
 	st, err := store.Open(storePath)
 	if err != nil {
 		return nil, nil, err
 	}
-	return st, rag.NewPipeline(ollamaURL), nil
+	return st, rag.NewPipeline(llmURL), nil
 }
 
 func ragCommand(args []string, out, errOut io.Writer) int {
@@ -2120,7 +2120,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	docType := flags.String("type", "", "text, pdf, or image (auto-detected by default)")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -2155,7 +2155,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	default:
 		doc.Content = string(data)
 	}
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2182,7 +2182,7 @@ func ragJira(args []string, out, errOut io.Writer) int {
 	key := flags.String("key", "", "Jira issue key")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	base := flags.String("base-url", os.Getenv("JIRA_BASE_URL"), "Jira base URL")
 	email := flags.String("email", os.Getenv("JIRA_EMAIL"), "account email")
 	token := flags.String("token", os.Getenv("JIRA_TOKEN"), "API token")
@@ -2206,7 +2206,7 @@ func ragJira(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	doc.Scope = parseScope(*scopeStr)
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2227,7 +2227,7 @@ func ragConfluence(args []string, out, errOut io.Writer) int {
 	id := flags.String("id", "", "Confluence page ID")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	base := flags.String("base-url", os.Getenv("CONFLUENCE_BASE_URL"), "Confluence base URL")
 	email := flags.String("email", os.Getenv("CONFLUENCE_EMAIL"), "account email")
 	token := flags.String("token", os.Getenv("CONFLUENCE_TOKEN"), "API token")
@@ -2251,7 +2251,7 @@ func ragConfluence(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	doc.Scope = parseScope(*scopeStr)
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2278,7 +2278,7 @@ func ragTicket(args []string, out, errOut io.Writer, provider string) int {
 	baseURL := flags.String("base-url", "", "API base URL for a self-hosted instance")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2326,7 +2326,7 @@ func ragTicket(args []string, out, errOut io.Writer, provider string) int {
 		return 1
 	}
 	doc.Scope = parseScope(*scopeStr)
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2348,7 +2348,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	rolesStr := flags.String("roles", "", "comma-separated user roles")
 	limit := flags.Int("limit", 5, "maximum hits")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -2360,7 +2360,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL]")
 		return 2
 	}
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2372,7 +2372,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	vec, err := pipeline.Ollama.Embed(ctx, embedModel, *text)
+	vec, err := pipeline.LLM.Embed(ctx, embedModel, *text)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2578,7 +2578,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	host := flags.String("host", cfg.Host, "bind address; a non-loopback host requires a PIN and an API key")
 	port := flags.Int("port", cfg.Port, "bind port")
 	key := flags.String("key", "", "machine API bearer key, required for non-loopback hosts (default $CTXFORGE_API_KEY)")
-	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	llmURL := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Local LLM URL (an Ollama-compatible HTTP API; default $OLLAMA_URL or http://localhost:11434)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
@@ -2666,7 +2666,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		Addr:          addr,
 		PIN:           pin,
 		APIKey:        strings.TrimSpace(*key),
-		OllamaURL:     *ollama,
+		LLMURL:        *llmURL,
 		StorePath:     storePath,
 		Version:       version,
 		QdrantEnabled: qCfg.Enabled,
@@ -2735,7 +2735,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	flags.SetOutput(errOut)
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	apiBase := flags.String("api", cfg.BaseURL(), "Context API base URL advertised to clients")
-	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	llmURL := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Local LLM URL (an Ollama-compatible HTTP API; default $OLLAMA_URL or http://localhost:11434)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]")
@@ -2775,7 +2775,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	srv, err := mcpserver.New(mcpserver.Config{
 		StorePath:      storePath,
-		OllamaURL:      *ollama,
+		LLMURL:         *llmURL,
 		EmbeddingModel: *model,
 		APIBase:        *apiBase,
 		Root:           root,

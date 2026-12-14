@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { IntegrationView } from './types'
+import type { Integrations, IntegrationView } from './types'
 
 // Mock fetch globally; api.ts calls fetch for everything except upload (XHR).
 const fetchMock = vi.fn()
@@ -97,7 +97,7 @@ describe('api.setupStatus / initialize', () => {
 
 describe('api.settings / saveSettings', () => {
   it('GETs /api/settings', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ ollamaUrl: 'x' }))
+    fetchMock.mockResolvedValue(jsonResponse({ llmUrl: 'x' }))
     await api.settings()
     expect(fetchMock.mock.calls[0][0]).toBe('/api/settings')
   })
@@ -150,6 +150,14 @@ describe('api.documents / addText / query / deleteDocument', () => {
 })
 
 describe('api.integrations', () => {
+  const all: Integrations = {
+    jira: emptyIntegration,
+    confluence: emptyIntegration,
+    github: emptyIntegration,
+    gitlab: emptyIntegration,
+    trello: emptyIntegration
+  }
+
   it('lists', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ jira: {}, confluence: {} }))
     await api.integrations()
@@ -158,20 +166,26 @@ describe('api.integrations', () => {
 
   it('saves', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
-    await api.saveIntegrations({ jira: emptyIntegration, confluence: emptyIntegration })
+    await api.saveIntegrations(all)
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
   })
 
-  it('imports jira', async () => {
+  it('verifies a tracker', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.verifyIntegration('github')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/github/verify')
+  })
+
+  it('imports a jira issue by key', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ id: 'jira-1' }))
-    await api.importJira({ key: 'PROJ-1' })
+    await api.importFrom('jira', { key: 'PROJ-1' })
     expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/jira/import')
   })
 
-  it('imports confluence', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ id: 'cf-1' }))
-    await api.importConfluence({ id: 'page-1' })
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/confluence/import')
+  it('imports a trello card by id', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ id: 'card-1' }))
+    await api.importFrom('trello', { id: 'card-1' })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/trello/import')
   })
 })
 
@@ -190,7 +204,7 @@ describe('api.models / progress / analyze', () => {
 
   it('analyzes', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}))
-    await api.analyze({ engine: 'ollama', model: 'llama3.1' })
+    await api.analyze({ engine: 'llm', model: 'llama3.1' })
     expect(fetchMock.mock.calls[0][0]).toBe('/api/analyze')
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
   })

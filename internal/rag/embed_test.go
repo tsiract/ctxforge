@@ -47,7 +47,7 @@ func TestEmbedBatchUsesBatchEndpoint(t *testing.T) {
 	srv := batchOllama(t, &batchCalls)
 	defer srv.Close()
 
-	vecs, err := NewOllamaClient(srv.URL).EmbedBatch(context.Background(), "m", []string{"a", "bb", "ccc"})
+	vecs, err := NewLLMClient(srv.URL).EmbedBatch(context.Background(), "m", []string{"a", "bb", "ccc"})
 	if err != nil {
 		t.Fatalf("embed batch: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestEmbedBatchUnsupported(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
-	_, err := NewOllamaClient(srv.URL).EmbedBatch(context.Background(), "m", []string{"a"})
+	_, err := NewLLMClient(srv.URL).EmbedBatch(context.Background(), "m", []string{"a"})
 	if !errors.Is(err, errEmbedBatchUnsupported) {
 		t.Fatalf("want errEmbedBatchUnsupported, got %v", err)
 	}
@@ -76,7 +76,7 @@ func TestEmbedBatchCountMismatchIsAnError(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": [][]float32{{1}}})
 	}))
 	defer srv.Close()
-	if _, err := NewOllamaClient(srv.URL).EmbedBatch(context.Background(), "m", []string{"a", "b"}); err == nil {
+	if _, err := NewLLMClient(srv.URL).EmbedBatch(context.Background(), "m", []string{"a", "b"}); err == nil {
 		t.Fatal("expected an error when the vector count does not match the input count")
 	}
 }

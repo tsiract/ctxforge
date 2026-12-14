@@ -1,6 +1,7 @@
 // Package rag implements a local, retrieval-augmented pipeline: extract text
 // from documents, split it into overlapping chunks, and produce embeddings via
-// a local Ollama server. It performs no network calls of its own.
+// a local LLM server that speaks the Ollama HTTP API. It performs no network
+// calls of its own.
 package rag
 
 import (
@@ -56,23 +57,27 @@ type Chunk struct {
 	Metadata   map[string]string
 }
 
-// Pipeline turns documents into embedded chunks using a local Ollama server.
+// Pipeline turns documents into embedded chunks using a local LLM server.
 type Pipeline struct {
-	Ollama *OllamaClient
+	LLM *LLMClient
 }
 
-// NewPipeline builds a pipeline rooted at an Ollama URL.
-func NewPipeline(ollamaURL string) *Pipeline {
-	return &Pipeline{Ollama: NewOllamaClient(ollamaURL)}
+// NewPipeline builds a pipeline rooted at a local LLM URL.
+func NewPipeline(llmURL string) *Pipeline {
+	return &Pipeline{LLM: NewLLMClient(llmURL)}
 }
 
 // BuildOptions tune extraction and chunking.
 type BuildOptions struct {
 	EmbeddingModel string
-	OCREngine      string // "plain" (local tesseract image→text) or "vision" (Ollama vision model)
+	OCREngine      string // "plain" (local image→text), "vision" (local LLM vision model) or "cloud" (paid provider)
 	OCRModel       string
-	ChunkSize      int
-	Overlap        int
+	// CloudOCR configures the opt-in paid/cloud vision OCR provider used when
+	// OCREngine is "cloud". The image is sent to it only when the user selects
+	// that engine.
+	CloudOCR  CloudOCRConfig
+	ChunkSize int
+	Overlap   int
 	// EmbedConcurrency bounds how many embedding requests run at once. It
 	// keeps a large document from firing one request per chunk serially while
 	// never spawning an unbounded number of goroutines.
@@ -115,23 +120,30 @@ func (p *Pipeline) ExtractText(ctx context.Context, doc *Document, opts BuildOpt
 		if doc.Content == "" {
 			return fmt.Errorf("image document has no data")
 		}
-		if opts.OCREngine == "vision" {
+		switch opts.OCREngine {
+		case "vision":
 			ocrModel := opts.OCRModel
 			if ocrModel == "" {
 				ocrModel = "llava"
 			}
-			text, err := p.Ollama.OCR(ctx, ocrModel, doc.Content)
+			text, err := p.LLM.OCR(ctx, ocrModel, doc.Content)
 			if err != nil {
 				return err
 			}
 			doc.Content = text
-			return nil
+		case "cloud":
+			text, err := OCRCloud(ctx, opts.CloudOCR, doc.Content)
+			if err != nil {
+				return err
+			}
+			doc.Content = text
+		default:
+			text, err := OCRPlain(ctx, doc.Content)
+			if err != nil {
+				return err
+			}
+			doc.Content = text
 		}
-		text, err := OCRPlain(ctx, doc.Content)
-		if err != nil {
-			return err
-		}
-		doc.Content = text
 		return nil
 	default:
 		return fmt.Errorf("unsupported document type: %q", doc.Type)
@@ -160,7 +172,8 @@ func extractPDF(ctx context.Context, doc *Document) error {
 	return nil
 }
 
-// DecodeImageBase64 converts raw image bytes to the base64 form Ollama expects.
+// DecodeImageBase64 converts raw image bytes to the base64 form the local LLM
+// and cloud vision APIs expect.
 func DecodeImageBase64(raw []byte) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
@@ -333,7 +346,7 @@ func (p *Pipeline) embedPieces(ctx context.Context, model string, pieces []piece
 			for i := start; i < end; i++ {
 				inputs = append(inputs, pieces[i].text)
 			}
-			vecs, err := p.Ollama.EmbedBatch(ctx, model, inputs)
+			vecs, err := p.LLM.EmbedBatch(ctx, model, inputs)
 			if err == nil {
 				copy(out[start:end], vecs)
 				return nil
@@ -345,7 +358,7 @@ func (p *Pipeline) embedPieces(ctx context.Context, model string, pieces []piece
 			useBatch.Store(false)
 		}
 		for i := start; i < end; i++ {
-			v, err := p.Ollama.Embed(ctx, model, pieces[i].text)
+			v, err := p.LLM.Embed(ctx, model, pieces[i].text)
 			if err != nil {
 				return err
 			}

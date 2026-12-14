@@ -1,7 +1,9 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import { router, navigate } from '../lib/router.svelte'
+  import { router } from '../lib/router.svelte'
+  import { SvelteURLSearchParams } from 'svelte/reactivity'
+  import FilterChips from '../lib/components/FilterChips.svelte'
   import type { Question, QuestionsResponse } from '../lib/types'
 
   // The ctxforge-analyze investigation raises these questions; the UI mirrors
@@ -16,11 +18,11 @@
 
   // The status filter lives in the URL (?status=) so a filtered view is
   // linkable and survives a reload — browser back/forward re-reads the query.
-  let filter = $derived(new URLSearchParams(router.search).get('status') ?? '')
+  let filter = $derived(new SvelteURLSearchParams(router.search).get('status') ?? '')
 
   let questions = $derived(filter ? data.questions.filter((q) => q.status === filter) : data.questions)
 
-  const statuses: { value: string; label: string }[] = [
+  const statusOptions: { value: string; label: string }[] = [
     { value: '', label: 'All' },
     { value: 'open', label: 'Open' },
     { value: 'answered', label: 'Answered' },
@@ -51,10 +53,6 @@
     }
   }
   void load()
-
-  function setFilter(value: string) {
-    navigate('/questions' + (value ? `?status=${value}` : ''))
-  }
 
   async function answer(q: Question) {
     const text = (drafts[q.id] ?? '').trim()
@@ -101,16 +99,8 @@
   {/if}
 
   <!-- Filters: state is in the URL, not hidden in globals. -->
-  <section class="card flex flex-wrap items-center gap-2 p-4">
-    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Status</span>
-    {#each statuses as s (s.value)}
-      <button
-        class="chip transition {filter === s.value ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}"
-        onclick={() => setFilter(s.value)}
-      >
-        {s.label}
-      </button>
-    {/each}
+  <section class="card p-4">
+    <FilterChips param="status" base="/questions" label="Status" options={statusOptions} />
   </section>
 
   <section class="card p-5">

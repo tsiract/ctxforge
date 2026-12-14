@@ -1,8 +1,9 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import { router, navigate } from '../lib/router.svelte'
+  import { router } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
+  import FilterChips from '../lib/components/FilterChips.svelte'
   import type { Event, PromptFeature, PromptTool, PromptView } from '../lib/types'
 
   let tools = $state<PromptTool[]>([])
@@ -71,10 +72,7 @@
     }
   }
 
-  function pickTool(id: string) {
-    if (id === tool) return
-    navigate('/prompt' + (id ? `?tool=${encodeURIComponent(id)}` : ''))
-  }
+  let toolOptions = $derived(tools.map((t) => ({ value: t.id, label: t.label })))
 
   // The template is generated from the tool's own conventions; resetting drops
   // any local edits back to that default. ctxforge stores no template.
@@ -200,18 +198,7 @@
     <!-- Tool selector -->
     <section class="card space-y-3 p-5">
       <h2 class="font-semibold">Your tool</h2>
-      <div class="flex flex-wrap gap-2">
-        {#each tools as t (t.id)}
-          <button
-            class="chip transition {tool === t.id
-              ? 'border-brand-500 bg-brand-500/20 text-white'
-              : 'hover:border-brand-500/50'}"
-            onclick={() => pickTool(t.id)}
-          >
-            {t.label}
-          </button>
-        {/each}
-      </div>
+      <FilterChips param="tool" base="/prompt" options={toolOptions} active={tool} />
       <p class="text-xs text-slate-400">
         {cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}
       </p>

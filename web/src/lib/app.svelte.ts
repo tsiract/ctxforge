@@ -14,7 +14,7 @@ class AppState {
   local = $state(true)
   host = $state('')
   needsPin = $state(false)
-  settings = $state<AppSettings>({ ollamaUrl: '', embeddingModel: '', chatModel: '' })
+  settings = $state<AppSettings>({ llmUrl: '', embeddingModel: '', chatModel: '' })
   toasts = $state<Toast[]>([])
 
   toast(message: string, kind = 'info'): void {

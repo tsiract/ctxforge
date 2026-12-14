@@ -4,6 +4,7 @@
   import { renderMarkdown } from '../lib/markdown'
   import { router, navigate } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
+  import FilterChips from '../lib/components/FilterChips.svelte'
   import type { SkillNode, SkillsView } from '../lib/types'
 
   // The skills editor is a window onto the project's real AI-tool directory,
@@ -111,10 +112,10 @@
     }
   }
 
-  function pickTool(id: string) {
-    // Switching tool clears the open file so nothing stale is carried over.
-    setParams({ tool: id || null, file: null })
-  }
+  // The tool selector is the shared FilterChips: picking a tool writes ?tool=
+  // and drops a stale ?file= in one place. `active` falls back to the detected
+  // tool so the current choice is highlighted even before ?tool= is set.
+  let toolOptions = $derived((info?.tools ?? []).map((t) => ({ value: t.id, label: t.label })))
 
   function toggle(node: SkillNode) {
     if (!node.dir) return
@@ -226,20 +227,16 @@
     {#if info?.directory}<span class="chip">📁 {info.directory}</span>{/if}
   </header>
 
-  <!-- Tool selector: which CLI/IDE directory to browse. -->
-  <section class="card flex flex-wrap items-center gap-2 p-3">
-    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Tool</span>
-    {#each info?.tools ?? [] as t (t.id)}
-      <button
-        class="chip transition {(tool || info?.tool) === t.id
-          ? 'border-brand-500 bg-brand-500/20'
-          : 'hover:border-brand-500/50'}"
-        title={t.present ? 'present in this project' : 'not used by this project yet'}
-        onclick={() => pickTool(t.id)}
-      >
-        {t.label}{#if t.present}<span class="ml-1 text-[10px] opacity-70">●</span>{/if}
-      </button>
-    {/each}
+  <!-- Tool selector: which CLI/IDE directory to browse (?tool=). -->
+  <section class="card p-3">
+    <FilterChips
+      param="tool"
+      base="/skills"
+      label="Tool"
+      options={toolOptions}
+      active={tool || info?.tool || ''}
+      clearParams={['file']}
+    />
   </section>
 
   {#if info && !info.present}

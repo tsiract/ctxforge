@@ -3,33 +3,57 @@
   import { app } from '../lib/app.svelte'
   import type { Settings } from '../lib/types'
 
-  type SettingsForm = Pick<Settings, 'ollamaUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel'>
-  type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote'>
+  type SettingsForm = Pick<
+    Settings,
+    'llmUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel' | 'ocrCloudUrl' | 'ocrCloudModel'
+  >
+  type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote' | 'cloudOcrReady' | 'hasOcrCloudKey'>
 
   let form = $state<SettingsForm>({
-    ollamaUrl: '',
+    llmUrl: '',
     embeddingModel: '',
     chatModel: '',
     ocrEngine: 'plain',
-    ocrModel: ''
+    ocrModel: '',
+    ocrCloudUrl: '',
+    ocrCloudModel: ''
   })
-  let meta = $state<OcrMeta>({ plainOcrReady: true, plainOcrNote: '' })
+  let meta = $state<OcrMeta>({
+    plainOcrReady: true,
+    plainOcrNote: '',
+    cloudOcrReady: false,
+    hasOcrCloudKey: false
+  })
+  // The cloud API key is a write-only secret: it is never read back from the
+  // server, and an empty value keeps the stored one.
+  let cloudKey = $state('')
   let loading = $state(true)
   let saving = $state(false)
+
+  function metaOf(s: Settings): OcrMeta {
+    return {
+      plainOcrReady: s.plainOcrReady,
+      plainOcrNote: s.plainOcrNote,
+      cloudOcrReady: s.cloudOcrReady,
+      hasOcrCloudKey: s.hasOcrCloudKey
+    }
+  }
 
   async function load() {
     loading = true
     try {
       const s = await api.settings()
       form = {
-        ollamaUrl: s.ollamaUrl ?? '',
+        llmUrl: s.llmUrl ?? '',
         embeddingModel: s.embeddingModel ?? '',
         chatModel: s.chatModel ?? '',
         ocrEngine: s.ocrEngine ?? 'plain',
-        ocrModel: s.ocrModel ?? ''
+        ocrModel: s.ocrModel ?? '',
+        ocrCloudUrl: s.ocrCloudUrl ?? '',
+        ocrCloudModel: s.ocrCloudModel ?? ''
       }
-      meta = { plainOcrReady: s.plainOcrReady, plainOcrNote: s.plainOcrNote }
-      app.settings = form
+      meta = metaOf(s)
+      app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
@@ -41,9 +65,10 @@
   async function save() {
     saving = true
     try {
-      const s = await api.saveSettings(form)
-      meta = { plainOcrReady: s.plainOcrReady, plainOcrNote: s.plainOcrNote }
-      app.settings = form
+      const s = await api.saveSettings({ ...form, ocrCloudKey: cloudKey })
+      meta = metaOf(s)
+      cloudKey = ''
+      app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
       app.toast('Settings saved', 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -65,8 +90,11 @@
     <section class="card max-w-2xl space-y-4 p-5">
       <h2 class="font-semibold">AI models</h2>
       <label class="block space-y-1">
-        <span class="text-xs uppercase tracking-wide text-slate-400">Ollama URL</span>
-        <input class="field" bind:value={form.ollamaUrl} placeholder="http://localhost:11434" />
+        <span class="text-xs uppercase tracking-wide text-slate-400">Local LLM URL</span>
+        <input class="field" bind:value={form.llmUrl} placeholder="http://localhost:11434" />
+        <span class="text-xs text-slate-400">
+          Any server that speaks the Ollama HTTP API works — Ollama, llama.cpp, LM Studio, LocalAI and others.
+        </span>
       </label>
       <label class="block space-y-1">
         <span class="text-xs uppercase tracking-wide text-slate-400">Default embedding model</span>
@@ -86,7 +114,7 @@
         <p class="text-sm text-slate-400">How uploaded images are turned into searchable text.</p>
       </div>
 
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="grid gap-3 sm:grid-cols-3">
         <button
           type="button"
           class="card p-4 text-left transition {form.ocrEngine === 'plain'
@@ -95,12 +123,12 @@
           onclick={() => (form.ocrEngine = 'plain')}
         >
           <div class="flex items-center justify-between">
-            <span class="font-medium">Image to text only</span>
+            <span class="font-medium">Image to text</span>
             {#if meta.plainOcrReady}<span class="chip chip-success">ready</span>{:else}<span class="chip chip-warn">
                 missing tesseract
               </span>{/if}
           </div>
-          <p class="mt-1 text-xs text-slate-400">Fast, local OCR (tesseract). Extracts literal text from images.</p>
+          <p class="mt-1 text-xs text-slate-400">Fast, local OCR (tesseract). Extracts literal text only.</p>
         </button>
 
         <button
@@ -110,8 +138,24 @@
             : 'hover:border-brand-500/40'}"
           onclick={() => (form.ocrEngine = 'vision')}
         >
-          <div class="font-medium">Vision AI model</div>
-          <p class="mt-1 text-xs text-slate-400">Ollama vision model. Also describes layout/UI, not just text.</p>
+          <div class="font-medium">Local vision model</div>
+          <p class="mt-1 text-xs text-slate-400">Your local LLM's vision model. Describes layout/UI, not just text.</p>
+        </button>
+
+        <button
+          type="button"
+          class="card p-4 text-left transition {form.ocrEngine === 'cloud'
+            ? 'ring-2 ring-brand-500'
+            : 'hover:border-brand-500/40'}"
+          onclick={() => (form.ocrEngine = 'cloud')}
+        >
+          <div class="flex items-center justify-between">
+            <span class="font-medium">Paid vision service</span>
+            {#if meta.cloudOcrReady}<span class="chip chip-success">ready</span>{/if}
+          </div>
+          <p class="mt-1 text-xs text-slate-400">
+            A cloud vision API you configure. Uploaded images leave this machine.
+          </p>
         </button>
       </div>
 
@@ -126,6 +170,27 @@
         <label class="block space-y-1">
           <span class="text-xs uppercase tracking-wide text-slate-400">Vision model</span>
           <input class="field" bind:value={form.ocrModel} placeholder="llava" />
+        </label>
+      {/if}
+
+      {#if form.ocrEngine === 'cloud'}
+        <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-slate-300">
+          The image is sent to the service below, which you configure and pay for. Context Forge sends it nowhere else.
+          Any OpenAI-compatible chat-completions endpoint works (OpenAI, Azure OpenAI, OpenRouter, …).
+        </p>
+        <label class="block space-y-1">
+          <span class="text-xs uppercase tracking-wide text-slate-400">Service base URL</span>
+          <input class="field" bind:value={form.ocrCloudUrl} placeholder="https://api.openai.com/v1" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-xs uppercase tracking-wide text-slate-400">
+            API key {meta.hasOcrCloudKey ? '(stored — leave blank to keep)' : ''}
+          </span>
+          <input class="field" type="password" bind:value={cloudKey} placeholder="••••••••" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-xs uppercase tracking-wide text-slate-400">Vision model</span>
+          <input class="field" bind:value={form.ocrCloudModel} placeholder="gpt-4o-mini" />
         </label>
       {/if}
 

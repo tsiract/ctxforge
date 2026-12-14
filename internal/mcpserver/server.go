@@ -33,7 +33,7 @@ const (
 // Config configures the MCP server.
 type Config struct {
 	StorePath      string
-	OllamaURL      string
+	LLMURL         string
 	EmbeddingModel string
 	APIBase        string // external Context API base URL, surfaced by the context_api tool
 	Root           string
@@ -74,14 +74,15 @@ func NewWithStore(st *store.Store, cfg Config) *Server {
 }
 
 func newServer(st *store.Store, cfg Config) *Server {
-	ollamaURL := cfg.OllamaURL
-	if ollamaURL == "" {
+	llmURL := cfg.LLMURL
+	if llmURL == "" {
+		// `ollamaUrl` is the historical KV key for the local LLM URL.
 		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
-			ollamaURL = v
+			llmURL = v
 		}
 	}
-	if ollamaURL == "" {
-		ollamaURL = "http://localhost:11434"
+	if llmURL == "" {
+		llmURL = "http://localhost:11434"
 	}
 	model := cfg.EmbeddingModel
 	if model == "" {
@@ -93,7 +94,7 @@ func newServer(st *store.Store, cfg Config) *Server {
 	}
 	return &Server{
 		store:      st,
-		pipeline:   rag.NewPipeline(ollamaURL),
+		pipeline:   rag.NewPipeline(llmURL),
 		embedModel: model,
 		apiBase:    strings.TrimRight(base, "/"),
 		root:       cfg.Root,
@@ -313,7 +314,7 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(ctx, s.embedModel, args.Query)
+	vec, err := s.pipeline.LLM.Embed(ctx, s.embedModel, args.Query)
 	if err != nil {
 		return toolError("embedding query failed: " + err.Error())
 	}

@@ -40,7 +40,8 @@ These are non-negotiable. If a task seems to conflict with one, stop and ask.
 
 1. **Local only, no third-party cloud.** The UI, database, embeddings and
    analysis run on the user's machine. Data leaves the machine only to services
-   the user explicitly configures (e.g. Ollama, or a tracker they signed into).
+   the user explicitly configures (e.g. a local LLM server, or a tracker they
+   signed into).
 2. **Flat database, no joins.** Every SQLite table is flattened for performance;
    provenance is denormalized onto each row. Every query touches a **single
    table**. No `JOIN`, no foreign keys. See §5.
@@ -60,8 +61,8 @@ These are non-negotiable. If a task seems to conflict with one, stop and ask.
 8. **Prompts are tool-aware.** The prompt studio adapts its template and toggles
    to the selected CLI/IDE and has a **prompt history**. See §9.
 9. **Defaults must be safe and honest.** Plain image→text OCR is the default;
-   vision models are opt-in and clearly warn what they do. Unknowns are labeled
-   unknown, never invented.
+   the local vision and paid cloud OCR engines are opt-in and clearly warn what
+   they do. Unknowns are labeled unknown, never invented.
 10. **No cgo.** `CGO_ENABLED=0`, pure-Go SQLite (`modernc.org/sqlite`). Binaries
     must build and cross-compile without a C toolchain.
 
@@ -132,8 +133,9 @@ rebuilds `web/` first, so the binary works without a Node toolchain.
   reports facts (languages, frameworks, manifests) that the skill cites.
 - **Skill is data.** The reverse-engineering procedure is Markdown in
   `skills/ctxforge-analyze/`, embedded into the binary and installed per tool.
-- **Embedding & chat are external but local.** Ollama at a configurable URL is
-  the default provider; nothing is hard-coded to a cloud.
+- **Embedding & chat are external but local.** A local LLM at a configurable URL
+  is the default provider (Ollama and any project that speaks its HTTP API);
+  nothing is hard-coded to a cloud.
 - **Prefer stdlib.** `net/http` `ServeMux` method+path patterns, `embed.FS`,
   `os/exec` for PDF/OCR tools. Avoid adding dependencies; justify each one.
 
@@ -202,7 +204,7 @@ tool directory (see §9 and §11).
 
 ## 7. RAG, the vector index & OCR rules
 
-- The vector system is **RAG**: extract → chunk → embed (Ollama) → store →
+- The vector system is **RAG**: extract → chunk → embed (local LLM) → store →
   hybrid search. Retrieval is always **role-scoped**.
 - **Two stores, clear responsibilities.** SQLite is authoritative: documents,
   chunks and their source text, metadata, scope/role permissions, source
@@ -238,13 +240,17 @@ tool directory (see §9 and §11).
   that does not parse falls back to text chunking rather than inventing
   structure. Languages without a real parser keep conventional text chunking
   until their support is implemented and tested.
-- **OCR has two engines:**
+- **OCR has three engines:**
   - `plain` (default) — a local **image → text** engine (Tesseract via
     `internal/rag/ocr.go`). It extracts visible characters only.
-  - `vision` — an Ollama vision model (e.g. `llava`), opt-in.
+  - `vision` — a local LLM vision model (e.g. `llava`), opt-in.
+  - `cloud` — an opt-in **paid** cloud vision OCR provider that speaks an
+    OpenAI-compatible chat-completions vision API (e.g. OpenAI, Azure OpenAI,
+    OpenRouter, and other providers). It sends the image to a service the user
+    explicitly configures.
   - The UI **must warn** that plain OCR cannot describe layout, colors, controls
     or intent and is not suitable for "explaining how a UI looks"; use the
-    vision model for that. The warning text lives in `rag.PlainOCRWarning`.
+    vision or cloud model for that. The warning text lives in `rag.PlainOCRWarning`.
 - **PDF** extraction uses `pdftotext -layout` when available.
 - Every indexed product keeps its provenance so a retrieved chunk can be cited.
 
@@ -369,7 +375,7 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 ## 12. Build, test, lint, release
 
 ```sh
-make install        # detect and install the missing toolchain (Go, Node via nvm, optional Docker)
+make install        # detect and install the missing toolchain (Go, Node via nvm, Tesseract, optional Docker)
 make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
 make check          # golangci-lint + go test ./... + frontend unit tests
 make gate           # lint + deadcode + govulncheck + tests (full quality gate)
@@ -417,7 +423,7 @@ make release        # cross-compile release binaries
 - Do **not** introduce SvelteKit, a hash router, or drop browser history.
 - Do **not** keep filter state out of the URL.
 - Do **not** let a UI process run without writing an audit event.
-- Do **not** default to a vision OCR model, or hide its limitations.
+- Do **not** default to a vision or cloud OCR engine, or hide its limitations.
 - Do **not** commit generated AI-tool skill directories.
 - Do **not** send data to a cloud the user did not configure.
 - Do **not** require cgo.

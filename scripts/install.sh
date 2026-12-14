@@ -8,12 +8,14 @@
 #   * git, make, curl        - the build workflow itself
 #   * Go                     - builds ctxforge and the pinned `make tools` tools
 #   * Node.js + npm (nvm)    - builds the Svelte UI
+#   * tesseract              - the default image→text OCR engine
 #   * Docker + Compose       - optional; only needed for a local Qdrant
 #
 # It is idempotent and non-interactive where possible: a tool already on PATH is
 # left untouched, and nothing is removed or upgraded that this script did not
-# install. Docker is the one optional dependency — if it cannot be installed the
-# script carries on, because the default retrieval path uses SQLite.
+# install. Docker is optional — if it cannot be installed the script carries on,
+# because the default retrieval path uses SQLite. The local LLM and the paid
+# vision OCR are configured in the app, not installed here.
 #
 # It never runs the project's code; it only prepares the toolchain.
 set -eu
@@ -212,6 +214,31 @@ ensure_node() {
 }
 
 # ---------------------------------------------------------------------------
+# tesseract — the default local image→text OCR engine.
+# ---------------------------------------------------------------------------
+
+# Image uploads are turned into searchable text by the local OCR engine, which
+# is tesseract. It needs no model and no network, so `make install` installs it
+# (with English language data) rather than leaving image support silently
+# broken. The local-LLM vision model and the paid vision OCR are optional and
+# configured in the app, not installed here.
+ensure_tesseract() {
+	if have tesseract; then
+		say "tesseract: $(tesseract --version 2>/dev/null | head -n1)"
+		return 0
+	fi
+	case "$PM" in
+	brew) pm_install tesseract tesseract || warn "could not install tesseract automatically" ;;
+	apt) pm_install tesseract tesseract-ocr tesseract-ocr-eng || warn "could not install tesseract automatically" ;;
+	dnf) pm_install tesseract tesseract tesseract-langpack-eng || warn "could not install tesseract automatically" ;;
+	yum) pm_install tesseract tesseract tesseract-langpack-eng || warn "could not install tesseract automatically" ;;
+	pacman) pm_install tesseract tesseract tesseract-data-eng || warn "could not install tesseract automatically" ;;
+	apk) pm_install tesseract tesseract-ocr tesseract-ocr-data-eng || warn "could not install tesseract automatically" ;;
+	*) warn "no known package manager; install tesseract yourself for image OCR" ;;
+	esac
+}
+
+# ---------------------------------------------------------------------------
 # Docker + Compose — optional, only for a local Qdrant.
 # ---------------------------------------------------------------------------
 
@@ -264,6 +291,7 @@ ensure_make
 ensure_curl
 ensure_go
 ensure_node
+ensure_tesseract
 ensure_docker
 
 say ""

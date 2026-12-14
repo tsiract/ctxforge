@@ -30,7 +30,7 @@ describe('AppState', () => {
   })
 
   it('has empty settings with expected default keys', () => {
-    expect(app.settings).toEqual({ ollamaUrl: '', embeddingModel: '', chatModel: '' })
+    expect(app.settings).toEqual({ llmUrl: '', embeddingModel: '', chatModel: '' })
   })
 
   it('starts with empty toasts array', () => {

@@ -45,7 +45,7 @@ func newExtraServer(t *testing.T) *Server {
 		t.Fatalf("close seed store: %v", err)
 	}
 
-	srv, err := New(Config{StorePath: path, OllamaURL: "http://127.0.0.1:0"})
+	srv, err := New(Config{StorePath: path, LLMURL: "http://127.0.0.1:0"})
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}

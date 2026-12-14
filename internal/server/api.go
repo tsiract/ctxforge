@@ -104,27 +104,57 @@ func (s *Server) setting(key, fallback string) string {
 	return v
 }
 
+// llmURL returns the configured local LLM base URL, falling back to the legacy
+// `ollamaUrl` key so an older install keeps working, then to the local default.
+func (s *Server) llmURL() string {
+	if v := s.setting("llmUrl", ""); v != "" {
+		return v
+	}
+	if v := s.setting("ollamaUrl", ""); v != "" {
+		return v
+	}
+	return "http://localhost:11434"
+}
+
+// cloudOCR returns the paid/cloud vision OCR provider the user configured.
+func (s *Server) cloudOCR() rag.CloudOCRConfig {
+	return rag.CloudOCRConfig{
+		BaseURL: s.setting("ocrCloudUrl", ""),
+		APIKey:  s.setting("ocrCloudKey", ""),
+		Model:   s.setting("ocrCloudModel", ""),
+	}
+}
+
 func (s *Server) embeddingModel() string { return s.setting("embeddingModel", "nomic-embed-text") }
 func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava") }
 func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
 
 type settingsPayload struct {
-	OllamaURL      string `json:"ollamaUrl"`
+	LLMURL         string `json:"llmUrl"`
+	LegacyLLMURL   string `json:"ollamaUrl"` // accepted alias for llmUrl
 	EmbeddingModel string `json:"embeddingModel"`
 	ChatModel      string `json:"chatModel"`
 	OCRModel       string `json:"ocrModel"`
 	OCREngine      string `json:"ocrEngine"`
+	OCRCloudURL    string `json:"ocrCloudUrl"`
+	OCRCloudKey    string `json:"ocrCloudKey"`
+	OCRCloudModel  string `json:"ocrCloudModel"`
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	cloud := s.cloudOCR()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ollamaUrl":      s.setting("ollamaUrl", "http://localhost:11434"),
+		"llmUrl":         s.llmURL(),
 		"embeddingModel": s.embeddingModel(),
 		"chatModel":      s.setting("chatModel", ""),
 		"ocrModel":       s.ocrModel(),
 		"ocrEngine":      s.ocrEngine(),
 		"plainOcrReady":  rag.OCRPlainAvailable(),
 		"plainOcrNote":   rag.PlainOCRWarning,
+		"cloudOcrReady":  cloud.Configured(),
+		"ocrCloudUrl":    cloud.BaseURL,
+		"ocrCloudModel":  cloud.Model,
+		"hasOcrCloudKey": cloud.APIKey != "",
 	})
 }
 
@@ -134,26 +164,41 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid settings"))
 		return
 	}
-	body.OllamaURL = strings.TrimSpace(body.OllamaURL)
-	if body.OllamaURL == "" {
-		body.OllamaURL = "http://localhost:11434"
+	// Accept the legacy `ollamaUrl` alias for the local LLM URL.
+	llmURL := strings.TrimSpace(body.LLMURL)
+	if llmURL == "" {
+		llmURL = strings.TrimSpace(body.LegacyLLMURL)
 	}
-	if body.OCREngine != "vision" {
+	if llmURL == "" {
+		llmURL = "http://localhost:11434"
+	}
+	switch body.OCREngine {
+	case "vision", "cloud":
+	default:
 		body.OCREngine = "plain"
 	}
 	for k, v := range map[string]string{
-		"ollamaUrl":      body.OllamaURL,
+		"llmUrl":         llmURL,
 		"embeddingModel": strings.TrimSpace(body.EmbeddingModel),
 		"chatModel":      strings.TrimSpace(body.ChatModel),
 		"ocrModel":       strings.TrimSpace(body.OCRModel),
 		"ocrEngine":      body.OCREngine,
+		"ocrCloudUrl":    strings.TrimSpace(body.OCRCloudURL),
+		"ocrCloudModel":  strings.TrimSpace(body.OCRCloudModel),
 	} {
 		if err := s.store.SetKV(k, v); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 	}
-	s.pipeline.Ollama.BaseURL = strings.TrimRight(body.OllamaURL, "/")
+	// An empty cloud key keeps the stored one, so the UI never echoes the secret.
+	if k := strings.TrimSpace(body.OCRCloudKey); k != "" {
+		if err := s.store.SetKV("ocrCloudKey", k); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.pipeline.LLM.BaseURL = strings.TrimRight(llmURL, "/")
 	s.record("settings.save", "save settings", "done", "models", "chat="+body.ChatModel+" ocr="+body.OCREngine)
 	s.handleSettingsGet(w, r)
 }
@@ -218,16 +263,20 @@ func (s *Server) process(ctx context.Context, doc *rag.Document) (store.Document
 	return s.processWith(ctx, doc, "")
 }
 
-// processWith is process with a per-request OCR engine override ("plain" for the
-// local image-to-text engine, "vision" for the configured vision model).
+// processWith is process with a per-request OCR engine override: "plain" for
+// the local image-to-text engine, "vision" for the local LLM vision model, or
+// "cloud" for the configured paid provider.
 func (s *Server) processWith(ctx context.Context, doc *rag.Document, ocrEngine string) (store.DocumentInfo, error) {
 	opts := rag.DefaultBuildOptions()
 	opts.EmbeddingModel = s.embeddingModel()
 	opts.OCRModel = s.ocrModel()
+	opts.CloudOCR = s.cloudOCR()
 	if ocrEngine == "" {
 		ocrEngine = s.ocrEngine()
 	}
-	if ocrEngine != "vision" {
+	switch ocrEngine {
+	case "vision", "cloud":
+	default:
 		ocrEngine = "plain"
 	}
 	opts.OCREngine = ocrEngine
@@ -355,10 +404,12 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 // engineLabel normalizes an OCR engine choice for audit detail.
 func engineLabel(engine string) string {
-	if engine == "vision" {
-		return "vision"
+	switch engine {
+	case "vision", "cloud":
+		return engine
+	default:
+		return "plain"
 	}
-	return "plain"
 }
 
 type queryRequest struct {
@@ -405,7 +456,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(ctx, s.embeddingModel(), body.Text)
+	vec, err := s.pipeline.LLM.Embed(ctx, s.embeddingModel(), body.Text)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, fmt.Errorf("embedding query: %w", err))
 		return

@@ -8,7 +8,6 @@
   import Link from '../components/Link.svelte'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import { Button } from '$lib/components/ui/button'
-  import { Badge } from '$lib/components/ui/badge'
   import * as Card from '$lib/components/ui/card'
   import * as Tabs from '$lib/components/ui/tabs'
   import * as Dialog from '$lib/components/ui/dialog'
@@ -98,15 +97,9 @@
       : 'No purpose could be inferred from the project yet.'
   )
 
-  function statusVariant(status: string): 'success' | 'warn' | 'outline' {
-    if (status === 'present') return 'success'
-    if (status === 'missing') return 'warn'
-    return 'outline'
-  }
-
   type JumpIcon = Component<{ class?: string }>
   const jumps: { href: string; label: string; hint: string; icon: JumpIcon }[] = [
-    { href: '/knowledge', label: 'Knowledge base', hint: 'Upload files, connect Jira/Confluence', icon: Library },
+    { href: '/knowledge', label: 'Knowledge base', hint: 'Upload files, connect your trackers', icon: Library },
     { href: '/progress', label: 'Progress & gaps', hint: 'What is documented, what is missing', icon: Gauge },
     { href: '/prompt', label: 'Prompt studio', hint: 'One prompt, every AI tool', icon: PenLine },
     { href: '/analyze', label: 'Analyze', hint: 'Pick a model and run the investigation', icon: Zap }
@@ -265,9 +258,16 @@
             <Card.Title class="text-base">Languages</Card.Title>
             <Card.Description>{languages.length} detected, by file count.</Card.Description>
           </Card.Header>
-          <Card.Content class="flex flex-wrap gap-2 pt-0">
+          <Card.Content class="pt-0">
             {#if languages.length}
-              {#each languages as l (l.name)}<Badge variant="secondary">{l.name} · {l.count}</Badge>{/each}
+              <ul class="divide-y divide-border">
+                {#each languages as l (l.name)}
+                  <li class="flex items-center justify-between py-2 text-sm">
+                    <span>{l.name}</span>
+                    <span class="tabular-nums text-muted-foreground">{l.count}</span>
+                  </li>
+                {/each}
+              </ul>
             {:else}
               <span class="text-sm text-muted-foreground">No language files detected.</span>
             {/if}
@@ -279,9 +279,9 @@
             <Card.Title class="text-base">Frameworks</Card.Title>
             <Card.Description>Declared in manifests that extraction could read.</Card.Description>
           </Card.Header>
-          <Card.Content class="flex flex-wrap gap-2 pt-0">
+          <Card.Content class="pt-0">
             {#if frameworks.length}
-              {#each frameworks as fw (fw.id)}<Badge variant="outline">{fw.name}</Badge>{/each}
+              <p class="text-sm leading-relaxed">{frameworks.map((f) => f.name).join(' · ')}</p>
             {:else}
               <span class="text-sm text-muted-foreground">No declared frameworks detected.</span>
             {/if}
@@ -290,11 +290,17 @@
       </Tabs.Content>
 
       <Tabs.Content value="coverage" class="mt-4 space-y-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <Badge variant="success">{doneCount} present</Badge>
-          <Badge variant="outline">{totalDocs} expected</Badge>
-          <span class="text-sm text-muted-foreground">{pct}% covered</span>
-        </div>
+        <Card.Root>
+          <Card.Content class="p-5">
+            <div class="flex items-center justify-between text-sm">
+              <span class="font-medium">Reconstruction coverage</span>
+              <span class="tabular-nums text-muted-foreground">{doneCount} / {totalDocs} · {pct}%</span>
+            </div>
+            <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div class="h-full rounded-full bg-brand-500 transition-all" style="width:{pct}%"></div>
+            </div>
+          </Card.Content>
+        </Card.Root>
         {#if progress?.documents?.length}
           <Card.Root>
             <Card.Content class="p-0">
@@ -302,7 +308,18 @@
                 {#each progress.documents as d (d.name)}
                   <li class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
                     <span class="truncate">{d.name}</span>
-                    <Badge variant={statusVariant(d.status)}>{d.status}</Badge>
+                    <span
+                      class="flex items-center gap-2 text-xs {d.status === 'present'
+                        ? 'text-emerald-500'
+                        : 'text-muted-foreground'}"
+                    >
+                      <span
+                        class="h-1.5 w-1.5 rounded-full {d.status === 'present'
+                          ? 'bg-emerald-500'
+                          : 'bg-muted-foreground/50'}"
+                      ></span>
+                      {d.status}
+                    </span>
                   </li>
                 {/each}
               </ul>

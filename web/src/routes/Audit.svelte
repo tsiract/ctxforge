@@ -1,9 +1,10 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import { router, navigate } from '../lib/router.svelte'
+  import { router } from '../lib/router.svelte'
   import type { EventFilters, EventsResponse } from '../lib/types'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
+  import FilterChips from '../lib/components/FilterChips.svelte'
 
   let data = $state<EventsResponse>({ events: [], total: 0, queued: 0, kinds: [] })
   let loading = $state(true)
@@ -16,7 +17,7 @@
     return { kind: p.get('kind') ?? '', status: p.get('status') ?? '' }
   })
 
-  const statuses: { value: string; label: string }[] = [
+  const statusOptions: { value: string; label: string }[] = [
     { value: '', label: 'All' },
     { value: 'queued', label: 'Queued' },
     { value: 'running', label: 'Running' },
@@ -24,19 +25,14 @@
     { value: 'error', label: 'Error' }
   ]
 
+  // The kind filter's options come from the data; prepend the "All" reset.
+  let kindOptions = $derived([{ value: '', label: 'All' }, ...data.kinds.map((k) => ({ value: k, label: k }))])
+
   const statusChip: Record<string, string> = {
     queued: 'chip chip-warn',
     running: 'chip chip-warn',
     done: 'chip chip-success',
     error: 'chip !border-rose-400/40 !bg-rose-400/10 !text-rose-500'
-  }
-
-  function setFilter(key: string, value: string) {
-    const p = new SvelteURLSearchParams(router.search)
-    if (value) p.set(key, value)
-    else p.delete(key)
-    const qs = p.toString()
-    navigate('/audit' + (qs ? `?${qs}` : ''))
   }
 
   async function load() {
@@ -119,38 +115,8 @@
 
   <!-- Filters: state is in the URL, not hidden in globals. -->
   <section class="card space-y-3 p-4">
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Kind</span>
-      <button
-        class="chip transition {!filters.kind ? 'border-brand-500 bg-brand-500/20' : 'hover:border-brand-500/50'}"
-        onclick={() => setFilter('kind', '')}
-      >
-        All
-      </button>
-      {#each data.kinds as k (k)}
-        <button
-          class="chip transition {filters.kind === k
-            ? 'border-brand-500 bg-brand-500/20'
-            : 'hover:border-brand-500/50'}"
-          onclick={() => setFilter('kind', k)}
-        >
-          {k}
-        </button>
-      {/each}
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Status</span>
-      {#each statuses as s (s.value)}
-        <button
-          class="chip transition {filters.status === s.value
-            ? 'border-brand-500 bg-brand-500/20'
-            : 'hover:border-brand-500/50'}"
-          onclick={() => setFilter('status', s.value)}
-        >
-          {s.label}
-        </button>
-      {/each}
-    </div>
+    <FilterChips param="kind" base="/audit" label="Kind" options={kindOptions} />
+    <FilterChips param="status" base="/audit" label="Status" options={statusOptions} />
     <p class="text-xs text-slate-400">
       Linkable view: <code class="rounded bg-slate-700/40 px-1">
         /audit{filters.kind || filters.status

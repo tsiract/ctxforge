@@ -23,25 +23,27 @@ const (
 	maxEmbedResponse = 64 << 20 // an embedding batch reply is large but bounded
 )
 
-// errEmbedBatchUnsupported marks a server that does not implement Ollama's
-// batch endpoint. The caller falls back to one request per input instead of
-// failing the whole run.
-var errEmbedBatchUnsupported = errors.New("ollama: batch embeddings endpoint unavailable")
+// errEmbedBatchUnsupported marks a server that does not implement the batch
+// embeddings endpoint. The caller falls back to one request per input instead
+// of failing the whole run.
+var errEmbedBatchUnsupported = errors.New("local LLM: batch embeddings endpoint unavailable")
 
-// OllamaClient is a minimal client for a local Ollama server.
-type OllamaClient struct {
+// LLMClient is a minimal client for a local LLM server that speaks the Ollama
+// HTTP API (Ollama itself, or any project that implements the same
+// /api/embeddings, /api/embed, /api/generate and /api/tags endpoints).
+type LLMClient struct {
 	BaseURL    string
 	HTTPClient *http.Client
 }
 
-// NewOllamaClient builds a client. The shared HTTP client carries no global
+// NewLLMClient builds a client. The shared HTTP client carries no global
 // timeout so a long streamed generation is not cut off; the embedding calls
 // apply their own per-request deadline instead.
-func NewOllamaClient(baseURL string) *OllamaClient {
+func NewLLMClient(baseURL string) *LLMClient {
 	if baseURL == "" {
 		baseURL = "http://localhost:11434"
 	}
-	return &OllamaClient{
+	return &LLMClient{
 		BaseURL:    strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{Timeout: 0},
 	}
@@ -59,7 +61,7 @@ type embedBatchResponse struct {
 // Embed returns the embedding vector for a prompt, using the given model. A
 // transient failure is retried with bounded backoff; each attempt has an
 // explicit timeout.
-func (c *OllamaClient) Embed(ctx context.Context, model, prompt string) ([]float32, error) {
+func (c *LLMClient) Embed(ctx context.Context, model, prompt string) ([]float32, error) {
 	data, _, err := c.postJSON(ctx, "/api/embeddings", map[string]any{"model": model, "prompt": prompt}, embedTimeout)
 	if err != nil {
 		return nil, err
@@ -71,11 +73,11 @@ func (c *OllamaClient) Embed(ctx context.Context, model, prompt string) ([]float
 	return res.Embedding, nil
 }
 
-// EmbedBatch embeds several inputs in one request through Ollama's /api/embed
+// EmbedBatch embeds several inputs in one request through the /api/embed
 // endpoint. When the server does not implement it, it returns
 // errEmbedBatchUnsupported so the caller can fall back to Embed. The number of
 // returned vectors always equals the number of inputs.
-func (c *OllamaClient) EmbedBatch(ctx context.Context, model string, inputs []string) ([][]float32, error) {
+func (c *LLMClient) EmbedBatch(ctx context.Context, model string, inputs []string) ([][]float32, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
@@ -91,7 +93,7 @@ func (c *OllamaClient) EmbedBatch(ctx context.Context, model string, inputs []st
 		return nil, err
 	}
 	if res.Error != "" {
-		return nil, fmt.Errorf("ollama: %s", res.Error)
+		return nil, fmt.Errorf("local LLM: %s", res.Error)
 	}
 	// A 200 response that carries no vector array means the server accepted the
 	// request but does not actually implement the batch contract (an older
@@ -101,7 +103,7 @@ func (c *OllamaClient) EmbedBatch(ctx context.Context, model string, inputs []st
 		return nil, errEmbedBatchUnsupported
 	}
 	if len(res.Embeddings) != len(inputs) {
-		return nil, fmt.Errorf("ollama: batch embed returned %d vectors for %d inputs", len(res.Embeddings), len(inputs))
+		return nil, fmt.Errorf("local LLM: batch embed returned %d vectors for %d inputs", len(res.Embeddings), len(inputs))
 	}
 	return res.Embeddings, nil
 }
@@ -110,7 +112,7 @@ func (c *OllamaClient) EmbedBatch(ctx context.Context, model string, inputs []st
 // retries a transient failure (a transport error, 429, or 5xx) with bounded
 // backoff and stops immediately on a non-retryable status. A request that
 // cannot even be constructed is returned straight away.
-func (c *OllamaClient) postJSON(ctx context.Context, path string, payload any, timeout time.Duration) ([]byte, int, error) {
+func (c *LLMClient) postJSON(ctx context.Context, path string, payload any, timeout time.Duration) ([]byte, int, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, 0, err
@@ -155,13 +157,13 @@ func (c *OllamaClient) postJSON(ctx context.Context, path string, payload any, t
 		if resp.StatusCode == http.StatusOK {
 			return data, status, nil
 		}
-		lastErr = fmt.Errorf("ollama %s: %s", path, resp.Status)
+		lastErr = fmt.Errorf("local LLM %s: %s", path, resp.Status)
 		if !retryableStatus(resp.StatusCode) {
 			return nil, status, lastErr
 		}
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("ollama %s: request failed", path)
+		lastErr = fmt.Errorf("local LLM %s: request failed", path)
 	}
 	return nil, status, lastErr
 }
@@ -179,7 +181,7 @@ type generateResponse struct {
 }
 
 // OCR extracts text from a base64-encoded image using a vision model.
-func (c *OllamaClient) OCR(ctx context.Context, model, imageBase64 string) (string, error) {
+func (c *LLMClient) OCR(ctx context.Context, model, imageBase64 string) (string, error) {
 	body, _ := json.Marshal(map[string]any{
 		"model":  model,
 		"prompt": "Extract all text from this image verbatim. Return only the text.",
@@ -197,20 +199,20 @@ func (c *OllamaClient) OCR(ctx context.Context, model, imageBase64 string) (stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("ollama generate: %s", resp.Status)
+		return "", fmt.Errorf("local LLM generate: %s", resp.Status)
 	}
 	var res generateResponse
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return "", err
 	}
 	if res.Error != "" {
-		return "", fmt.Errorf("ollama: %s", res.Error)
+		return "", fmt.Errorf("local LLM: %s", res.Error)
 	}
 	return res.Response, nil
 }
 
 // GenerateStream streams a completion, calling onDelta for each text fragment.
-func (c *OllamaClient) GenerateStream(ctx context.Context, model, prompt string, onDelta func(string) error) error {
+func (c *LLMClient) GenerateStream(ctx context.Context, model, prompt string, onDelta func(string) error) error {
 	body, _ := json.Marshal(map[string]any{"model": model, "prompt": prompt, "stream": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/generate", bytes.NewReader(body))
 	if err != nil {
@@ -223,7 +225,7 @@ func (c *OllamaClient) GenerateStream(ctx context.Context, model, prompt string,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("ollama generate: %s", resp.Status)
+		return fmt.Errorf("local LLM generate: %s", resp.Status)
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -237,7 +239,7 @@ func (c *OllamaClient) GenerateStream(ctx context.Context, model, prompt string,
 			continue
 		}
 		if chunk.Error != "" {
-			return fmt.Errorf("ollama: %s", chunk.Error)
+			return fmt.Errorf("local LLM: %s", chunk.Error)
 		}
 		if chunk.Response != "" {
 			if err := onDelta(chunk.Response); err != nil {
@@ -258,7 +260,7 @@ type tagsResponse struct {
 }
 
 // Tags lists installed model names.
-func (c *OllamaClient) Tags(ctx context.Context) ([]string, error) {
+func (c *LLMClient) Tags(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/tags", nil)
@@ -271,7 +273,7 @@ func (c *OllamaClient) Tags(ctx context.Context) ([]string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ollama tags: %s", resp.Status)
+		return nil, fmt.Errorf("local LLM tags: %s", resp.Status)
 	}
 	var res tagsResponse
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
@@ -284,7 +286,7 @@ func (c *OllamaClient) Tags(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
-func (c *OllamaClient) do(req *http.Request) (*http.Response, error) {
+func (c *LLMClient) do(req *http.Request) (*http.Response, error) {
 	if c.HTTPClient != nil {
 		return c.HTTPClient.Do(req)
 	}

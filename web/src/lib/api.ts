@@ -29,7 +29,8 @@ import type {
   Settings,
   SetupStatus,
   SkillFile,
-  SkillsView
+  SkillsView,
+  TrackerKind
 } from './types'
 
 const JSON_HEADERS: HeadersInit = { 'Content-Type': 'application/json' }
@@ -84,7 +85,9 @@ export const api = {
     }),
 
   settings: () => request<Settings>('/api/settings'),
-  saveSettings: (s: Partial<Settings>) =>
+  // `ocrCloudKey` is a write-only secret, so it is not part of Settings; an
+  // empty value keeps the stored one and it is never echoed back.
+  saveSettings: (s: Partial<Settings> & { ocrCloudKey?: string }) =>
     request<Settings>('/api/settings', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(s) }),
 
   documents: () => request<DocumentInfo[]>('/api/knowledge/documents'),
@@ -103,14 +106,12 @@ export const api = {
   integrations: () => request<Integrations>('/api/integrations'),
   saveIntegrations: (cfg: Integrations) =>
     request<Integrations>('/api/integrations', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cfg) }),
-  importJira: (payload: ImportRequest) =>
-    request<unknown>('/api/integrations/jira/import', {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify(payload)
-    }),
-  importConfluence: (payload: ImportRequest) =>
-    request<unknown>('/api/integrations/confluence/import', {
+  verifyIntegration: (kind: TrackerKind) => request<OkResponse>(`/api/integrations/${kind}/verify`, { method: 'POST' }),
+  // Every tracker shares one import route; the ticket ref goes in `key`
+  // (Jira `PROJ-123`, GitHub `owner/repo#42`, GitLab `group/project#7`) or in
+  // `id` (Confluence page id, Trello card id).
+  importFrom: (kind: TrackerKind, payload: ImportRequest) =>
+    request<unknown>(`/api/integrations/${kind}/import`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(payload)

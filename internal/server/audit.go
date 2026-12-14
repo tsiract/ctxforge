@@ -289,7 +289,7 @@ func (s *Server) jobSubmitPrompt(ctx context.Context, ev store.Event) (string, e
 		return "", errors.New("empty prompt")
 	}
 	var b strings.Builder
-	if err := s.pipeline.Ollama.GenerateStream(ctx, model, prompt, func(delta string) error {
+	if err := s.pipeline.LLM.GenerateStream(ctx, model, prompt, func(delta string) error {
 		b.WriteString(delta)
 		return nil
 	}); err != nil {

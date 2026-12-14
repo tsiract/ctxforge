@@ -16,6 +16,10 @@
     ocrModel: string
     plainOcrReady: boolean
     plainOcrNote: string
+    cloudOcrReady: boolean
+    ocrCloudUrl: string
+    ocrCloudModel: string
+    hasOcrCloudKey: boolean
     chatModel: string
   }
 
@@ -50,6 +54,10 @@
     ocrModel: '',
     plainOcrReady: true,
     plainOcrNote: '',
+    cloudOcrReady: false,
+    ocrCloudUrl: '',
+    ocrCloudModel: '',
+    hasOcrCloudKey: false,
     chatModel: ''
   })
 
@@ -272,7 +280,7 @@
             <span class="grid h-5 w-5 place-items-center rounded-full bg-brand-500/20 text-[11px]">2</span>
             Image handling {hasImage ? '' : '(only affects images)'}
           </div>
-          <div class="grid gap-2 sm:grid-cols-2">
+          <div class="grid gap-2 sm:grid-cols-3">
             <button
               type="button"
               class="card p-3 text-left text-sm transition {ocrEngine === 'plain'
@@ -281,7 +289,7 @@
               onclick={() => (ocrEngine = 'plain')}
             >
               <div class="flex items-center justify-between">
-                <span class="font-medium">Image to text only</span>
+                <span class="font-medium">Image to text</span>
                 {#if settings.plainOcrReady}<span class="chip chip-success !px-2 !py-0 text-[10px]">ready</span>{/if}
               </div>
               <p class="mt-1 text-xs text-slate-400">Local OCR — extracts literal text only.</p>
@@ -298,11 +306,31 @@
                 Describes layout &amp; UI using {settings.ocrModel || 'the configured model'}.
               </p>
             </button>
+            <button
+              type="button"
+              class="card p-3 text-left text-sm transition {ocrEngine === 'cloud'
+                ? 'ring-2 ring-brand-500'
+                : 'hover:border-brand-500/40'}"
+              onclick={() => (ocrEngine = 'cloud')}
+            >
+              <div class="flex items-center justify-between">
+                <span class="font-medium">Paid vision service</span>
+                {#if settings.cloudOcrReady}<span class="chip chip-success !px-2 !py-0 text-[10px]">ready</span>{/if}
+              </div>
+              <p class="mt-1 text-xs text-slate-400">
+                Sends the image to a cloud vision API ({settings.ocrCloudModel || 'configure in Settings'}).
+              </p>
+            </button>
           </div>
           {#if ocrEngine === 'plain'}
             <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-xs text-slate-300">
               {settings.plainOcrNote ||
                 'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use the vision model for that.'}
+            </p>
+          {:else if ocrEngine === 'cloud'}
+            <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-xs text-slate-300">
+              The image is sent to the paid service you configured in Settings. Only use this for content you are
+              allowed to share; configure the URL, key and model there first.
             </p>
           {/if}
         </div>

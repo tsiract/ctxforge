@@ -11,7 +11,7 @@
 //     it is absent the built-in defaults are used, so a clean checkout and CI
 //     behave exactly as before.
 //   - ctxforge.env — secrets and overrides for the services the user configures
-//     (tracker tokens, the Ollama URL). Real environment variables always win
+//     (tracker tokens, the local LLM URL). Real environment variables always win
 //     over the file.
 //
 // `ctxforge init` writes both from the bundled templates (Scaffold) so a project

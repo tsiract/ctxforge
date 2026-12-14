@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte'
   import { router, navigate } from '../lib/router.svelte'
   import { SvelteURLSearchParams } from 'svelte/reactivity'
+  import * as Tabs from '$lib/components/ui/tabs'
   import type { Models } from '../lib/types'
 
   let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
@@ -15,17 +16,19 @@
   let ragRoles = $state('')
   let prompt = $state('')
 
-  // The engine choice lives in the URL (?engine=) so it is linkable and
-  // survives a hard refresh; back/forward re-reads the query.
-  const ENGINES = ['ollama', 'agent']
+  // The engine is a real tab (?engine=) so it is linkable and survives a hard
+  // refresh; back/forward re-reads the query. Agent CLI is the default — the
+  // skill is what does the reverse-engineering work, and a local LLM is the
+  // opt-in alternative.
+  const ENGINES = ['agent', 'llm']
   let engine = $derived.by(() => {
-    const e = new SvelteURLSearchParams(router.search).get('engine') ?? 'ollama'
-    return ENGINES.includes(e) ? e : 'ollama'
+    const e = new SvelteURLSearchParams(router.search).get('engine') ?? 'agent'
+    return ENGINES.includes(e) ? e : 'agent'
   })
 
   function setEngine(value: string) {
     const p = new SvelteURLSearchParams(router.search)
-    if (value === 'ollama') p.delete('engine')
+    if (value === 'agent') p.delete('engine')
     else p.set('engine', value)
     const qs = p.toString()
     navigate('/analyze' + (qs ? `?${qs}` : ''))
@@ -137,28 +140,18 @@
   <section class="grid gap-4 lg:grid-cols-3">
     <div class="card space-y-4 p-5 lg:col-span-1">
       <h2 class="font-semibold">Model</h2>
-      <div class="flex gap-2">
-        <button
-          class="chip {engine === 'ollama' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}"
-          aria-pressed={engine === 'ollama'}
-          onclick={() => setEngine('ollama')}
-        >
-          Ollama (local)
-        </button>
-        <button
-          class="chip {engine === 'agent' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}"
-          aria-pressed={engine === 'agent'}
-          onclick={() => setEngine('agent')}
-        >
-          Agent CLI
-        </button>
-      </div>
+      <Tabs.Root value={engine} onValueChange={setEngine}>
+        <Tabs.List class="w-full">
+          <Tabs.Trigger value="agent" class="flex-1 justify-center">Agent CLI</Tabs.Trigger>
+          <Tabs.Trigger value="llm" class="flex-1 justify-center">Local LLM</Tabs.Trigger>
+        </Tabs.List>
+      </Tabs.Root>
 
-      {#if engine === 'ollama'}
+      {#if engine === 'llm'}
         {#if loadingModels}
-          <p class="text-sm text-slate-400">Querying Ollama…</p>
+          <p class="text-sm text-slate-400">Querying the local LLM…</p>
         {:else if models.chat.length === 0}
-          <p class="text-sm text-amber-400">No models found. Is Ollama running? Set the URL in Settings.</p>
+          <p class="text-sm text-amber-400">No models found. Is the local LLM running? Set its URL in Settings.</p>
         {:else}
           <label class="block space-y-1">
             <span class="text-xs uppercase tracking-wide text-slate-400">Chat model</span>

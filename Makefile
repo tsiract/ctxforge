@@ -40,9 +40,11 @@ TOOLS := \
 # Prepare this machine for the development workflow. Detects what is already
 # installed and installs only what is missing: git, make and curl (the workflow
 # itself), Go (the binary and the pinned tools), Node.js + npm via nvm (the
-# Svelte UI) and — optionally — Docker + Compose (a local Qdrant). It is
-# idempotent, never upgrades what it did not install, and never runs project
-# code. Docker is optional: the default retrieval path uses SQLite.
+# Svelte UI), tesseract (the default image→text OCR engine) and — optionally —
+# Docker + Compose (a local Qdrant). It is idempotent, never upgrades what it
+# did not install, and never runs project code. Docker is optional: the default
+# retrieval path uses SQLite. The local LLM and the paid vision OCR are
+# configured in the app, not installed here.
 #   make install
 install:
 	@sh scripts/install.sh

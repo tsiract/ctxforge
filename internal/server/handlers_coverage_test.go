@@ -207,7 +207,7 @@ func TestJiraImportUpstreamError(t *testing.T) {
 // not be embedded.
 func TestJiraImportIndexError(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	configureJira(t, srv, jiraStub(t, jiraIssueJSON, http.StatusOK).URL, "tok")
 	rec := serve(srv, http.MethodPost, "/api/integrations/jira/import", `{"key":"PROJ-1"}`)
 	if rec.Code != http.StatusBadGateway {
@@ -277,7 +277,7 @@ func TestConfluenceImportUpstreamError(t *testing.T) {
 // TestConfluenceImportIndexError covers the 502 when embedding fails.
 func TestConfluenceImportIndexError(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	configureConfluence(t, srv, confluenceStub(t, confluencePageJSON, http.StatusOK).URL, "tok")
 	rec := serve(srv, http.MethodPost, "/api/integrations/confluence/import", `{"id":"12345"}`)
 	if rec.Code != http.StatusBadGateway {
@@ -333,7 +333,7 @@ func TestAugmentWithKnowledge(t *testing.T) {
 
 	// An unreachable embedding backend surfaces the error.
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	q := "hello"
 	if err := dead.augmentWithKnowledge(ctx, &q, analyzeRequest{Query: "hello"}, emit); err == nil {
 		t.Fatal("expected an embedding error from augmentWithKnowledge")
@@ -562,7 +562,7 @@ func TestProgressUnreadableDir(t *testing.T) {
 // cannot be reached.
 func TestModelsOllamaUnreachable(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec := serve(srv, http.MethodGet, "/api/models", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -588,7 +588,7 @@ func TestQueryDefaultLimit(t *testing.T) {
 	}
 
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec = serve(dead, http.MethodPost, "/api/knowledge/query", `{"text":"hello"}`)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("embed error status = %d, want 502: %s", rec.Code, rec.Body.String())
@@ -610,7 +610,7 @@ func TestAddTextGeneratedID(t *testing.T) {
 	}
 
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec = serve(dead, http.MethodPost, "/api/knowledge/text", `{"id":"x","content":"hello"}`)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("embed error status = %d, want 502: %s", rec.Code, rec.Body.String())
@@ -650,7 +650,7 @@ func TestUploadImageVision(t *testing.T) {
 // TestV1IndexEmbedError covers the 502 returned when indexing cannot embed.
 func TestV1IndexEmbedError(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec := serve(srv, http.MethodPost, "/v1/index", `{"id":"a","type":"text","content":"hello"}`)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502: %s", rec.Code, rec.Body.String())
@@ -688,7 +688,7 @@ func TestAnalyzeVariants(t *testing.T) {
 
 	// The generation itself fails.
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	errRec := serve(dead, http.MethodPost, "/api/analyze", `{"engine":"ollama","model":"m","prompt":"hi"}`)
 	if !strings.Contains(errRec.Body.String(), `"type":"error"`) {
 		t.Fatalf("expected an error frame: %s", errRec.Body.String())

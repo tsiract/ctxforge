@@ -49,7 +49,7 @@ type Config struct {
 	Addr      string // host:port to bind
 	PIN       string // required for the UI when Addr is not loopback
 	APIKey    string // required for /v1 when Addr is not loopback
-	OllamaURL string // initial Ollama URL when no setting is stored
+	LLMURL    string // initial local LLM URL when no setting is stored
 	StorePath string // SQLite database path
 	Version   string // ctxforge version, recorded by a UI-driven `setup`
 
@@ -101,10 +101,12 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	ollamaURL := cfg.OllamaURL
-	if ollamaURL == "" {
+	llmURL := cfg.LLMURL
+	if llmURL == "" {
+		// The `ollamaUrl` key is the historical name for the local LLM URL; an
+		// older install keeps working because the setting is read from it too.
 		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
-			ollamaURL = v
+			llmURL = v
 		}
 	}
 	host, port, err := net.SplitHostPort(cfg.Addr)
@@ -145,17 +147,17 @@ func New(cfg Config) (*Server, error) {
 		apiKey:   cfg.APIKey,
 		version:  cfg.Version,
 		store:    st,
-		pipeline: rag.NewPipeline(ollamaURL),
+		pipeline: rag.NewPipeline(llmURL),
 		vec:      vec,
 		dist:     dist,
 		sessions: map[string]time.Time{},
 	}
 	s.searcher = retrieval.NewSearcher(st, vec, cfg.Retrieval, s.embeddingModel)
 	s.mcp = mcpserver.NewWithStore(st, mcpserver.Config{
-		OllamaURL: ollamaURL,
-		APIBase:   mcpBase,
-		Root:      cfg.Root,
-		Searcher:  s.searcher,
+		LLMURL:   llmURL,
+		APIBase:  mcpBase,
+		Root:     cfg.Root,
+		Searcher: s.searcher,
 	})
 	// The process-ledger runner drains queued UI jobs (prompt submissions)
 	// whose due time has elapsed; the rewrite scheduler drives the tickets a
@@ -206,10 +208,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/integrations", s.protected(s.handleIntegrationsGet))
 	mux.HandleFunc("POST /api/integrations", s.protected(s.handleIntegrationsPost))
-	mux.HandleFunc("POST /api/integrations/jira/verify", s.protected(s.handleJiraVerify))
-	mux.HandleFunc("POST /api/integrations/jira/import", s.protected(s.handleJiraImport))
-	mux.HandleFunc("POST /api/integrations/confluence/verify", s.protected(s.handleConfluenceVerify))
-	mux.HandleFunc("POST /api/integrations/confluence/import", s.protected(s.handleConfluenceImport))
+	mux.HandleFunc("POST /api/integrations/{kind}/verify", s.protected(s.handleIntegrationVerify))
+	mux.HandleFunc("POST /api/integrations/{kind}/import", s.protected(s.handleIntegrationImport))
 
 	mux.HandleFunc("GET /api/models", s.protected(s.handleModels))
 	mux.HandleFunc("GET /api/progress", s.protected(s.handleProgress))

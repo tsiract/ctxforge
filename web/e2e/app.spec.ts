@@ -280,30 +280,41 @@ test.describe('Integrations route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible()
-    await expect(page.getByText('Connect Jira and Confluence')).toBeVisible()
+    await expect(page.getByText('Connect your trackers')).toBeVisible()
+  })
+
+  test('every supported tracker has a section', async ({ page }) => {
+    await page.goto('/integrations')
+    for (const name of ['Jira', 'Confluence', 'GitHub', 'GitLab', 'Trello']) {
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+    }
   })
 
   test('Jira section is present', async ({ page }) => {
     await page.goto('/integrations')
-    await expect(page.getByRole('heading', { name: 'Jira' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Jira', exact: true })).toBeVisible()
     await expect(page.getByPlaceholder('https://your-domain.atlassian.net').first()).toBeVisible()
   })
 
   test('Confluence section is present', async ({ page }) => {
     await page.goto('/integrations')
-    await expect(page.getByRole('heading', { name: 'Confluence' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Confluence', exact: true })).toBeVisible()
   })
 
   test('Save buttons exist', async ({ page }) => {
     await page.goto('/integrations')
     await expect(page.getByRole('button', { name: 'Save Jira' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Confluence' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save GitHub' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save GitLab' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save Trello' })).toBeVisible()
   })
 
   test('import buttons exist', async ({ page }) => {
     await page.goto('/integrations')
-    await expect(page.getByRole('button', { name: 'Import issue' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Import issue' }).first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Import page' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Import card' })).toBeVisible()
   })
 
   test('secrets info message is shown', async ({ page }) => {
@@ -383,10 +394,10 @@ test.describe('Analyze route', () => {
     await expect(page.getByText('Model', { exact: true })).toBeVisible()
   })
 
-  test('Ollama and Agent CLI buttons exist', async ({ page }) => {
+  test('Agent CLI and Local LLM tabs exist', async ({ page }) => {
     await page.goto('/analyze')
-    await expect(page.getByRole('button', { name: 'Ollama (local)' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Agent CLI' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Agent CLI' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Local LLM' })).toBeVisible()
   })
 
   test('Run analysis button exists', async ({ page }) => {
@@ -399,14 +410,16 @@ test.describe('Analyze route', () => {
     await expect(page.getByText('Output', { exact: true })).toBeVisible()
   })
 
-  test('engine is recorded in the query param and survives a refresh', async ({ page }) => {
+  test('engine defaults to Agent CLI and Local LLM is recorded in the query param', async ({ page }) => {
     await page.goto('/analyze')
-    const agent = page.getByRole('button', { name: 'Agent CLI' })
-    await agent.click()
-    await expect(page).toHaveURL(/engine=agent/)
-    await expect(agent).toHaveAttribute('aria-pressed', 'true')
+    // Agent CLI is the default engine, so no engine param is written to the URL.
+    await expect(page.getByRole('tab', { name: 'Agent CLI' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page).not.toHaveURL(/engine=/)
+    await page.getByRole('tab', { name: 'Local LLM' }).click()
+    await expect(page).toHaveURL(/engine=llm/)
+    await expect(page.getByRole('tab', { name: 'Local LLM' })).toHaveAttribute('aria-selected', 'true')
     await page.reload()
-    await expect(page.getByRole('button', { name: 'Agent CLI' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('tab', { name: 'Local LLM' })).toHaveAttribute('aria-selected', 'true')
   })
 })
 
@@ -439,6 +452,16 @@ test.describe('Skills route', () => {
   test('tool filter via query param', async ({ page }) => {
     await page.goto('/skills?tool=claude')
     await expect(page).toHaveURL(/tool=claude/)
+  })
+
+  test('clicking a tool chip records it in the query param', async ({ page }) => {
+    await page.goto('/skills')
+    await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
+    // The tool selector is the shared FilterChips; picking a tool must write
+    // ?tool= into the URL even when the highlight is a detected default that is
+    // not yet a param, so the choice is linkable and survives a refresh.
+    await page.locator('section.card').first().getByRole('button').first().click()
+    await expect(page).toHaveURL(/tool=/)
   })
 })
 
@@ -492,7 +515,7 @@ test.describe('Settings route', () => {
     await expect(page.getByText('AI models', { exact: true })).toBeVisible()
   })
 
-  test('Ollama URL placeholder exists', async ({ page }) => {
+  test('Local LLM URL placeholder exists', async ({ page }) => {
     await page.goto('/settings')
     await expect(page.getByPlaceholder('http://localhost:11434')).toBeVisible()
   })
@@ -502,7 +525,7 @@ test.describe('Settings route', () => {
     await expect(page.getByPlaceholder('nomic-embed-text')).toBeVisible()
     await expect(page.getByPlaceholder('llama3.1')).toBeVisible()
     // The vision model (llava) input only appears when OCR engine is set to vision.
-    await page.getByRole('button', { name: 'Vision AI model' }).click()
+    await page.getByRole('button', { name: 'Local vision model' }).click()
     await expect(page.getByPlaceholder('llava')).toBeVisible()
   })
 
@@ -524,8 +547,9 @@ test.describe('Settings route', () => {
 
   test('OCR engine choice buttons exist', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Image to text only' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Vision AI model' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Image to text' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Local vision model' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Paid vision service' })).toBeVisible()
   })
 })
 
@@ -562,7 +586,7 @@ test.describe('API endpoints (loopback = no auth)', () => {
     const res = await request.get('/api/settings')
     expect(res.status()).toBe(200)
     const body = await res.json()
-    expect(body.ollamaUrl).toBeDefined()
+    expect(body.llmUrl).toBeDefined()
     expect(body.ocrEngine).toBeDefined()
   })
 
@@ -573,12 +597,13 @@ test.describe('API endpoints (loopback = no auth)', () => {
     expect(Array.isArray(body)).toBe(true)
   })
 
-  test('GET /api/integrations returns jira and confluence', async ({ request }) => {
+  test('GET /api/integrations returns every tracker', async ({ request }) => {
     const res = await request.get('/api/integrations')
     expect(res.status()).toBe(200)
     const body = await res.json()
-    expect(body.jira).toBeDefined()
-    expect(body.confluence).toBeDefined()
+    for (const kind of ['jira', 'confluence', 'github', 'gitlab', 'trello']) {
+      expect(body[kind]).toBeDefined()
+    }
   })
 
   test('GET /api/models returns 200', async ({ request }) => {
@@ -722,7 +747,7 @@ test.describe('Settings mutation via API', () => {
   test('POST /api/settings saves and returns updated', async ({ request }) => {
     const res = await request.post('/api/settings', {
       data: {
-        ollamaUrl: 'http://localhost:11434',
+        llmUrl: 'http://localhost:11434',
         embeddingModel: 'nomic-embed-text',
         chatModel: 'llama3.1',
         ocrModel: 'llava',
@@ -731,13 +756,13 @@ test.describe('Settings mutation via API', () => {
     })
     expect(res.status()).toBe(200)
     const body = await res.json()
-    expect(body.ollamaUrl).toBe('http://localhost:11434')
+    expect(body.llmUrl).toBe('http://localhost:11434')
     expect(body.ocrEngine).toBe('plain')
   })
 
-  test('POST /api/settings forces ocrEngine to plain unless vision', async ({ request }) => {
+  test('POST /api/settings forces ocrEngine to plain unless vision or cloud', async ({ request }) => {
     const res = await request.post('/api/settings', {
-      data: { ollamaUrl: '', embeddingModel: '', chatModel: '', ocrModel: '', ocrEngine: 'bogus' }
+      data: { llmUrl: '', embeddingModel: '', chatModel: '', ocrModel: '', ocrEngine: 'bogus' }
     })
     expect(res.status()).toBe(200)
     const body = await res.json()
@@ -774,12 +799,12 @@ test.describe('Event lifecycle via API', () => {
 })
 
 test.describe('Knowledge text add and query', () => {
-  test('add a note returns 502 without Ollama running', async ({ request }) => {
-    // Without Ollama, the embedding pipeline cannot persist chunks.
+  test('add a note returns 502 without a local LLM running', async ({ request }) => {
+    // Without a local LLM, the embedding pipeline cannot persist chunks.
     const add = await request.post('/api/knowledge/text', {
       data: { id: 'e2e-note', content: 'Test note for e2e coverage', scope: { id: 'default', roles: [] } }
     })
-    // 502 = pipeline persist error (no Ollama), 200 = success (Ollama available).
+    // 502 = pipeline persist error (no local LLM), 200 = success (local LLM available).
     // Either is acceptable; the point is the endpoint accepts the request.
     expect([200, 502]).toContain(add.status())
 
@@ -837,11 +862,11 @@ test.describe('V1 search and index', () => {
     expect(res.status()).toBe(400)
   })
 
-  test('POST /v1/index accepts or fails without Ollama', async ({ request }) => {
+  test('POST /v1/index accepts or fails without a local LLM', async ({ request }) => {
     const res = await request.post('/v1/index', {
       data: { id: 'v1-e2e', type: 'text', content: 'V1 index e2e test', source: 'e2e' }
     })
-    // 200 = Ollama available; 502 = no Ollama (pipeline persist error).
+    // 200 = local LLM available; 502 = no local LLM (pipeline persist error).
     expect([200, 502]).toContain(res.status())
 
     // Cleanup if it was created.
@@ -864,6 +889,7 @@ test.describe('V1 search and index', () => {
 
 test.describe('Integrations save', () => {
   test('POST /api/integrations saves config', async ({ request }) => {
+    const blank = { baseUrl: '', email: '', token: '', scopeId: 'default', scopeRoles: '' }
     const res = await request.post('/api/integrations', {
       data: {
         jira: {
@@ -873,18 +899,16 @@ test.describe('Integrations save', () => {
           scopeId: 'default',
           scopeRoles: ''
         },
-        confluence: {
-          baseUrl: 'https://test.atlassian.net',
-          email: 'e2e@test.com',
-          token: '',
-          scopeId: 'default',
-          scopeRoles: ''
-        }
+        confluence: { ...blank, baseUrl: 'https://test.atlassian.net', email: 'e2e@test.com' },
+        github: { ...blank, baseUrl: 'https://api.github.com' },
+        gitlab: { ...blank, baseUrl: 'https://gitlab.com' },
+        trello: { ...blank, email: 'e2e-key' }
       }
     })
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.jira.baseUrl).toBe('https://test.atlassian.net')
+    expect(body.github.baseUrl).toBe('https://api.github.com')
   })
 })
 

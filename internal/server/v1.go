@@ -149,7 +149,7 @@ func (s *Server) handleV1Search(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(ctx, s.embeddingModel(), body.Text)
+	vec, err := s.pipeline.LLM.Embed(ctx, s.embeddingModel(), body.Text)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
