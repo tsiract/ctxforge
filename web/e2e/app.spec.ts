@@ -8,7 +8,7 @@ test.describe('Bootstrap and session', () => {
   test('loads the dashboard on first visit', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-    await expect(page.getByText('One screen for facts, knowledge and')).toBeVisible()
+    await expect(page.getByText('Facts, knowledge and reconstruction at a glance')).toBeVisible()
   })
 
   test('shows the loading message before bootstrap', async ({ page }) => {
@@ -102,6 +102,30 @@ test.describe('Dashboard route', () => {
     await page.getByRole('link', { name: 'Knowledge base' }).click()
     await expect(page).toHaveURL(/\/knowledge/)
     await expect(page.getByRole('heading', { name: 'Knowledge base' })).toBeVisible()
+  })
+
+  test('tabs are driven by the URL and survive a hard refresh', async ({ page }) => {
+    await page.goto('/?tab=stack')
+    // The Stack tab is preselected from the query string, not from local state.
+    await expect(page.getByRole('tab', { name: 'Stack' })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
+    // A full reload must land back on the same tab.
+    await page.reload()
+    await expect(page.getByRole('tab', { name: 'Stack' })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
+  })
+
+  test('clicking a tab updates the query param and history', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByRole('tab', { name: 'Coverage' })).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('tab', { name: 'Coverage' }).click()
+    await expect(page).toHaveURL(/tab=coverage/)
+    await expect(page.getByRole('tab', { name: 'Coverage' })).toHaveAttribute('aria-selected', 'true')
+    // Back returns to the default tab (Overview).
+    await page.goBack()
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
   })
 })
 

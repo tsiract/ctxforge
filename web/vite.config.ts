@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { fileURLToPath, URL } from 'node:url'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { apiTarget, webPort } from './ctxconfig'
@@ -11,6 +12,14 @@ import { apiTarget, webPort } from './ctxconfig'
 export default defineConfig({
   plugins: [svelte(), tailwindcss()],
   base: '/',
+  resolve: {
+    // shadcn-svelte imports its primitives through `$lib` (the SvelteKit
+    // convention). This project is plain Svelte 5 + Vite, so the alias is
+    // declared here instead of relying on a framework.
+    alias: {
+      $lib: fileURLToPath(new URL('./src/lib', import.meta.url))
+    }
+  },
   build: {
     outDir: '../internal/webui/dist',
     emptyOutDir: true,

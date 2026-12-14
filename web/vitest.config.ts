@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { fileURLToPath, URL } from 'node:url'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
 // Vitest config for Context Forge frontend unit tests.
@@ -19,6 +20,9 @@ export default defineConfig({
     }
   },
   resolve: {
-    conditions: ['browser']
+    conditions: ['browser'],
+    alias: {
+      $lib: fileURLToPath(new URL('./src/lib', import.meta.url))
+    }
   }
 })

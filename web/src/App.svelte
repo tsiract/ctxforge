@@ -8,6 +8,25 @@
   import Link from './components/Link.svelte'
   import Toasts from './components/Toasts.svelte'
   import Lock from './components/Lock.svelte'
+  import * as Tooltip from '$lib/components/ui/tooltip'
+  import { Button } from '$lib/components/ui/button'
+  import { Separator } from '$lib/components/ui/separator'
+
+  import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard'
+  import Library from '@lucide/svelte/icons/library'
+  import MessagesSquare from '@lucide/svelte/icons/messages-square'
+  import Zap from '@lucide/svelte/icons/zap'
+  import PenLine from '@lucide/svelte/icons/pen-line'
+  import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
+  import Gauge from '@lucide/svelte/icons/gauge'
+  import Plug from '@lucide/svelte/icons/plug'
+  import Sparkles from '@lucide/svelte/icons/sparkles'
+  import ScrollText from '@lucide/svelte/icons/scroll-text'
+  import SettingsIcon from '@lucide/svelte/icons/settings'
+  import Menu from '@lucide/svelte/icons/menu'
+  import PanelLeftClose from '@lucide/svelte/icons/panel-left-close'
+  import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open'
+  import LogOut from '@lucide/svelte/icons/log-out'
 
   import Dashboard from './routes/Dashboard.svelte'
   import Knowledge from './routes/Knowledge.svelte'
@@ -23,41 +42,42 @@
 
   // Navigation is grouped so the rail reads as labelled tabs instead of one
   // undifferentiated list. Every entry is also a real route (see `routes`).
-  type NavItem = { href: string; label: string; icon: string }
+  type NavIcon = Component<{ class?: string }>
+  type NavItem = { href: string; label: string; icon: NavIcon }
 
   const navGroups: { label: string; items: NavItem[] }[] = [
     {
       label: 'Overview',
-      items: [{ href: '/', label: 'Dashboard', icon: '◎' }]
+      items: [{ href: '/', label: 'Dashboard', icon: LayoutDashboard }]
     },
     {
       label: 'Knowledge',
       items: [
-        { href: '/knowledge', label: 'Knowledge', icon: '❐' },
-        { href: '/questions', label: 'Questions', icon: '❓' }
+        { href: '/knowledge', label: 'Knowledge', icon: Library },
+        { href: '/questions', label: 'Questions', icon: MessagesSquare }
       ]
     },
     {
       label: 'Workbench',
       items: [
-        { href: '/analyze', label: 'Analyze', icon: '⚡' },
-        { href: '/prompt', label: 'Prompt', icon: '✎' },
-        { href: '/rewrite', label: 'Re-write to', icon: '⇄' },
-        { href: '/progress', label: 'Progress', icon: '▤' }
+        { href: '/analyze', label: 'Analyze', icon: Zap },
+        { href: '/prompt', label: 'Prompt', icon: PenLine },
+        { href: '/rewrite', label: 'Re-write to', icon: ArrowLeftRight },
+        { href: '/progress', label: 'Progress', icon: Gauge }
       ]
     },
     {
       label: 'Tooling',
       items: [
-        { href: '/integrations', label: 'Integrations', icon: '⇆' },
-        { href: '/skills', label: 'Skills', icon: '✦' }
+        { href: '/integrations', label: 'Integrations', icon: Plug },
+        { href: '/skills', label: 'Skills', icon: Sparkles }
       ]
     },
     {
       label: 'System',
       items: [
-        { href: '/audit', label: 'Audit', icon: '▦' },
-        { href: '/settings', label: 'Settings', icon: '⚙' }
+        { href: '/audit', label: 'Audit', icon: ScrollText },
+        { href: '/settings', label: 'Settings', icon: SettingsIcon }
       ]
     }
   ]
@@ -86,7 +106,54 @@
     { value: 'dark', label: 'Dark' }
   ]
 
+  const COLLAPSE_KEY = 'ctxforge-sidebar-collapsed'
+  const SCROLL_KEY = 'ctxforge-sidebar-scroll'
+
   let menuOpen = $state(false)
+  // Sidebar collapsed = icon-only rail. Remembered across reloads.
+  let collapsed = $state(readStored(COLLAPSE_KEY) === '1')
+  // The scrollable <nav>; its offset is remembered so a hard refresh (or a
+  // navigation) returns the rail to where the user left it.
+  let navEl = $state<HTMLElement | null>(null)
+
+  function readStored(key: string): string | null {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+    } catch {
+      return null
+    }
+  }
+
+  function toggleCollapsed(): void {
+    collapsed = !collapsed
+    try {
+      localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0')
+    } catch {
+      /* storage disabled */
+    }
+  }
+
+  function onNavScroll(): void {
+    if (!navEl) return
+    try {
+      sessionStorage.setItem(SCROLL_KEY, String(navEl.scrollTop))
+    } catch {
+      /* storage disabled */
+    }
+  }
+
+  // Restore the rail's scroll offset once the <nav> exists. The element is not
+  // recreated on navigation, so this also preserves the offset between routes.
+  $effect(() => {
+    if (!navEl) return
+    try {
+      const saved = Number(sessionStorage.getItem(SCROLL_KEY) ?? '0')
+      if (saved > 0) navEl.scrollTop = saved
+    } catch {
+      /* storage disabled */
+    }
+  })
+
   // Resolve the active route component from the current path. Components take no
   // props, so only the component is needed here.
   let Page = $derived.by(() => {
@@ -136,49 +203,88 @@
   <Lock />
 {:else}
   <div class="flex min-h-screen">
-    <!-- Sidebar: a real full-height column (drawer on mobile, pinned on desktop). -->
+    <!-- Sidebar: a real full-height column (drawer on mobile, pinned on desktop).
+         On desktop it can collapse to an icon-only rail. -->
     <aside
-      class="sidebar fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {menuOpen
-        ? 'translate-x-0'
-        : '-translate-x-full'}"
+      class="sidebar fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col transition-[transform,width] duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {collapsed
+        ? 'lg:w-[4.75rem]'
+        : 'lg:w-64'} {menuOpen ? 'translate-x-0' : '-translate-x-full'}"
+      aria-label="Sidebar"
     >
-      <div class="flex items-center gap-3 px-5 py-5">
-        <img src="/logo.svg" alt="" class="h-10 w-10" />
-        <div class="min-w-0">
+      <div class="flex items-center gap-2 px-3 py-4 {collapsed ? 'lg:justify-center lg:px-2' : ''}">
+        <img src="/logo.svg" alt="" class="h-9 w-9 shrink-0" />
+        <div class="min-w-0 flex-1 {collapsed ? 'lg:hidden' : ''}">
           <div class="truncate font-semibold leading-tight">Context Forge</div>
-          <div class="text-xs text-slate-400">local dev studio</div>
+          <div class="text-xs text-muted-foreground">local dev studio</div>
         </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          class="hidden shrink-0 lg:inline-flex"
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          onclick={toggleCollapsed}
+        >
+          {#if collapsed}
+            <PanelLeftOpen class="size-4" />
+          {:else}
+            <PanelLeftClose class="size-4" />
+          {/if}
+        </Button>
       </div>
 
-      <nav class="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Primary">
-        {#each navGroups as group (group.label)}
-          <div>
-            <div class="nav-section">{group.label}</div>
-            <div class="space-y-1">
-              {#each group.items as item (item.href)}
-                {@const active = item.href === '/' ? router.path === '/' : matchPath(router.path, item.href) !== null}
-                <Link
-                  href={item.href}
-                  class="nav-link"
-                  aria-current={active ? 'page' : undefined}
-                  onclick={() => (menuOpen = false)}
-                >
-                  <span class="w-5 text-center">{item.icon}</span>
-                  <span>{item.label}</span>
-                </Link>
-              {/each}
+      <nav
+        bind:this={navEl}
+        onscroll={onNavScroll}
+        class="flex-1 space-y-5 overflow-y-auto px-3 pb-4"
+        aria-label="Primary"
+      >
+        <Tooltip.Provider>
+          {#each navGroups as group (group.label)}
+            <div>
+              {#if collapsed}
+                <div class="nav-section lg:hidden">{group.label}</div>
+                <Separator class="mx-1 hidden lg:block" />
+              {:else}
+                <div class="nav-section">{group.label}</div>
+              {/if}
+              <div class="space-y-1">
+                {#each group.items as item (item.href)}
+                  {@const active = item.href === '/' ? router.path === '/' : matchPath(router.path, item.href) !== null}
+                  {@const Icon = item.icon}
+                  <Tooltip.Root disabled={!collapsed}>
+                    <Tooltip.Trigger tabindex={-1}>
+                      {#snippet child({ props })}
+                        <span {...props} class="block">
+                          <Link
+                            href={item.href}
+                            class="nav-link {collapsed ? 'lg:justify-center lg:px-0' : ''}"
+                            aria-current={active ? 'page' : undefined}
+                            onclick={() => (menuOpen = false)}
+                          >
+                            <Icon class="size-[18px] shrink-0" />
+                            <span class="truncate {collapsed ? 'lg:hidden' : ''}">{item.label}</span>
+                          </Link>
+                        </span>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content side="right" sideOffset={10}>{item.label}</Tooltip.Content>
+                  </Tooltip.Root>
+                {/each}
+              </div>
             </div>
-          </div>
-        {/each}
+          {/each}
+        </Tooltip.Provider>
       </nav>
 
-      <div class="space-y-3 border-t border-[var(--border)] px-4 py-4 text-xs text-slate-400">
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full {app.local ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
-          {app.local ? 'Localhost only' : `Network: ${app.host}`}
+      <div class="space-y-3 border-t border-border px-3 py-4 text-xs text-muted-foreground">
+        <div class="flex items-center gap-2 {collapsed ? 'lg:justify-center' : ''}">
+          <span class="h-2 w-2 shrink-0 rounded-full {app.local ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
+          <span class="truncate {collapsed ? 'lg:hidden' : ''}">
+            {app.local ? 'Localhost only' : `Network: ${app.host}`}
+          </span>
         </div>
-        <div class="flex items-center justify-between gap-2">
-          <span>Theme</span>
+        <div class="flex items-center justify-between gap-2 {collapsed ? 'lg:justify-center' : ''}">
+          <span class={collapsed ? 'lg:hidden' : ''}>Theme</span>
           <div class="seg" role="group" aria-label="Theme">
             {#each themeModes as m (m.value)}
               <button
@@ -192,12 +298,10 @@
             {/each}
           </div>
         </div>
-        <button
-          class="btn btn-ghost w-full justify-center text-xs"
-          onclick={() => api.logout().then(() => location.reload())}
-        >
-          Lock session
-        </button>
+        <Button variant="ghost" size="sm" class="w-full" onclick={() => api.logout().then(() => location.reload())}>
+          <LogOut class="size-4" />
+          <span class={collapsed ? 'lg:hidden' : ''}>Lock session</span>
+        </Button>
       </div>
     </aside>
 
@@ -212,10 +316,12 @@
     <!-- Content column: its own scroll, a sticky breadcrumb and a readable width. -->
     <div class="flex min-w-0 flex-1 flex-col">
       <header
-        class="sticky top-0 z-20 flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface-2)]/80 px-4 py-3 backdrop-blur lg:px-8"
+        class="sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-[var(--surface-2)]/80 px-4 py-3 backdrop-blur lg:px-8"
       >
         <span class="lg:hidden">
-          <button class="btn btn-ghost" onclick={() => (menuOpen = true)} aria-label="Open menu"> ☰ </button>
+          <Button variant="ghost" size="icon" aria-label="Open menu" onclick={() => (menuOpen = true)}>
+            <Menu class="size-5" />
+          </Button>
         </span>
         <nav class="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
           <span class="font-semibold lg:hidden">Context Forge</span>
