@@ -27,6 +27,7 @@ import type {
   RewriteView,
   SessionInfo,
   Settings,
+  SetupStatus,
   SkillFile,
   SkillsView
 } from './types'
@@ -70,6 +71,18 @@ export const api = {
   logout: () => request<OkResponse>('/api/session/logout', { method: 'POST' }),
 
   facts: () => request<Facts>('/api/facts'),
+
+  // Project initialization. `ctxforge init` and the dashboard banner both drive
+  // the same server-side setup, so a UI-initialized project is indistinguishable
+  // from a terminal-initialized one.
+  setupStatus: () => request<SetupStatus>('/api/setup'),
+  initialize: (agent?: string) =>
+    request<SetupStatus>('/api/setup', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ agent: agent ?? '' })
+    }),
+
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: Partial<Settings>) =>
     request<Settings>('/api/settings', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(s) }),

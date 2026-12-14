@@ -70,6 +70,31 @@ describe('api.facts', () => {
   })
 })
 
+describe('api.setupStatus / initialize', () => {
+  it('GETs /api/setup', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ initialized: false }))
+    const res = await api.setupStatus()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/setup')
+    expect(res.initialized).toBe(false)
+  })
+
+  it('POSTs to /api/setup with no agent', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ initialized: true, agent: 'claude' }))
+    const res = await api.initialize()
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/setup')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).agent).toBe('')
+    expect(res.initialized).toBe(true)
+  })
+
+  it('POSTs a chosen agent', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ initialized: true, agent: 'cursor' }))
+    await api.initialize('cursor')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).agent).toBe('cursor')
+  })
+})
+
 describe('api.settings / saveSettings', () => {
   it('GETs /api/settings', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ollamaUrl: 'x' }))

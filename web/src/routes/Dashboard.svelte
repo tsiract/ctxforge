@@ -1,21 +1,24 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import type { DocumentInfo, Facts, Progress } from '../lib/types'
+  import type { DocumentInfo, Facts, Progress, SetupStatus } from '../lib/types'
   import Link from '../components/Link.svelte'
 
   let facts = $state<Facts | null>(null)
   let progress = $state<Progress | null>(null)
   let docs = $state<DocumentInfo[]>([])
+  let setup = $state<SetupStatus | null>(null)
   let loading = $state(true)
+  let initializing = $state(false)
 
   async function load() {
     loading = true
     try {
-      const [f, p, d] = await Promise.allSettled([api.facts(), api.progress(), api.documents()])
+      const [f, p, d, s] = await Promise.allSettled([api.facts(), api.progress(), api.documents(), api.setupStatus()])
       if (f.status === 'fulfilled') facts = f.value
       if (p.status === 'fulfilled') progress = p.value
       if (d.status === 'fulfilled') docs = d.value ?? []
+      if (s.status === 'fulfilled') setup = s.value
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
@@ -24,6 +27,20 @@
   }
 
   void load()
+
+  // Initialize Now runs the same server-side setup `ctxforge init` runs, so the
+  // project ends up initialized exactly as it would from the terminal.
+  async function initialize() {
+    initializing = true
+    try {
+      setup = await api.initialize()
+      app.toast(`Project initialized${setup.agent ? ` for ${setup.agent}` : ''}.`, 'success')
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      initializing = false
+    }
+  }
 
   let purpose = $derived(facts?.purpose ?? null)
   let languages = $derived(
@@ -43,6 +60,18 @@
     <h1 class="text-2xl font-semibold">Dashboard</h1>
     <p class="text-sm text-slate-400">One screen for facts, knowledge and reconstruction progress.</p>
   </header>
+
+  {#if setup && !setup.initialized}
+    <div class="card flex w-full flex-wrap items-center gap-3 border-amber-400/30 bg-amber-400/5 px-4 py-3 text-sm">
+      <span class="flex-1">
+        This project doesn't have the ctxforge initialization yet. Run it to install the analysis skill and scaffold the
+        config.
+      </span>
+      <button class="btn btn-primary whitespace-nowrap" onclick={initialize} disabled={initializing}>
+        {initializing ? 'Initializing…' : 'Initialize Now'}
+      </button>
+    </div>
+  {/if}
 
   {#if loading}
     <div class="card p-6 text-slate-400">Loading project facts…</div>

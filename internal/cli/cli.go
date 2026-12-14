@@ -36,6 +36,7 @@ import (
 	"github.com/tsiract/ctxforge/internal/registry"
 	"github.com/tsiract/ctxforge/internal/rewrite"
 	"github.com/tsiract/ctxforge/internal/server"
+	setuppkg "github.com/tsiract/ctxforge/internal/setup"
 	"github.com/tsiract/ctxforge/internal/similar"
 	"github.com/tsiract/ctxforge/internal/skillbundle"
 	"github.com/tsiract/ctxforge/internal/store"
@@ -722,7 +723,7 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 			fmt.Fprintln(errOut, "unsupported agent:", *name)
 			return 2
 		}
-	} else if prev, err := loadSetupState(root); err == nil && prev.Agent != "" {
+	} else if prev, err := setuppkg.Load(root); err == nil && prev.Agent != "" {
 		if a, ok = agent.Find(prev.Agent); ok {
 			fmt.Fprintf(out, "Reusing agent %s from the previous setup.\n", a.Name)
 		}
@@ -736,134 +737,37 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 		}
 	}
 
-	// 1. Install the skill bundle, or leave an existing copy untouched.
-	created, err := agent.Install(root, a)
+	// The preparation steps live in internal/setup so the CLI and the local
+	// server initialize a project identically; only the prompts and the
+	// progress printing stay here.
+	res, err := setuppkg.Run(root, a, version)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
-	if created {
+	if res.SkillCreated {
 		fmt.Fprintf(out, "Installed skill: %s\n", agent.SkillPath(root, a))
 	} else {
 		fmt.Fprintf(out, "Skill already current: %s\n", agent.SkillPath(root, a))
 	}
-
-	// 2. Scaffold the shared configuration files from the bundled templates,
-	//    writing only the ones that are missing so a user's edits are kept.
-	scaffolded, err := config.Scaffold(root)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	if len(scaffolded) > 0 {
-		for _, p := range scaffolded {
+	if len(res.ConfigFiles) > 0 {
+		for _, p := range res.ConfigFiles {
 			fmt.Fprintf(out, "Wrote config: %s\n", p)
 		}
 	} else {
 		fmt.Fprintf(out, "Config already present: %s, %s\n", config.FileName, config.EnvFileName)
 	}
-
-	// 3. Ensure the local state directory exists.
-	stateDir, err := ensureStateDir(root)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	fmt.Fprintf(out, "Local state: %s\n", stateDir)
-
-	// 4. Install bundled integration templates without overwriting edits.
-	added, err := integrations.Install(root, nil)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	if len(added) > 0 {
-		for _, r := range added {
-			fmt.Fprintf(out, "Installed integration: %s\n", r.Path)
+	fmt.Fprintf(out, "Local state: %s\n", res.StateDir)
+	if len(res.IntegrationPaths) > 0 {
+		for _, p := range res.IntegrationPaths {
+			fmt.Fprintf(out, "Installed integration: %s\n", p)
 		}
 	} else {
 		fmt.Fprintf(out, "Integrations already present: %s\n", integrations.Dir(root))
 	}
-
-	// 5. Write the portable subagent role contract, plus native subagent files
-	//    for a target that supports them. An earlier selection is reused.
-	cfg, err := subagents.LoadOrConfig(root)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	sub, sup, err := subagents.Install(root, a.Name, "project", cfg)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	fmt.Fprintf(out, "Subagent roles: %d files written (%s support)\n", len(sub), sup.Target)
-
-	// 6. Record the setup so a later run can reuse the agent.
-	if err := saveSetupState(root, a); err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
+	fmt.Fprintf(out, "Subagent roles: %d files written (%s support)\n", res.Subagents, res.SubagentTarget)
 	fmt.Fprintf(out, "%s complete. Re-run `ctxforge setup` any time.\n", verb)
 	return 0
-}
-
-// setupRecord is the on-disk record of the last setup. It is disposable state,
-// not configuration; deleting it only means the next setup asks for an agent.
-type setupRecord struct {
-	Schema    int    `json:"schema"`
-	Version   string `json:"ctxforge_version"`
-	Agent     string `json:"agent"`
-	SkillPath string `json:"skill_path"`
-	Updated   string `json:"updated"`
-}
-
-func setupStatePath(root string) string {
-	return filepath.Join(root, ".ai-context", "setup.json")
-}
-
-func loadSetupState(root string) (setupRecord, error) {
-	data, err := os.ReadFile(setupStatePath(root))
-	if err != nil {
-		return setupRecord{}, err
-	}
-	var rec setupRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return setupRecord{}, err
-	}
-	return rec, nil
-}
-
-func saveSetupState(root string, a agent.Adapter) error {
-	rec := setupRecord{
-		Schema: 1, Version: version, Agent: a.Name,
-		SkillPath: agent.SkillPath(root, a), Updated: time.Now().UTC().Format(time.RFC3339),
-	}
-	data, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(setupStatePath(root), append(data, '\n'), 0o600)
-}
-
-// ensureStateDir creates <root>/.ai-context and refuses a non-directory or
-// symlink at that path.
-func ensureStateDir(root string) (string, error) {
-	dir := filepath.Join(root, ".ai-context")
-	info, err := os.Lstat(dir)
-	if os.IsNotExist(err) {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", fmt.Errorf("create state directory: %w", err)
-		}
-		return dir, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("state path is not a directory: %s", dir)
-	}
-	return dir, nil
 }
 
 // history summarizes the local Git history in a bounded way. It reads the
@@ -2764,6 +2668,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		APIKey:        strings.TrimSpace(*key),
 		OllamaURL:     *ollama,
 		StorePath:     storePath,
+		Version:       version,
 		QdrantEnabled: qCfg.Enabled,
 		QdrantHost:    qCfg.Host,
 		QdrantPort:    qCfg.Port,

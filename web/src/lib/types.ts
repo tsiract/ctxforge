@@ -18,6 +18,14 @@ export interface SessionInfo {
   authenticated: boolean
 }
 
+/** GET /api/setup (and POST echo) — whether the project is initialized. */
+export interface SetupStatus {
+  initialized: boolean
+  agent?: string
+  skillPath?: string
+  updated?: string
+}
+
 /** GET /api/settings (and POST echo). */
 export interface Settings {
   ollamaUrl: string

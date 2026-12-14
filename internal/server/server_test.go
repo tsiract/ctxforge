@@ -316,6 +316,67 @@ func TestSkillManagement(t *testing.T) {
 	}
 }
 
+// TestSetupEndpoints covers the dashboard banner's initialization path: the UI
+// reports a fresh project as not initialized, runs the same preparation
+// `ctxforge init` runs, and then reports it initialized. An unknown tool is
+// refused before anything is written.
+func TestSetupEndpoints(t *testing.T) {
+	root := t.TempDir()
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+	h := srv.Handler()
+
+	// A fresh project has not been initialized.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/setup", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("setup status %d", rec.Code)
+	}
+	var status struct {
+		Initialized bool   `json:"initialized"`
+		Agent       string `json:"agent"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Initialized {
+		t.Fatalf("fresh project should be uninitialized: %+v", status)
+	}
+
+	// An unknown tool is refused before anything is written.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/setup", strings.NewReader(`{"agent":"nope"}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown tool = %d, want 400", rec.Code)
+	}
+
+	// Initialize for a known tool: the server drives the same internal/setup the
+	// CLI uses, so the project ends up identical.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/setup", strings.NewReader(`{"agent":"claude"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initialize status %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Initialized || status.Agent != "claude" {
+		t.Fatalf("unexpected setup result: %+v", status)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "SKILL.md")); err != nil {
+		t.Fatalf("skill not installed: %v", err)
+	}
+
+	// The status now reflects the persisted record.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/setup", nil))
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Initialized || status.Agent != "claude" {
+		t.Fatalf("setup not persisted: %+v", status)
+	}
+}
+
 // TestLogoutClearsSessionCookie is a regression test for the cookie hardening:
 // logout must expire the session cookie, and the cookie must stay HttpOnly and
 // SameSite=Strict so a script cannot read it nor a cross-site request send it.

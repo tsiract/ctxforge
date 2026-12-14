@@ -51,6 +51,7 @@ type Config struct {
 	APIKey    string // required for /v1 when Addr is not loopback
 	OllamaURL string // initial Ollama URL when no setting is stored
 	StorePath string // SQLite database path
+	Version   string // ctxforge version, recorded by a UI-driven `setup`
 
 	// Qdrant* configure the optional local vector index. When QdrantEnabled is
 	// false (the default) retrieval uses the SQLite brute-force path, so a
@@ -74,6 +75,7 @@ type Server struct {
 	local    bool
 	pin      string
 	apiKey   string
+	version  string
 	store    *store.Store
 	pipeline *rag.Pipeline
 	searcher *retrieval.Searcher
@@ -141,6 +143,7 @@ func New(cfg Config) (*Server, error) {
 		local:    IsLoopback(host),
 		pin:      cfg.PIN,
 		apiKey:   cfg.APIKey,
+		version:  cfg.Version,
 		store:    st,
 		pipeline: rag.NewPipeline(ollamaURL),
 		vec:      vec,
@@ -191,6 +194,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/facts", s.protected(s.handleFacts))
 	mux.HandleFunc("GET /api/settings", s.protected(s.handleSettingsGet))
 	mux.HandleFunc("POST /api/settings", s.protected(s.handleSettingsPost))
+
+	mux.HandleFunc("GET /api/setup", s.protected(s.handleSetupGet))
+	mux.HandleFunc("POST /api/setup", s.protected(s.handleSetupPost))
 
 	mux.HandleFunc("GET /api/knowledge/documents", s.protected(s.handleDocuments))
 	mux.HandleFunc("POST /api/knowledge/text", s.protected(s.handleAddText))
