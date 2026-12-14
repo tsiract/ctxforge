@@ -229,6 +229,13 @@ var catalog = []Node{
 // name so the UI shows a stable, grouped list.
 func Catalog() []Node {
 	out := append([]Node(nil), catalog...)
+	// A node may declare no parameters (e.g. Code). Emit an empty slice so the
+	// JSON is `[]`, never `null`: the UI reads params as a list.
+	for i := range out {
+		if out[i].Params == nil {
+			out[i].Params = []Param{}
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Category != out[j].Category {
 			return out[i].Category < out[j].Category

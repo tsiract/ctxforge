@@ -41,7 +41,11 @@
   async function load() {
     loading = true
     try {
-      view = await api.n8n()
+      const next = await api.n8n()
+      // A node with no parameters arrives as null in JSON; normalize it so the
+      // typed list and paramSummary never read `.length` of null.
+      next.catalog = next.catalog.map((n) => ({ ...n, params: n.params ?? [] }))
+      view = next
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {

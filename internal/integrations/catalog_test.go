@@ -14,6 +14,11 @@ func TestCatalogIsSortedAndComplete(t *testing.T) {
 		if n.ID == "" || n.Name == "" || n.Category == "" || n.Docs == "" {
 			t.Fatalf("node %d incomplete: %+v", i, n)
 		}
+		// A nil Params marshals to JSON null; the UI reads it as a list, so it
+		// must always be a non-nil slice (Code legitimately declares none).
+		if n.Params == nil {
+			t.Fatalf("node %s has nil Params; want an empty slice so JSON is []", n.ID)
+		}
 		for j, p := range n.Params {
 			if p.Key == "" || p.Label == "" || p.Type == "" {
 				t.Fatalf("node %s param %d incomplete: %+v", n.ID, j, p)

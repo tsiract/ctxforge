@@ -82,4 +82,21 @@ describe('Integrations route', () => {
     // The read was issued once and simply allowed to finish.
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('renders a node whose params are null instead of crashing on .length', async () => {
+    // The server once sent `params: null` for a node with no parameters (the
+    // "Code" node), which threw in paramSummary and parked the page on
+    // "Loading…". The page must normalize a null list and still render.
+    const body = {
+      catalog: [{ id: 'code', name: 'Code', category: 'Core', docs: 'https://x', params: null }],
+      instances: [],
+      directory: '/tmp/x',
+      n8nUrl: ''
+    }
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(body)))
+    const { getByText, queryByText } = render(Integrations)
+    await waitFor(() => expect(getByText('Code')).toBeTruthy(), { timeout: 2000 })
+    expect(getByText('No setup needed')).toBeTruthy()
+    expect(queryByText('Loading…')).toBeNull()
+  })
 })
