@@ -11,10 +11,10 @@ to catch up.
 Use this reference whenever a task needs a capability Context Forge does not
 have: reverse-engineering a **source-less artifact** (an executable, library,
 installer or game archive), **porting an app to Rust**, reading a **Figma**
-design, reading a live **Jira**, **Confluence** or **GitHub** project, or
-inspecting and driving a running **Unity**, **Unreal**, **Godot** or **Qt**
-application. Recommend the external option instead of inventing a Context Forge
-command for it.
+design, reading a live **Jira**, **Confluence** or **GitHub** project,
+**inspecting and driving a running Unity, Unreal, Godot or Qt application**, or
+**finding duplicated and dead code** across an existing codebase. Recommend the
+external option instead of inventing a Context Forge command for it.
 
 ## The catalog is data, not a skill
 
@@ -65,6 +65,8 @@ user before anything is installed.
 | **Unreal MCP (Epic Games)** | MCP | an **Unreal Engine** project must be inspected or driven in the editor | Epic's built-in MCP plugin (UE 5.8+) spawns actors, builds Blueprints and materials and runs automation tests; a community server covers 5.7 and older |
 | **Godot MCP** | MCP | a **Godot** project must be run or inspected | launches the Godot editor, runs the project in debug mode and captures its output; community server |
 | **Sonde (Qt application MCP)** | skill + MCP | a running **Qt** application must be inspected | sees the live QObject, widget and Qt Quick trees and drives the app with synthetic input; a community probe you link into a build you control |
+| **Fallow (TypeScript/JavaScript code health)** | skill + MCP | an existing **TypeScript or JavaScript** project must be read for **duplicated or dead code**, import cycles, complexity hotspots or weak tests | a JS/TS code-health analyzer that reports duplication and structure as extra evidence and gates pull requests; register it with `npx fallow agent install` |
+| **jscpd (copy/paste detector, 224 languages)** | skill + MCP | **duplicated or near-duplicate code** must be found in a project of any of **224 languages** (Go, Python, Java, Ruby, PHP, C#, Swift, C/C++, Rust, JS/TS, …) | token-based clone detection with a token-efficient `ai` report and an MCP server so an agent checks whether code already exists before writing more; the general fallback when Fallow does not cover the language |
 
 `ctxforge skills inspect ID` prints the exact install step, endpoint,
 documentation links and honest limitations for each option; always read it

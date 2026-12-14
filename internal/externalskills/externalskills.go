@@ -236,6 +236,52 @@ func All() []Option {
 			VerifiedDate: "2026-12-13",
 			Verification: "official repository README and documentation reviewed 2026-12-13; installed behavior not tested",
 		},
+		{
+			ID:          "fallow",
+			DisplayName: "Fallow (TypeScript/JavaScript code health)",
+			Kind:        KindBoth,
+			Vendor:      "fallow-rs",
+			Purpose:     "Find dead code, duplicated and near-duplicate blocks, architecture-rule violations, import cycles, complexity hotspots, styling drift and weak tests in a TypeScript or JavaScript codebase, gate pull requests on the result and hand the findings to a coding agent — so a JS/TS project's hidden duplication and structure are surfaced as extra evidence instead of read by hand.",
+			Triggers:    []string{"javascript-package", "nodejs-backend", "bun-project"},
+			Install:     "Run `npx fallow agent install` (or `npm i -D fallow`); it detects Claude Code, Codex and Cursor in one pass, writes an AGENTS.md guide, installs the fallow and fallow-setup skills, registers the MCP server and adds a commit/push gate. `npx fallow agent status` shows the changes and `--dry-run` previews them. The npm package ships the fallow, fallow-lsp and fallow-mcp launchers; standalone skills come from the fallow-rs/fallow-skills marketplace (`/plugin marketplace add fallow-rs/fallow-skills`).",
+			Documentation: []string{
+				"https://github.com/fallow-rs/fallow",
+				"https://docs.fallow.tools/integrations/agent-skills",
+				"https://github.com/fallow-rs/fallow-skills",
+			},
+			Limitations: []string{
+				"It targets TypeScript and JavaScript; it does not analyze other language families, so a project in another language needs the general duplicate detector (jscpd) instead.",
+				"Default clone detection is exact token-for-token; renamed or near-miss clones need the similar-code path, which inspects a saved candidate snapshot before judging it rather than trusting a raw list.",
+				"Some checks draw on production runtime evidence and a hosted Fallow Cloud; those are not part of the local, zero-account run.",
+			},
+			VerifiedDate: "2026-12-14",
+			Verification: "official repository and documentation reviewed 2026-12-14; installed behavior not tested",
+		},
+		{
+			ID:          "jscpd",
+			DisplayName: "jscpd (copy/paste detector, 224 languages)",
+			Kind:        KindBoth,
+			Vendor:      "kucherenko",
+			Purpose:     "Detect duplicated and near-duplicate (renamed) code across a project in 224 languages — including Go, Python, Java, Ruby, PHP, C#, Swift, C/C++ and Rust as well as JS/TS — and serve the same detector to a coding agent so it checks whether code already exists before writing more.",
+			Triggers: []string{
+				"javascript-package", "nodejs-backend", "bun-project",
+				"go-project", "python-project", "ruby-project",
+				"java-maven", "java-gradle", "dotnet", "php-composer",
+				"android", "swift-package",
+			},
+			Install: "Use the self-contained Rust binary (`npm i -g jscpd` or run `npx jscpd@5`; also published as platform wheels and `uvx jscpd`) — no Node runtime is required. Run `jscpd --reporters ai .` for a token-efficient report, or `jscpd --mcp /absolute/path/to/project` to serve the detector to Claude, Cursor or Copilot over stdio. A GitHub Action (`kucherenko/jscpd@v5`) and pre-commit hooks cover CI.",
+			Documentation: []string{
+				"https://jscpd.dev",
+				"https://github.com/kucherenko/jscpd",
+			},
+			Limitations: []string{
+				"Clone detection is token-based: it finds exact clones and, with the near-miss options, renamed ones — it does not judge whether two blocks should be merged.",
+				"The default --min-tokens of 50 flags import blocks and constructors; raise it to 70–100 to cut false positives.",
+				"The whole-function --similarity mode is narrower and heavier than the default token scan, and the MCP server answers from its last scan, so a client must call check_current_directory after edits.",
+			},
+			VerifiedDate: "2026-12-14",
+			Verification: "official documentation and repository reviewed 2026-12-14; installed behavior not tested",
+		},
 	}
 }
 
