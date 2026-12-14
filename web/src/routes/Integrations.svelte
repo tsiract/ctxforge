@@ -2,40 +2,41 @@
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import * as Dialog from '$lib/components/ui/dialog'
+  import { Switch } from '$lib/components/ui/switch'
   import InfoTooltip from '../components/InfoTooltip.svelte'
-  import Plus from '@lucide/svelte/icons/plus'
   import Plug from '@lucide/svelte/icons/plug'
   import Search from '@lucide/svelte/icons/search'
   import Trash2 from '@lucide/svelte/icons/trash-2'
+  import Eye from '@lucide/svelte/icons/eye'
+  import EyeOff from '@lucide/svelte/icons/eye-off'
+  import X from '@lucide/svelte/icons/x'
   import ExternalLink from '@lucide/svelte/icons/external-link'
+  import { SvelteMap } from 'svelte/reactivity'
   import type { N8nInstance, N8nNode, N8nView } from '../lib/types'
 
-  // Integrations are an add-driven catalog of n8n marketplace integrations.
-  // ctxforge implements no connector of its own: n8n owns the connector, its
-  // credentials and its triggers, and ctxforge records which node the user
-  // wired up, the workflow id it lives in and the parameters they set. The
-  // registry is a plain project file under .ai-context/integrations/n8n/.
+  // Integrations are a catalog of n8n marketplace services shown as toggle
+  // cards, disabled by default. ctxforge implements no connector of its own:
+  // n8n owns the connector, its credentials and its triggers. Enabling a
+  // service saves its node's typed parameters; the workflow id and the shared
+  // n8n base URL are managed for the user, so neither is asked for here.
   let view = $state<N8nView | null>(null)
   let loading = $state(true)
-  let busy = $state(false)
+  // The node currently mid-write, so only its switch shows a busy state.
+  let busyId = $state('')
 
-  // Add/edit dialog state. A blank editingId adds a new instance; a set id
-  // edits the existing one in place.
-  let dialogOpen = $state(false)
-  let editingId = $state('')
-  let pickNodeID = $state('')
   let search = $state('')
-  let workflowId = $state('')
-  let baseUrl = $state('')
-  let note = $state('')
+  let enabledOnly = $state(false)
 
-  interface Row {
-    id: number
-    k: string
-    v: string
-  }
-  let nextRowID = 0
-  let rows = $state<Row[]>([])
+  // Parameter sheet.
+  let sheetOpen = $state(false)
+  let editing = $state<N8nNode | null>(null)
+  let editingInst = $state<N8nInstance | null>(null)
+  let form = $state<Record<string, string>>({})
+  let note = $state('')
+  // True when the sheet was opened by turning a switch on: saving enables it.
+  let enableOnSave = $state(false)
+  let revealed = $state<Record<string, boolean>>({})
+  let saving = $state(false)
 
   async function load() {
     loading = true
@@ -49,268 +50,273 @@
   }
   void load()
 
-  let nodes = $derived(new Map((view?.catalog ?? []).map((n) => [n.id, n])))
-  let filtered = $derived.by(() => {
+  let instances = $derived(new Map((view?.instances ?? []).map((i) => [i.node, i])))
+  function instanceOf(id: string): N8nInstance | undefined {
+    return instances.get(id)
+  }
+  function isEnabled(id: string): boolean {
+    return instanceOf(id)?.enabled ?? false
+  }
+
+  let enabledCount = $derived((view?.instances ?? []).filter((i) => i.enabled).length)
+
+  let groups = $derived.by(() => {
     const q = search.trim().toLowerCase()
-    const list = view?.catalog ?? []
-    if (!q) return list
-    return list.filter((n) => n.name.toLowerCase().includes(q) || n.category.toLowerCase().includes(q))
+    const list = (view?.catalog ?? []).filter((n) => {
+      if (enabledOnly && !isEnabled(n.id)) return false
+      if (!q) return true
+      return n.name.toLowerCase().includes(q) || n.category.toLowerCase().includes(q)
+    })
+    const by = new SvelteMap<string, N8nNode[]>()
+    for (const n of list) {
+      const arr = by.get(n.category)
+      if (arr) arr.push(n)
+      else by.set(n.category, [n])
+    }
+    return [...by.entries()].map(([category, nodes]) => ({ category, nodes }))
   })
 
-  function nodeName(id: string): string {
-    return nodes.get(id)?.name ?? id
-  }
-  function nodeOf(id: string): N8nNode | undefined {
-    return nodes.get(id)
+  let missingRequired = $derived((editing?.params ?? []).filter((p) => p.required && !(form[p.key] ?? '').trim()))
+
+  function paramSummary(node: N8nNode): string {
+    const n = node.params.length
+    return n === 0 ? 'No setup needed' : n === 1 ? '1 field' : `${n} fields`
   }
 
-  function resetForm() {
-    editingId = ''
-    pickNodeID = ''
-    search = ''
-    workflowId = ''
-    baseUrl = ''
-    note = ''
-    rows = []
+  async function onToggle(node: N8nNode, next: boolean) {
+    const inst = instanceOf(node.id)
+    // Enabling a service that was never configured opens its sheet first, so a
+    // required field is filled before it can be on.
+    if (next && !inst) {
+      openSheet(node, null, true)
+      return
+    }
+    if (!inst) return
+    busyId = node.id
+    try {
+      const res = await api.toggleN8n(node.id, next)
+      if (view) view.instances = res.instances
+      app.toast(next ? `${node.name} enabled` : `${node.name} disabled`, 'success')
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      busyId = ''
+    }
   }
 
-  function openAdd() {
-    resetForm()
-    dialogOpen = true
+  function openSheet(node: N8nNode, inst: N8nInstance | null, enable: boolean) {
+    editing = node
+    editingInst = inst
+    const initial: Record<string, string> = {}
+    for (const p of node.params) initial[p.key] = inst?.params?.[p.key] ?? ''
+    form = initial
+    note = inst?.note ?? ''
+    enableOnSave = enable
+    revealed = {}
+    sheetOpen = true
   }
 
-  function openEdit(inst: N8nInstance) {
-    editingId = inst.id
-    pickNodeID = inst.node
-    search = ''
-    workflowId = inst.workflowId ?? ''
-    baseUrl = inst.baseUrl ?? ''
-    note = inst.note ?? ''
-    rows = Object.entries(inst.params ?? {}).map(([k, v]) => ({ id: nextRowID++, k, v }))
-    dialogOpen = true
-  }
-
-  function addRow() {
-    rows = [...rows, { id: nextRowID++, k: '', v: '' }]
-  }
-  function removeRow(i: number) {
-    rows = rows.filter((_, idx) => idx !== i)
-  }
-
-  async function submit() {
-    if (!pickNodeID) return
+  async function save() {
+    if (!editing || missingRequired.length > 0) return
     const params: Record<string, string> = {}
-    for (const r of rows) {
-      const k = r.k.trim()
-      if (k) params[k] = r.v
+    for (const [k, v] of Object.entries(form)) {
+      if (v.trim() !== '') params[k] = v
     }
-    const editing = !!editingId
-    busy = true
+    const enabled = enableOnSave || (editingInst?.enabled ?? false)
+    saving = true
     try {
-      await api.addN8n({ id: editingId || undefined, node: pickNodeID, workflowId, baseUrl, params, note })
-      dialogOpen = false
-      resetForm()
-      app.toast(editing ? 'Integration updated' : 'Integration added', 'success')
-      await load()
+      const res = await api.addN8n({ node: editing.id, enabled, params, note })
+      if (view) view.instances = res.instances
+      sheetOpen = false
+      app.toast(enabled ? `${editing.name} enabled` : `${editing.name} saved`, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      busy = false
+      saving = false
     }
   }
 
-  async function remove(inst: N8nInstance) {
-    busy = true
+  async function removeCurrent() {
+    if (!editingInst) return
+    saving = true
     try {
-      await api.removeN8n(inst.id)
-      app.toast('Integration removed', 'success')
-      await load()
+      const res = await api.removeN8n(editingInst.id)
+      if (view) view.instances = res.instances
+      sheetOpen = false
+      app.toast(`${editing?.name ?? 'Integration'} removed`, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      busy = false
+      saving = false
     }
   }
 </script>
 
-<div class="space-y-6">
-  <header class="flex flex-wrap items-start justify-between gap-3">
+<div class="space-y-5">
+  <header class="flex flex-wrap items-end justify-between gap-3">
     <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Integrations</h1>
       <InfoTooltip
-        text="Integrations are n8n workflows. ctxforge implements no connector of its own — you build the workflow in n8n (which owns the credentials and triggers), then record the node, workflow id and parameters it uses here. ctxforge sends nothing anywhere."
+        text="Enable an n8n service and fill in its fields. ctxforge manages the workflow id and the shared n8n base URL for you, and stores no credentials — they stay in n8n."
       />
     </div>
-    <button class="btn btn-primary" onclick={openAdd}>
-      <Plus class="size-4" /> Add integration
-    </button>
+    <p class="text-xs text-slate-400">
+      {enabledCount} enabled
+      {#if view?.n8nUrl}
+        · n8n <a class="font-mono text-brand-500 hover:underline" href="/settings">{view.n8nUrl}</a>
+      {/if}
+    </p>
   </header>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="relative min-w-56 flex-1">
+      <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
+      <input class="field pl-8" placeholder="Search services" bind:value={search} aria-label="Search services" />
+    </div>
+    <button
+      class={enabledOnly ? 'chip chip-success cursor-pointer' : 'chip cursor-pointer'}
+      aria-pressed={enabledOnly}
+      onclick={() => (enabledOnly = !enabledOnly)}
+    >
+      Enabled only
+    </button>
+  </div>
 
   {#if loading}
     <div class="card p-6 text-slate-400">Loading…</div>
-  {:else if !view || view.instances.length === 0}
+  {:else if groups.length === 0}
     <div class="card grid place-items-center gap-3 p-10 text-center">
       <Plug class="size-8 text-slate-400" />
-      <p class="max-w-md text-sm text-slate-400">
-        No integrations yet. Add one to record the n8n workflow ctxforge should point at — n8n owns the connector and
-        its credentials.
+      <p class="text-sm text-slate-400">
+        {enabledOnly ? 'No services are enabled yet.' : `No service matches “${search}”.`}
       </p>
-      <button class="btn btn-primary" onclick={openAdd}><Plus class="size-4" /> Add integration</button>
     </div>
   {:else}
-    <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {#each view.instances as inst (inst.id)}
-        <section class="card space-y-3 p-5">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <h2 class="truncate font-semibold">{nodeName(inst.node)}</h2>
-              <p class="text-xs text-slate-400">{nodeOf(inst.node)?.category ?? 'n8n'}</p>
-            </div>
-            {#if nodeOf(inst.node)}
-              <a
-                class="inline-flex shrink-0 items-center gap-1 text-xs text-brand-500 hover:underline"
-                href={nodeOf(inst.node)!.docs}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Docs <ExternalLink class="size-3" />
-              </a>
-            {/if}
-          </div>
-
-          <dl class="space-y-1 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-slate-400">Workflow id</dt>
-              <dd class="truncate font-mono">{inst.workflowId || '—'}</dd>
-            </div>
-            {#if inst.baseUrl}
-              <div class="flex items-center justify-between gap-2">
-                <dt class="text-slate-400">n8n base URL</dt>
-                <dd class="truncate font-mono">{inst.baseUrl}</dd>
+    <div class="space-y-5">
+      {#each groups as group (group.category)}
+        <section class="space-y-2">
+          <h2 class="px-1 text-xs font-semibold tracking-wider text-slate-500 uppercase">{group.category}</h2>
+          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {#each group.nodes as node (node.id)}
+              <div class="card flex items-center gap-3 p-3.5">
+                <button
+                  class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                  onclick={() => openSheet(node, instanceOf(node.id) ?? null, false)}
+                  aria-label={`Configure ${node.name}`}
+                >
+                  <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-brand-500">
+                    <Plug class="size-4" />
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block truncate text-sm font-semibold">{node.name}</span>
+                    <span class="block truncate text-xs text-slate-400">
+                      {isEnabled(node.id) ? 'Enabled' : paramSummary(node)}
+                    </span>
+                  </span>
+                </button>
+                <Switch
+                  checked={isEnabled(node.id)}
+                  disabled={busyId === node.id}
+                  aria-label={`${isEnabled(node.id) ? 'Disable' : 'Enable'} ${node.name}`}
+                  onCheckedChange={(v: boolean) => onToggle(node, v)}
+                />
               </div>
-            {/if}
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-slate-400">Parameters</dt>
-              <dd>{Object.keys(inst.params ?? {}).length}</dd>
-            </div>
-          </dl>
-
-          {#if inst.note}<p class="text-xs text-slate-400">{inst.note}</p>{/if}
-
-          <div class="flex gap-2">
-            <button class="btn btn-ghost text-xs" onclick={() => openEdit(inst)} disabled={busy}>Edit</button>
-            <button class="btn btn-danger text-xs" onclick={() => remove(inst)} disabled={busy}>
-              <Trash2 class="size-3" /> Remove
-            </button>
+            {/each}
           </div>
         </section>
       {/each}
     </div>
-    <p class="text-xs text-slate-500">
-      The registry is a plain file under <code class="rounded bg-slate-700/40 px-1">
-        {view.directory}/registry.json
-      </code>. ctxforge stores no credentials — they stay in n8n.
-    </p>
   {/if}
 </div>
 
-<Dialog.Root bind:open={dialogOpen}>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Title>{editingId ? 'Edit integration' : 'Add an integration'}</Dialog.Title>
-    <Dialog.Description>
-      Pick an n8n integration, then record the workflow id it lives in and any parameters it uses.
-    </Dialog.Description>
-
-    {#if !pickNodeID}
-      <div class="relative">
-        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-        <input
-          class="field pl-8"
-          placeholder="Search n8n integrations"
-          bind:value={search}
-          aria-label="Search integrations"
-        />
-      </div>
-      <div class="max-h-72 space-y-1 overflow-y-auto">
-        {#each filtered as node (node.id)}
-          <button
-            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-slate-500/10"
-            onclick={() => (pickNodeID = node.id)}
-          >
-            <span class="truncate">{node.name}</span>
-            <span class="chip shrink-0 text-[0.65rem]">{node.category}</span>
-          </button>
-        {/each}
-        {#if filtered.length === 0}
-          <p class="p-2 text-sm text-slate-400">No integration matches “{search}”.</p>
-        {/if}
-      </div>
-    {:else}
-      <div class="space-y-3">
-        <div class="flex items-center gap-2">
-          <span class="chip">{nodeName(pickNodeID)}</span>
-          {#if nodeOf(pickNodeID)}
-            <a
-              class="inline-flex items-center gap-1 text-xs text-brand-500 hover:underline"
-              href={nodeOf(pickNodeID)!.docs}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Docs <ExternalLink class="size-3" />
-            </a>
-          {/if}
-          {#if !editingId}
-            <button class="btn btn-ghost ml-auto px-2 py-1 text-xs" onclick={() => (pickNodeID = '')}>Change</button>
-          {/if}
-        </div>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">n8n workflow id</span>
-          <input class="field font-mono" bind:value={workflowId} placeholder="e.g. 1712" />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">n8n base URL (optional)</span>
-          <input class="field" bind:value={baseUrl} placeholder="https://your-n8n.example.com" />
-        </label>
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs uppercase tracking-wide text-slate-400">Parameters</span>
-            <button class="btn btn-ghost cursor-pointer px-2 py-1 text-xs" onclick={addRow}>
-              <Plus class="size-3" /> Add parameter
-            </button>
+<Dialog.Root bind:open={sheetOpen}>
+  <Dialog.Content class="sheet">
+    {#if editing}
+      <div class="sheet-head">
+        <div class="sheet-icon"><Plug class="size-4" /></div>
+        <div class="min-w-0 flex-1">
+          <div class="sheet-title truncate">{editing.name}</div>
+          <div class="sheet-sub truncate">
+            {editing.category}{editing.params.length ? ` · ${paramSummary(editing)}` : ''}
           </div>
-          {#each rows as row (row.id)}
-            <div class="flex gap-2">
-              <input class="field" bind:value={row.k} placeholder="key" />
-              <input class="field" bind:value={row.v} placeholder="value" />
-              <button
-                class="btn btn-ghost px-2 py-1"
-                onclick={() => removeRow(rows.indexOf(row))}
-                aria-label="Remove parameter"
-              >
-                <Trash2 class="size-3.5" />
-              </button>
-            </div>
-          {/each}
-          {#if rows.length === 0}
-            <p class="text-xs text-slate-500">No parameters. Add any key/value the workflow needs.</p>
-          {/if}
         </div>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">Note (optional)</span>
+        <a class="sheet-x" href={editing.docs} target="_blank" rel="noreferrer" aria-label={`${editing.name} docs`}>
+          <ExternalLink class="size-4" />
+        </a>
+        <Dialog.Close>
+          {#snippet child({ props })}<button {...props} class="sheet-x" aria-label="Close">
+              <X class="size-4" />
+            </button>{/snippet}
+        </Dialog.Close>
+      </div>
+
+      <div class="sheet-body">
+        {#each editing.params as p (p.key)}
+          <label class="block">
+            <span class="sheet-label">
+              {p.label}{#if p.required}<span class="text-brand-500"> *</span>{/if}
+            </span>
+            {#if p.type === 'select'}
+              <select class="field" bind:value={form[p.key]}>
+                <option value="">—</option>
+                {#each p.options ?? [] as opt (opt)}
+                  <option value={opt}>{opt}</option>
+                {/each}
+              </select>
+            {:else if p.secret}
+              <div class="relative">
+                <input
+                  class="field pr-10 font-mono"
+                  type={revealed[p.key] ? 'text' : 'password'}
+                  autocomplete="off"
+                  placeholder={p.placeholder ?? ''}
+                  bind:value={form[p.key]}
+                />
+                <button
+                  type="button"
+                  class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:text-slate-200"
+                  aria-label={revealed[p.key] ? 'Hide value' : 'Show value'}
+                  onclick={() => (revealed[p.key] = !revealed[p.key])}
+                >
+                  {#if revealed[p.key]}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
+                </button>
+              </div>
+            {:else}
+              <input
+                class="field"
+                type={p.type === 'number' ? 'number' : p.type === 'url' ? 'url' : 'text'}
+                placeholder={p.placeholder ?? ''}
+                bind:value={form[p.key]}
+              />
+            {/if}
+            {#if p.help}<p class="mt-1 text-xs text-slate-500">{p.help}</p>{/if}
+          </label>
+        {/each}
+
+        {#if editing.params.length === 0}
+          <p class="text-sm text-slate-400">No fields to fill — just enable it.</p>
+        {/if}
+
+        <label class="block">
+          <span class="sheet-label">Note (optional)</span>
           <textarea class="field" rows="2" bind:value={note}></textarea>
         </label>
       </div>
-    {/if}
 
-    <footer class="flex justify-end gap-2">
-      <Dialog.Close>
-        {#snippet child({ props })}<button {...props} class="btn btn-ghost">Cancel</button>{/snippet}
-      </Dialog.Close>
-      {#if pickNodeID}
-        <button class="btn btn-primary" onclick={submit} disabled={busy}>
-          {busy ? 'Saving…' : editingId ? 'Save' : 'Add integration'}
+      <div class="sheet-foot">
+        {#if editingInst}
+          <button class="btn btn-danger" onclick={removeCurrent} disabled={saving}>
+            <Trash2 class="size-4" /> Remove
+          </button>
+        {/if}
+        <span class="flex-1"></span>
+        <Dialog.Close>
+          {#snippet child({ props })}<button {...props} class="btn btn-ghost">Cancel</button>{/snippet}
+        </Dialog.Close>
+        <button class="btn btn-primary" onclick={save} disabled={saving || missingRequired.length > 0}>
+          {saving ? 'Saving…' : enableOnSave ? 'Enable' : 'Save'}
         </button>
-      {/if}
-    </footer>
+      </div>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

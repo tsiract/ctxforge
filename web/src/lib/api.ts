@@ -171,15 +171,22 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  // Integrations are an add-driven catalog of n8n marketplace integrations:
-  // ctxforge implements no connector, it records the node, workflow id and
-  // parameters the user configured in n8n.
+  // Integrations are a catalog of n8n marketplace integrations: ctxforge
+  // implements no connector, it records which node is enabled and the
+  // parameters its node needs. The workflow id and the shared n8n base URL are
+  // managed by ctxforge, so they are never part of the request.
   n8n: () => request<N8nView>('/api/integrations/n8n'),
   addN8n: (payload: N8nAddRequest) =>
     request<{ instances: N8nView['instances'] }>('/api/integrations/n8n', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(payload)
+    }),
+  toggleN8n: (id: string, enabled: boolean) =>
+    request<{ instances: N8nView['instances'] }>(`/api/integrations/n8n/${encodeURIComponent(id)}/toggle`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ enabled })
     }),
   removeN8n: (id: string) =>
     request<{ instances: N8nView['instances'] }>(`/api/integrations/n8n/${encodeURIComponent(id)}`, {

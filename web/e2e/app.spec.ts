@@ -280,65 +280,74 @@ test.describe('Rewrite route', () => {
 })
 
 test.describe('Integrations route', () => {
-  test('renders heading and the Add button', async ({ page }) => {
+  test('renders heading and the search field', async ({ page }) => {
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Add integration' }).first()).toBeVisible()
+    await expect(page.getByLabel('Search services')).toBeVisible()
   })
 
-  test('add dialog lists n8n marketplace integrations and is searchable', async ({ page }) => {
+  test('search filters the catalog and shows an empty message', async ({ page }) => {
     await page.goto('/integrations')
-    await page.getByRole('button', { name: 'Add integration' }).first().click()
-    await expect(page.getByRole('heading', { name: 'Add an integration' })).toBeVisible()
-    const search = page.getByLabel('Search integrations')
-    await expect(search).toBeVisible()
+    const search = page.getByLabel('Search services')
     await search.fill('slack')
-    await expect(page.getByRole('button', { name: /^Slack/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Configure Slack' })).toBeVisible()
     // A non-matching term shows the empty message instead of a stale list.
     await search.fill('zzz-nothing')
-    await expect(page.getByText(/No integration matches/)).toBeVisible()
+    await expect(page.getByText(/No service matches/)).toBeVisible()
   })
 
-  test('adds an integration with its n8n workflow id, then removes it', async ({ page }) => {
+  test('enables a service from its typed fields, then removes it', async ({ page }) => {
     await page.goto('/integrations')
-    await page.getByRole('button', { name: 'Add integration' }).first().click()
-    await page.getByLabel('Search integrations').fill('slack')
-    await page.getByRole('button', { name: /^Slack/ }).click()
-    await page.getByPlaceholder('e.g. 1712').fill('wf-e2e-1')
-    await page.getByRole('button', { name: 'Add integration' }).last().click()
-
-    // The configured instance shows the workflow id it captured.
-    await expect(page.getByText('wf-e2e-1')).toBeVisible()
+    // Flipping the switch on a never-configured service opens its parameter
+    // sheet first; the node's own fields are asked for, never a workflow id or
+    // a base URL.
+    await page.getByRole('switch', { name: 'Enable Slack' }).click()
+    await page.getByPlaceholder('xoxb-…').fill('xoxb-e2e')
+    await page.getByRole('button', { name: 'Enable', exact: true }).click()
+    await expect(page.getByRole('switch', { name: 'Disable Slack' })).toBeVisible()
 
     // Remove cleans up so the shared project registry is left empty.
-    await page.getByRole('button', { name: 'Remove' }).first().click()
-    await expect(page.getByText('wf-e2e-1')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Configure Slack' }).click()
+    await page.getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByRole('switch', { name: 'Enable Slack' })).toBeVisible()
   })
 })
 
 test.describe('Integrations n8n API', () => {
-  test('GET /api/integrations/n8n serves the catalog', async ({ request }) => {
+  test('GET /api/integrations/n8n serves the catalog and the shared URL', async ({ request }) => {
     const res = await request.get('/api/integrations/n8n')
     expect(res.ok()).toBeTruthy()
     const body = await res.json()
     expect(Array.isArray(body.catalog)).toBeTruthy()
     expect(body.catalog.length).toBeGreaterThan(0)
     expect(typeof body.directory).toBe('string')
+    expect(typeof body.n8nUrl).toBe('string')
   })
 
   test('POST then DELETE /api/integrations/n8n round-trips an instance', async ({ request }) => {
     const add = await request.post('/api/integrations/n8n', {
-      data: { node: 'slack', workflowId: 'wf-e2e-api', params: { channel: '#ops' } }
+      data: { node: 'slack', enabled: true, params: { channel: '#ops' } }
     })
     expect(add.ok()).toBeTruthy()
     const added = await add.json()
-    const mine = added.instances.find((i: { workflowId: string }) => i.workflowId === 'wf-e2e-api')
+    const mine = added.instances.find((i: { node: string }) => i.node === 'slack')
     expect(mine).toBeTruthy()
+    // ctxforge derives the id and the workflow id; the request carries neither.
+    expect(mine.id).toBe('slack')
+    expect(mine.workflowId).toBe('ctxforge-slack')
 
-    const del = await request.delete(`/api/integrations/n8n/${mine.id}`)
+    // Toggling keeps the stored parameters.
+    const off = await request.post('/api/integrations/n8n/slack/toggle', { data: { enabled: false } })
+    expect(off.ok()).toBeTruthy()
+    const toggled = await off.json()
+    const still = toggled.instances.find((i: { node: string }) => i.node === 'slack')
+    expect(still.enabled).toBe(false)
+    expect(still.params.channel).toBe('#ops')
+
+    const del = await request.delete('/api/integrations/n8n/slack')
     expect(del.ok()).toBeTruthy()
     const gone = await del.json()
-    expect(gone.instances.some((i: { id: string }) => i.id === mine.id)).toBeFalsy()
+    expect(gone.instances.some((i: { id: string }) => i.id === 'slack')).toBeFalsy()
   })
 
   test('POST /api/integrations/n8n rejects an unknown node', async ({ request }) => {
@@ -620,6 +629,12 @@ test.describe('Settings route', () => {
     await expect(page.getByRole('button', { name: 'Save settings' }).first()).toBeVisible()
   })
 
+  test('Automation (n8n) section has the shared base URL field', async ({ page }) => {
+    await page.goto('/settings')
+    await expect(page.getByText('Automation (n8n)', { exact: true })).toBeVisible()
+    await expect(page.getByPlaceholder('http://localhost:5678')).toBeVisible()
+  })
+
   test('Image OCR section exists', async ({ page }) => {
     await page.goto('/settings')
     await expect(page.getByText('Image OCR', { exact: true })).toBeVisible()
@@ -863,6 +878,26 @@ test.describe('Settings mutation via API', () => {
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.ocrEngine).toBe('plain')
+  })
+
+  test('POST /api/settings stores the shared n8n base URL', async ({ request }) => {
+    const res = await request.post('/api/settings', {
+      data: {
+        llmUrl: '',
+        embeddingModel: '',
+        chatModel: '',
+        ocrModel: '',
+        ocrEngine: 'plain',
+        n8nUrl: 'http://n8n.test:5678'
+      }
+    })
+    expect(res.status()).toBe(200)
+    const body = await res.json()
+    expect(body.n8nUrl).toBe('http://n8n.test:5678')
+    // Reset so the shared setting used by the Integrations page is the default.
+    await request.post('/api/settings', {
+      data: { llmUrl: '', embeddingModel: '', chatModel: '', ocrModel: '', ocrEngine: 'plain', n8nUrl: '' }
+    })
   })
 })
 

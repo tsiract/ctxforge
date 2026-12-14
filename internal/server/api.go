@@ -125,6 +125,10 @@ func (s *Server) cloudOCR() rag.CloudOCRConfig {
 	}
 }
 
+// n8nURL returns the shared n8n base URL every integration runs against. It is
+// set once in Settings, so the Integrations page never asks per integration.
+func (s *Server) n8nURL() string { return s.setting("n8nUrl", "http://localhost:5678") }
+
 func (s *Server) embeddingModel() string { return s.setting("embeddingModel", "nomic-embed-text") }
 func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava") }
 func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
@@ -139,6 +143,7 @@ type settingsPayload struct {
 	OCRCloudURL    string `json:"ocrCloudUrl"`
 	OCRCloudKey    string `json:"ocrCloudKey"`
 	OCRCloudModel  string `json:"ocrCloudModel"`
+	N8nURL         string `json:"n8nUrl"`
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +154,7 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 		"chatModel":      s.setting("chatModel", ""),
 		"ocrModel":       s.ocrModel(),
 		"ocrEngine":      s.ocrEngine(),
+		"n8nUrl":         s.n8nURL(),
 		"plainOcrReady":  rag.OCRPlainAvailable(),
 		"plainOcrNote":   rag.PlainOCRWarning,
 		"cloudOcrReady":  cloud.Configured(),
@@ -177,6 +183,10 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
 	default:
 		body.OCREngine = "plain"
 	}
+	n8nURL := strings.TrimSpace(body.N8nURL)
+	if n8nURL == "" {
+		n8nURL = "http://localhost:5678"
+	}
 	for k, v := range map[string]string{
 		"llmUrl":         llmURL,
 		"embeddingModel": strings.TrimSpace(body.EmbeddingModel),
@@ -185,6 +195,7 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
 		"ocrEngine":      body.OCREngine,
 		"ocrCloudUrl":    strings.TrimSpace(body.OCRCloudURL),
 		"ocrCloudModel":  strings.TrimSpace(body.OCRCloudModel),
+		"n8nUrl":         n8nURL,
 	} {
 		if err := s.store.SetKV(k, v); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)

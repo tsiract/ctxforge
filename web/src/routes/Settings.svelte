@@ -6,7 +6,7 @@
 
   type SettingsForm = Pick<
     Settings,
-    'llmUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel' | 'ocrCloudUrl' | 'ocrCloudModel'
+    'llmUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel' | 'ocrCloudUrl' | 'ocrCloudModel' | 'n8nUrl'
   >
   type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote' | 'cloudOcrReady' | 'hasOcrCloudKey'>
 
@@ -17,7 +17,8 @@
     ocrEngine: 'plain',
     ocrModel: '',
     ocrCloudUrl: '',
-    ocrCloudModel: ''
+    ocrCloudModel: '',
+    n8nUrl: ''
   })
   let meta = $state<OcrMeta>({
     plainOcrReady: true,
@@ -51,7 +52,8 @@
         ocrEngine: s.ocrEngine ?? 'plain',
         ocrModel: s.ocrModel ?? '',
         ocrCloudUrl: s.ocrCloudUrl ?? '',
-        ocrCloudModel: s.ocrCloudModel ?? ''
+        ocrCloudModel: s.ocrCloudModel ?? '',
+        n8nUrl: s.n8nUrl ?? ''
       }
       meta = metaOf(s)
       app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
@@ -105,6 +107,23 @@
         <span class="text-xs uppercase tracking-wide text-slate-400">Default chat model</span>
         <input class="field" bind:value={form.chatModel} placeholder="llama3.1" />
         <span class="text-xs text-slate-400">Queued answers are submitted to this model.</span>
+      </label>
+      <button class="btn btn-primary" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
+    </section>
+
+    <section class="card max-w-2xl space-y-4 p-5">
+      <div class="flex items-center gap-2">
+        <h2 class="font-semibold">Automation (n8n)</h2>
+        <InfoTooltip
+          text="The n8n base URL every integration on the Integrations page runs against. ctxforge generates the per-service workflow id for you and stores no n8n credentials."
+        />
+      </div>
+      <label class="block space-y-1">
+        <span class="text-xs uppercase tracking-wide text-slate-400">n8n base URL</span>
+        <input class="field" bind:value={form.n8nUrl} placeholder="http://localhost:5678" />
+        <span class="text-xs text-slate-400">
+          Where your own n8n runs. Integrations point here; no secrets live in ctxforge.
+        </span>
       </label>
       <button class="btn btn-primary" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
     </section>

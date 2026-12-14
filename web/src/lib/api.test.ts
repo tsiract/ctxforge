@@ -204,13 +204,27 @@ describe('api.n8n', () => {
     expect(view.catalog[0].id).toBe('slack')
   })
 
-  it('adds an integration with its workflow id', async () => {
+  it('adds an integration with enabled + params (the workflow id and URL are managed)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
-    await api.addN8n({ node: 'slack', workflowId: 'wf-1' })
+    await api.addN8n({ node: 'slack', enabled: true, params: { channel: '#ops' } })
     const [path, opts] = fetchMock.mock.calls[0]
     expect(path).toBe('/api/integrations/n8n')
     expect(opts.method).toBe('POST')
-    expect(JSON.parse(opts.body).workflowId).toBe('wf-1')
+    const body = JSON.parse(opts.body)
+    expect(body.node).toBe('slack')
+    expect(body.enabled).toBe(true)
+    expect(body.params.channel).toBe('#ops')
+    expect(body.workflowId).toBeUndefined()
+    expect(body.baseUrl).toBeUndefined()
+  })
+
+  it('toggles an integration', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
+    await api.toggleN8n('slack', false)
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/integrations/n8n/slack/toggle')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).enabled).toBe(false)
   })
 
   it('removes an integration by id', async () => {

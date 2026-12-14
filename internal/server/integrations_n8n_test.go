@@ -7,27 +7,30 @@ import (
 	"github.com/tsiract/ctxforge/internal/integrations"
 )
 
-// TestN8nIntegrationLifecycle covers the add-driven Integrations API end to end:
-// the catalog is served, an integration is added with its n8n workflow id and
-// parameters, edited in place, and removed — each mutation writing an audit
-// event.
+// TestN8nIntegrationLifecycle covers the Integrations API end to end: the
+// catalog is served, a node is enabled with its parameters (the workflow id is
+// derived and the base URL is shared), toggled off while keeping its params,
+// and removed — each mutation writing an audit event.
 func TestN8nIntegrationLifecycle(t *testing.T) {
 	root := t.TempDir()
 	srv := newTestServer(t, root, "127.0.0.1:7717", "")
 
-	// The catalog is always present, even before anything is added.
+	// The catalog is always present, even before anything is enabled.
 	rec := serve(srv, http.MethodGet, "/api/integrations/n8n", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get status %d: %s", rec.Code, rec.Body.String())
 	}
 	var view struct {
 		Catalog []struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			Category string `json:"category"`
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Params []struct {
+				Key string `json:"key"`
+			} `json:"params"`
 		} `json:"catalog"`
 		Instances []integrations.Instance `json:"instances"`
 		Directory string                  `json:"directory"`
+		N8nURL    string                  `json:"n8nUrl"`
 	}
 	decodeJSON(t, rec, &view)
 	if len(view.Catalog) != len(integrations.Catalog()) {
@@ -39,31 +42,46 @@ func TestN8nIntegrationLifecycle(t *testing.T) {
 	if view.Directory == "" {
 		t.Fatal("directory should be reported so the UI can point at registry.json")
 	}
+	if view.N8nURL == "" {
+		t.Fatal("the shared n8n base URL should be reported")
+	}
+	// The catalog carries typed parameters so the UI renders real fields.
+	found := false
+	for _, n := range view.Catalog {
+		if n.ID == "postgres" && len(n.Params) > 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("catalog should carry per-service parameters (e.g. postgres)")
+	}
 
-	// Add: the workflow id and parameters are captured.
+	// Enable: the workflow id is derived, the params are captured.
 	rec = serve(srv, http.MethodPost, "/api/integrations/n8n",
-		`{"node":"slack","workflowId":"wf-42","params":{"channel":"#ops"}}`)
+		`{"node":"slack","enabled":true,"params":{"channel":"#ops"}}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("add status %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("enable status %d: %s", rec.Code, rec.Body.String())
 	}
 	var added struct {
 		Instances []integrations.Instance `json:"instances"`
 	}
 	decodeJSON(t, rec, &added)
-	if len(added.Instances) != 1 || added.Instances[0].WorkflowID != "wf-42" {
-		t.Fatalf("unexpected add result: %+v", added.Instances)
+	if len(added.Instances) != 1 || added.Instances[0].WorkflowID != "ctxforge-slack" || !added.Instances[0].Enabled {
+		t.Fatalf("unexpected enable result: %+v", added.Instances)
 	}
 	id := added.Instances[0].ID
+	if id != "slack" {
+		t.Fatalf("instance id = %q, want the node id", id)
+	}
 
-	// Edit in place: same id, new workflow id.
-	rec = serve(srv, http.MethodPost, "/api/integrations/n8n",
-		`{"id":"`+id+`","node":"slack","workflowId":"wf-99"}`)
+	// Toggle off keeps the parameters and only flips the flag.
+	rec = serve(srv, http.MethodPost, "/api/integrations/n8n/"+id+"/toggle", `{"enabled":false}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("edit status %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("toggle status %d: %s", rec.Code, rec.Body.String())
 	}
 	decodeJSON(t, rec, &added)
-	if len(added.Instances) != 1 || added.Instances[0].WorkflowID != "wf-99" {
-		t.Fatalf("edit did not update in place: %+v", added.Instances)
+	if added.Instances[0].Enabled || added.Instances[0].Params["channel"] != "#ops" {
+		t.Fatalf("toggle did not keep params: %+v", added.Instances)
 	}
 
 	// An unknown node is a 400.
@@ -73,6 +91,10 @@ func TestN8nIntegrationLifecycle(t *testing.T) {
 	// Malformed JSON is a 400.
 	if rec = serve(srv, http.MethodPost, "/api/integrations/n8n", `{not json`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed body = %d, want 400", rec.Code)
+	}
+	// Toggling an unknown instance is a 404.
+	if rec = serve(srv, http.MethodPost, "/api/integrations/n8n/nope/toggle", `{"enabled":true}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("toggle unknown = %d, want 404", rec.Code)
 	}
 
 	// Remove, then removing again is a 404.

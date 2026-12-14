@@ -211,10 +211,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/integrations/{kind}/verify", s.protected(s.handleIntegrationVerify))
 	mux.HandleFunc("POST /api/integrations/{kind}/import", s.protected(s.handleIntegrationImport))
 
-	// n8n: an add-driven catalog of marketplace integrations. ctxforge records
-	// which node, workflow id and parameters the user configured in n8n.
+	// n8n: a catalog of marketplace integrations the user enables. ctxforge
+	// records which node is enabled and its parameters; the workflow id and the
+	// shared n8n base URL are managed for the user.
 	mux.HandleFunc("GET /api/integrations/n8n", s.protected(s.handleN8nGet))
 	mux.HandleFunc("POST /api/integrations/n8n", s.protected(s.handleN8nAdd))
+	mux.HandleFunc("POST /api/integrations/n8n/{id}/toggle", s.protected(s.handleN8nToggle))
 	mux.HandleFunc("DELETE /api/integrations/n8n/{id}", s.protected(s.handleN8nRemove))
 
 	// Inventory: the third-party services a project depends on, recorded as a

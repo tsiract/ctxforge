@@ -298,37 +298,40 @@
           <Card.Header>
             <div class="flex flex-wrap items-center gap-2">
               <Badge variant={verdictVariant}>{verdictLabel}</Badge>
-              {#if rec.verdict === 'rewrite' && rec.target}
-                <Card.Title class="text-base">
-                  <span class="capitalize">{rec.area}</span>: {rec.from}
-                  <span class="mx-1 text-muted-foreground">→</span>{rec.target.label}
-                </Card.Title>
-              {:else}
-                <Card.Title class="text-base">
-                  {rec.verdict === 'improvement' ? 'No rewrite needed' : 'Nothing to recommend yet'}
-                </Card.Title>
-              {/if}
+              <Card.Title class="text-base capitalize">
+                {rec.verdict === 'rewrite'
+                  ? rec.area
+                  : rec.verdict === 'improvement'
+                    ? 'No rewrite needed'
+                    : 'Nothing to recommend yet'}
+              </Card.Title>
+              <InfoTooltip text={rec.rationale} />
             </div>
-            <Card.Description>{rec.rationale}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4 pt-0">
             {#if rec.verdict === 'rewrite' && rec.target}
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span class="chip">{rec.from}</span>
                 <ArrowRight class="size-4 text-muted-foreground" />
                 <span class="chip chip-success">{rec.target.label}</span>
                 <span class="text-xs text-muted-foreground">
-                  {rec.target.language} · {rec.target.toolchain} · tier {rec.target.level}
+                  tier {rec.target.level} · {rec.target.language} · {rec.target.toolchain}
                 </span>
+                {#if rec.target.tradeoffs.length}
+                  <InfoTooltip text={'Tradeoffs — ' + rec.target.tradeoffs.join(' · ')} />
+                {/if}
               </div>
-              <div class="flex flex-wrap gap-2">
-                {#each rec.target.strengths as str (str)}<Badge variant="outline">{str}</Badge>{/each}
-              </div>
+              <ul class="grid gap-2 sm:grid-cols-2">
+                {#each rec.target.strengths as str (str)}
+                  <li class="flex items-start gap-2 text-sm">
+                    <CircleCheck class="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                    <span>{str}</span>
+                  </li>
+                {/each}
+              </ul>
               <div class="flex flex-wrap items-center gap-2">
                 {#if onBoard.has(rec.target.id)}
-                  <Badge variant="success">
-                    <CircleCheck class="size-3.5" /> On the board
-                  </Badge>
+                  <Badge variant="success"><CircleCheck class="size-3.5" /> On the board</Badge>
                 {:else}
                   <Button size="sm" onclick={() => addCard(rec.target!.id)} disabled={busy === 'add:' + rec.target.id}>
                     {busy === 'add:' + rec.target.id ? 'Planning…' : 'Plan this rewrite'}
@@ -339,21 +342,13 @@
                   docs
                 </a>
               </div>
-              <details class="text-xs text-muted-foreground">
-                <summary class="cursor-pointer select-none">Tradeoffs</summary>
-                <ul class="mt-2 list-disc space-y-1 pl-4">
-                  {#each rec.target.tradeoffs as tr (tr)}<li>{tr}</li>{/each}
-                </ul>
-              </details>
             {:else if rec.verdict === 'improvement'}
               <ul class="space-y-2">
                 {#each rec.improvements as imp (imp.title)}
-                  <li class="flex items-start gap-3 rounded-lg border border-border p-3">
-                    <Sparkles class="mt-0.5 size-4 shrink-0 text-primary" />
-                    <div class="min-w-0 flex-1">
-                      <div class="font-medium">{imp.title}</div>
-                      <div class="text-xs text-muted-foreground">{imp.detail}</div>
-                    </div>
+                  <li class="flex items-center gap-3 rounded-lg border border-border p-3">
+                    <Sparkles class="size-4 shrink-0 text-primary" />
+                    <span class="min-w-0 flex-1 font-medium">{imp.title}</span>
+                    <InfoTooltip text={imp.detail} />
                     {#if imp.target}
                       {#if onBoard.has(imp.target.id)}
                         <Badge variant="success">On the board</Badge>
@@ -383,8 +378,10 @@
         <!-- Detected stack -->
         <Card.Root>
           <Card.Header>
-            <Card.Title class="text-base">Detected stack</Card.Title>
-            <Card.Description>What extraction recognized, by area.</Card.Description>
+            <div class="flex items-center gap-2">
+              <Card.Title class="text-base">Detected stack</Card.Title>
+              <InfoTooltip text="What extraction recognized, by area." />
+            </div>
           </Card.Header>
           <Card.Content class="flex flex-wrap gap-2 pt-0">
             {#if data.suggestion.source.length}
@@ -402,27 +399,25 @@
         {#if (data.inventory ?? []).some((e) => e.note || e.replacement)}
           <Card.Root>
             <Card.Header>
-              <Card.Title class="text-base">Service decisions</Card.Title>
-              <Card.Description>
-                Third-party services and the replacement you chose — honoured by the hand-off brief.
-              </Card.Description>
+              <div class="flex items-center gap-2">
+                <Card.Title class="text-base">Service decisions</Card.Title>
+                <InfoTooltip
+                  text="Third-party services and the replacement you chose — honoured by the hand-off brief."
+                />
+                <Link href="/inventory" class="ml-auto text-xs text-brand-500 hover:underline">Manage</Link>
+              </div>
             </Card.Header>
             <Card.Content class="space-y-2 pt-0">
               {#each (data.inventory ?? []).filter((e) => e.note || e.replacement) as e (e.id)}
-                <div class="rounded-lg border border-border p-3 text-sm">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-medium">{e.service}</span>
-                    {#if e.replacement}
-                      <ArrowRight class="size-3.5 text-muted-foreground" />
-                      <span>{e.replacement}</span>
-                    {/if}
-                  </div>
-                  {#if e.note}<p class="mt-1 text-xs text-muted-foreground">{e.note}</p>{/if}
+                <div class="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3 text-sm">
+                  <span class="font-medium">{e.service}</span>
+                  {#if e.replacement}
+                    <ArrowRight class="size-3.5 text-muted-foreground" />
+                    <span>{e.replacement}</span>
+                  {/if}
+                  {#if e.note}<InfoTooltip text={e.note} />{/if}
                 </div>
               {/each}
-              <Link href="/inventory" class="inline-block text-xs text-brand-500 hover:underline">
-                Manage in Inventory
-              </Link>
             </Card.Content>
           </Card.Root>
         {/if}
@@ -433,20 +428,18 @@
             <summary class="cursor-pointer select-none px-4 py-3 text-sm font-medium">
               Browse {rec.alternatives.length} other target{rec.alternatives.length === 1 ? '' : 's'}
             </summary>
-            <div class="grid gap-3 p-4 pt-0 md:grid-cols-2">
+            <ul class="divide-y divide-border border-t border-border">
               {#each rec.alternatives as o (o.target.id)}
-                <div class="flex flex-col gap-2 rounded-lg border border-border p-4">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-medium">{o.target.label}</span>
-                    <Badge variant={o.upgrade ? 'success' : 'outline'}>
-                      {o.upgrade ? 'upgrade' : 'adds ' + o.target.area}
-                    </Badge>
-                  </div>
-                  <div class="text-xs text-muted-foreground">
-                    <span class="capitalize">{o.target.area}</span> · {o.target.language} · tier {o.target.level}
-                  </div>
-                  <p class="text-xs text-muted-foreground">{o.reason}</p>
-                  <div class="mt-auto flex items-center gap-2">
+                <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
+                  <span class="font-medium">{o.target.label}</span>
+                  <Badge variant={o.upgrade ? 'success' : 'outline'}>
+                    {o.upgrade ? 'upgrade' : 'adds ' + o.target.area}
+                  </Badge>
+                  <span class="text-xs text-muted-foreground capitalize">
+                    {o.target.area} · {o.target.language} · tier {o.target.level}
+                  </span>
+                  <InfoTooltip text={o.reason} />
+                  <div class="ml-auto flex items-center gap-2">
                     {#if onBoard.has(o.target.id)}
                       <Badge variant="success">On the board</Badge>
                     {:else}
@@ -463,9 +456,9 @@
                       docs
                     </a>
                   </div>
-                </div>
+                </li>
               {/each}
-            </div>
+            </ul>
           </details>
         {/if}
 
@@ -475,9 +468,13 @@
             <summary class="cursor-pointer select-none px-4 py-3 text-sm font-medium">
               Not offered ({data.suggestion.blocked.length}) — already met or beaten
             </summary>
-            <ul class="space-y-1 px-4 pb-4 text-xs text-muted-foreground">
+            <ul class="divide-y divide-border border-t border-border">
               {#each data.suggestion.blocked as b (b.target.id)}
-                <li><strong class="text-foreground">{b.target.label}</strong> — {b.reason}</li>
+                <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+                  <Badge variant="outline">{b.target.label}</Badge>
+                  <span class="text-xs text-muted-foreground capitalize">{b.target.area} · tier {b.target.level}</span>
+                  <InfoTooltip text={b.reason} />
+                </li>
               {/each}
             </ul>
           </details>

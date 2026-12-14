@@ -33,6 +33,8 @@ export interface Settings {
   chatModel: string
   ocrModel: string
   ocrEngine: string
+  /** The shared n8n base URL every integration runs against. */
+  n8nUrl: string
   plainOcrReady: boolean
   plainOcrNote: string
   cloudOcrReady: boolean
@@ -197,38 +199,54 @@ export interface ImportRequest {
   scope?: Scope
 }
 
-/** One n8n marketplace integration in the add-catalog. */
+/** One typed field an n8n catalog node needs. */
+export interface N8nParam {
+  key: string
+  label: string
+  type: string
+  required?: boolean
+  secret?: boolean
+  placeholder?: string
+  options?: string[]
+  help?: string
+}
+
+/** One n8n marketplace integration in the catalog. */
 export interface N8nNode {
   id: string
   name: string
   category: string
   docs: string
+  params: N8nParam[]
 }
 
-/** One configured n8n integration: a catalog node, its workflow id and params. */
+/**
+ * One configured n8n integration: a catalog node, whether it is enabled, and the
+ * parameters its node needs. The workflow id and the shared n8n base URL are
+ * managed by ctxforge, so neither is part of the request.
+ */
 export interface N8nInstance {
   id: string
   node: string
   workflowId: string
-  baseUrl?: string
+  enabled: boolean
   params?: Record<string, string>
   note?: string
   addedAt?: string
 }
 
-/** GET /api/integrations/n8n — the catalog plus the project's added instances. */
+/** GET /api/integrations/n8n — the catalog, the project's instances, the URL. */
 export interface N8nView {
   catalog: N8nNode[]
   instances: N8nInstance[]
   directory: string
+  n8nUrl: string
 }
 
-/** The body of POST /api/integrations/n8n (add when id is blank, else update). */
+/** The body of POST /api/integrations/n8n (one configuration per node). */
 export interface N8nAddRequest {
-  id?: string
   node: string
-  workflowId?: string
-  baseUrl?: string
+  enabled: boolean
   params?: Record<string, string>
   note?: string
 }
