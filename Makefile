@@ -57,11 +57,12 @@ install:
 #   make dev                       # backend + live-reload UI for ctxforge itself
 #   make dev PROJECT=/path/to/app  # develop the UI against another project
 #
-# `dev` always stops a previously interrupted run first (`make kill`), then
-# starts the services the served project needs: when its ctxforge.config.json
-# enables qdrant, docker compose brings Qdrant up; otherwise only the backend
-# and the Vite UI start.
-dev: kill
+# `dev` always stops a previously interrupted run first (`make kill PROJECT=...`,
+# which reclaims that project's ports), then starts the services the served
+# project needs: when its ctxforge.config.json enables qdrant, docker compose
+# brings Qdrant up; otherwise only the backend and the Vite UI start.
+dev:
+	@sh scripts/kill.sh $(PROJECT)
 	@sh scripts/dev.sh $(PROJECT)
 
 # Run a ctxforge command straight from source, exactly like the built binary:
@@ -70,11 +71,16 @@ dev: kill
 ctxforge:
 	$(GO) run ./cmd/ctxforge $(ARGS)
 
-# Stop only the processes this development workflow started: the air watcher,
-# the ctxforge dev binary, the Vite dev server and the project's Qdrant
-# container. It never touches an unrelated process on a similar port.
+# Reclaim the ports this development workflow binds — the API, Web and e2e ports
+# from the served project's ctxforge.config.json — so an interrupted `make dev`,
+# `make e2e` or `ctxforge serve` can start again without a "port already in use"
+# error. It is port-scoped, but never touches Docker or the Qdrant container:
+# Docker's port forwarders and Qdrant are left running, and it never runs
+# `docker compose down`. Pass PROJECT= to target another project's ports.
+#   make kill                      # free ctxforge's own ports
+#   make kill PROJECT=/path/to/app # free another project's ports
 kill:
-	@sh scripts/kill.sh
+	@sh scripts/kill.sh $(PROJECT)
 
 # Start / stop the local Qdrant from docker-compose.yml (persistent storage
 # under .qdrant/, gitignored). Qdrant is optional: with "qdrant": {"enabled":

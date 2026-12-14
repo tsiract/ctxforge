@@ -11,7 +11,7 @@ Context Forge has two parts.
 
 The skill works for any language and platform. It has one entry file, nineteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
-Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, or inspecting a running Unity, Unreal, Godot or Qt app, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
+Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, inspecting a running Unity, Unreal, Godot or Qt app, or finding duplicated and dead code, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
 ## Install
 
@@ -70,7 +70,7 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
 | `ctxforge agents detect` | Offline evidence of installed AI clients |
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
-| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub, Unity, Unreal, Godot, Qt) as JSON |
+| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub, Unity, Unreal, Godot, Qt, Fallow, jscpd) as JSON |
 | `ctxforge skills inspect rea` | One option's purpose, install step, endpoint, documentation and limitations |
 | `ctxforge skills suggest` | Which external option fits this project, with the evidence that recommended it |
 
@@ -205,6 +205,18 @@ make dev                                  # backend + live-reload UI for ctxforg
 make dev PROJECT=/path/to/app             # develop the UI against another project
 CTXFORGE_API_PORT=8080 make dev           # use another backend port for one run
 make ctxforge ARGS="serve --port 8080"    # run the CLI from source, like the binary
+```
+
+If a run was interrupted and left a port busy, `make kill` reclaims it: it stops
+whatever listens on the served project's API, Vite and e2e ports. It is
+deliberately narrow — it never stops Docker and never touches the Qdrant
+container, so Docker's port forwarders and the vector database keep running
+(stopping Qdrant is `make qdrant-down`, its own command). `make dev` runs
+`make kill` first, so a fresh `make dev` always starts clean.
+
+```sh
+make kill                                 # reclaim ctxforge's own dev ports
+make kill PROJECT=/path/to/app            # reclaim another project's dev ports
 ```
 
 ### One local config: `ctxforge.config.json` and `ctxforge.env`
@@ -452,17 +464,17 @@ These tools are **not** repository folders. The tool has no way to read them, an
 
 **What it gives you.** The skill does not *find* a Figma file by itself. It tells the AI where to look, what each source can prove, and how to record it so another team can use it. A tracker and a wiki give intent and wording. Only the code gives observed behavior.
 
-## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub, engines)
+## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub, engines, duplicate detection)
 
 Context Forge ships **one** skill. For a capability that is not context creation
 — reading a source-less artifact, porting an app to Rust, a Figma design, a
-live Jira, Confluence or GitHub project, or inspecting a running Unity, Unreal,
-Godot or Qt app — it points the AI at a **third-party skill or MCP server** you
-install and authorize, instead of adding another Context Forge command. That
-keeps Context Forge small and lets you swap an option without waiting for it to
-catch up.
+live Jira, Confluence or GitHub project, inspecting a running Unity, Unreal,
+Godot or Qt app, or finding duplicated and dead code — it points the AI at a
+**third-party skill or MCP server** you install and authorize, instead of adding
+another Context Forge command. That keeps Context Forge small and lets you swap
+an option without waiting for it to catch up.
 
-**The catalog.** `ctxforge skills list` prints nine recommended options:
+**The catalog.** `ctxforge skills list` prints eleven recommended options:
 
 | Id | Option | Kind | Recommended when |
 | --- | --- | --- | --- |
@@ -475,6 +487,8 @@ catch up.
 | `unreal` | Unreal MCP (Epic Games) | MCP | an **Unreal Engine** project must be inspected or driven in the editor |
 | `godot` | Godot MCP | MCP | a **Godot** project must be run or inspected |
 | `qt` | Sonde (Qt application MCP) | skill + MCP | a running **Qt** application must be inspected |
+| `fallow` | Fallow | skill + MCP | a **TypeScript or JavaScript** project must be read for duplicated or dead code, import cycles, complexity or weak tests |
+| `jscpd` | jscpd | skill + MCP | duplicated or near-duplicate code must be found in a project of any of **224 languages** (the general fallback when Fallow's JS/TS scope does not fit) |
 
 **AI steps.**
 1. Run `ctxforge skills suggest`. It runs `extract`, matches the facts against
