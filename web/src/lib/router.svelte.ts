@@ -13,7 +13,12 @@ class Router {
     // A history move must always refetch: beginView() cancels the previous
     // view's requests and clearRequestCache() drops the remembered reads, so
     // back/forward re-renders from the server rather than replaying a snapshot.
+    // A popstate with no location change is not a move: browsers (notably on
+    // mobile) fire one on restore. Tearing the view down then would abort the
+    // live page's in-flight reads, and an aborted read never settles — leaving
+    // the page stuck loading. So only react when the location actually changed.
     window.addEventListener('popstate', () => {
+      if (window.location.pathname + window.location.search === this.full()) return
       app.beginView()
       clearRequestCache()
       this.sync()

@@ -273,6 +273,13 @@ body {
   cursor: not-allowed;
 }
 
+/* A field with a leading icon: the icon is absolutely positioned inside the
+ * field's box, so the text must start past it. This is its own class because
+ * `.field`'s unlayered padding beats a Tailwind `pl-*` utility. */
+.field-icon {
+  padding-left: 2.25rem;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

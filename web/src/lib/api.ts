@@ -73,36 +73,41 @@ async function request<T = unknown>(path: string, options: RequestInit = {}): Pr
     // signal and keeps the header loading bar up until it settles.
     app.loading++
     try {
-      let res: Response
-      try {
-        res = await fetch(path, { credentials: 'same-origin', signal: app.signal, ...options })
-      } catch (e) {
-        // A navigation aborted this request. The view that wanted the data is
-        // gone, so resolve to a promise that never settles rather than
-        // surfacing a spurious error toast for work nobody is waiting on.
-        if ((e as Error)?.name === 'AbortError') {
-          // Never leave a cancelled read memoized, or a later visit to the same
-          // path would await a promise that can no longer resolve.
+      // A view change cancels the reads of the view it replaced. A GET is
+      // idempotent, so re-issue it once against the new view's signal: a caller
+      // that is still mounted then still resolves, instead of waiting forever on
+      // a promise that can no longer settle. If it aborts again the view is truly
+      // gone, so hand back a promise that never settles (no spurious error).
+      for (let attempt = 0; ; attempt++) {
+        let res: Response
+        try {
+          res = await fetch(path, { credentials: 'same-origin', signal: app.signal, ...options })
+        } catch (e) {
+          if ((e as Error)?.name !== 'AbortError') throw e
+          // A GET re-issued against the new view's signal keeps its memo (the
+          // promise now settles). A write or a read that gives up must not be
+          // remembered, or a later visit would await a promise that never
+          // resolves.
+          if (method === 'GET' && attempt === 0 && !app.signal.aborted) continue
           readCache.delete(path)
           return new Promise<never>(() => {})
         }
-        throw e
-      }
-      const text = await res.text()
-      let body: unknown = null
-      if (text) {
-        try {
-          body = JSON.parse(text)
-        } catch {
-          body = text
+        const text = await res.text()
+        let body: unknown = null
+        if (text) {
+          try {
+            body = JSON.parse(text)
+          } catch {
+            body = text
+          }
         }
+        if (!res.ok) {
+          const message =
+            body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
+          throw new ApiError(message, res.status)
+        }
+        return body as T
       }
-      if (!res.ok) {
-        const message =
-          body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
-        throw new ApiError(message, res.status)
-      }
-      return body as T
     } finally {
       app.loading = Math.max(0, app.loading - 1)
     }

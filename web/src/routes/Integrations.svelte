@@ -171,7 +171,7 @@
   <div class="flex flex-wrap items-center gap-2">
     <div class="relative min-w-56 flex-1">
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-      <input class="field pl-8" placeholder="Search services" bind:value={search} aria-label="Search services" />
+      <input class="field field-icon" placeholder="Search services" bind:value={search} aria-label="Search services" />
     </div>
     <button
       class={enabledOnly ? 'chip chip-success cursor-pointer' : 'chip cursor-pointer'}

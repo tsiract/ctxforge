@@ -108,7 +108,6 @@
         <input class="field" bind:value={form.chatModel} placeholder="llama3.1" />
         <span class="text-xs text-slate-400">Queued answers are submitted to this model.</span>
       </label>
-      <button class="btn btn-primary" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
     </section>
 
     <section class="card max-w-2xl space-y-4 p-5">
@@ -125,7 +124,6 @@
           Where your own n8n runs. Integrations point here; no secrets live in ctxforge.
         </span>
       </label>
-      <button class="btn btn-primary" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
     </section>
 
     <section class="card max-w-2xl space-y-4 p-5">
@@ -213,9 +211,11 @@
           <input class="field" bind:value={form.ocrCloudModel} placeholder="gpt-4o-mini" />
         </label>
       {/if}
-
-      <button class="btn btn-primary" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
     </section>
+
+    <div>
+      <button class="btn btn-primary" onclick={save} disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
+    </div>
 
     <section class="card max-w-2xl space-y-2 p-5 text-sm text-slate-400">
       <h2 class="font-semibold text-slate-200">Server</h2>

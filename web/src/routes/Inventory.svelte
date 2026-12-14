@@ -125,7 +125,6 @@
         No services recorded yet. The analysis adds the third-party services it observes; you can add one yourself and
         leave a note on how it should be replaced.
       </p>
-      <button class="btn btn-primary" onclick={openAdd}><Plus class="size-4" /> Add service</button>
     </div>
   {:else}
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

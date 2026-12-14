@@ -277,12 +277,15 @@
       </nav>
 
       <div class="space-y-3 border-t border-border px-3 py-4 text-xs text-muted-foreground">
-        <div class="flex items-center gap-2 {collapsed ? 'lg:justify-center' : ''}">
-          <span class="h-2 w-2 shrink-0 rounded-full {app.local ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
-          <span class="truncate {collapsed ? 'lg:hidden' : ''}">
-            {app.local ? 'Localhost only' : `Network: ${app.host}`}
-          </span>
-        </div>
+        {#if !app.local}
+          <!-- Local is the norm, so it is not stated. Binding to a network is
+               the exceptional case and stays visible, since it changes who can
+               reach the server. -->
+          <div class="flex items-center gap-2 {collapsed ? 'lg:justify-center' : ''}">
+            <span class="h-2 w-2 shrink-0 rounded-full bg-amber-400"></span>
+            <span class="truncate {collapsed ? 'lg:hidden' : ''}">Network: {app.host}</span>
+          </div>
+        {/if}
         <div class="flex items-center justify-between gap-2 {collapsed ? 'lg:justify-center' : ''}">
           <span class={collapsed ? 'lg:hidden' : ''}>Theme</span>
           <div class="seg" role="group" aria-label="Theme">
