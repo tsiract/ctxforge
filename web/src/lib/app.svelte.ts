@@ -21,17 +21,19 @@ class AppState {
   // while this is above zero, so a slow page is observable instead of frozen.
   loading = $state(0)
 
-  // Requests issued for the current view. Beginning a new view aborts the
-  // previous set, so fast link clicks cancel work that is no longer wanted.
+  // Writes issued for the current view. Beginning a new view aborts the previous
+  // view's in-flight writes, so a fast link click cannot leave a write racing a
+  // view that is gone. Reads are idempotent and memoized, so they are left to
+  // settle (see lib/api.ts) — aborting one would risk a page stuck loading.
   #inflight = new AbortController()
 
-  /** Signal attached to every request, replaced at each view change. */
+  /** Signal attached to every write, replaced at each view change. */
   get signal(): AbortSignal {
     return this.#inflight.signal
   }
 
   /**
-   * Begin a fresh view: cancel the previous view's in-flight requests so fast
+   * Begin a fresh view: cancel the previous view's in-flight writes so fast
    * link clicks do not race, and reset the loading bar. Loaded data is cached
    * in `lib/api.ts`; a history move also empties that cache there so
    * back/forward always re-requests from the server.

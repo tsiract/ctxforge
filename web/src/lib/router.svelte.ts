@@ -11,12 +11,12 @@ class Router {
 
   constructor() {
     // A history move must always refetch: beginView() cancels the previous
-    // view's requests and clearRequestCache() drops the remembered reads, so
-    // back/forward re-renders from the server rather than replaying a snapshot.
-    // A popstate with no location change is not a move: browsers (notably on
-    // mobile) fire one on restore. Tearing the view down then would abort the
-    // live page's in-flight reads, and an aborted read never settles — leaving
-    // the page stuck loading. So only react when the location actually changed.
+    // view's in-flight writes and clearRequestCache() drops the remembered
+    // reads, so back/forward re-renders from the server rather than replaying a
+    // snapshot. A popstate with no location change is not a move: browsers
+    // (notably on mobile) fire one on restore. Tearing the view down then would
+    // needlessly cancel a live write and reset the loading bar, so only react
+    // when the location actually changed.
     window.addEventListener('popstate', () => {
       if (window.location.pathname + window.location.search === this.full()) return
       app.beginView()
@@ -44,7 +44,7 @@ export const router = new Router()
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
   if (to === router.full()) return
   const apply = (): void => {
-    // A new view: cancel the previous view's in-flight requests so fast link
+    // A new view: cancel the previous view's in-flight writes so fast link
     // clicks do not race. Loaded reads stay memoized (only a history move or a
     // write empties that cache) so moving between pages stays instant.
     app.beginView()

@@ -36,13 +36,15 @@ afterEach(() => {
 })
 
 describe('api.session', () => {
-  it('GETs /api/session', async () => {
+  it('GETs /api/session without a view signal (reads are never aborted)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ local: true, authenticated: true }))
     const res = await api.session()
-    expect(fetchMock).toHaveBeenCalledWith('/api/session', {
-      credentials: 'same-origin',
-      signal: expect.any(AbortSignal)
-    })
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/session')
+    expect(opts.credentials).toBe('same-origin')
+    // A read is detached from the view's abort signal, so an in-flight read
+    // always settles and can never leave a page stuck on "Loading…".
+    expect(opts.signal).toBeUndefined()
     expect(res.local).toBe(true)
   })
 })
@@ -55,6 +57,13 @@ describe('api.unlock', () => {
     expect(path).toBe('/api/session')
     expect(opts.method).toBe('POST')
     expect(JSON.parse(opts.body).pin).toBe('1234')
+  })
+
+  it('carries the view abort signal on a write', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.unlock('1234')
+    // A write is not idempotent, so it stays tied to the view signal.
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
 })
 

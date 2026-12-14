@@ -69,45 +69,35 @@ async function request<T = unknown>(path: string, options: RequestInit = {}): Pr
   if (method === 'GET' && readCache.has(path)) return readCache.get(path) as Promise<T>
 
   const run = (async (): Promise<T> => {
-    // Every request belongs to the current view; it carries the view's abort
-    // signal and keeps the header loading bar up until it settles.
+    // Every request keeps the header loading bar up until it settles.
     app.loading++
     try {
-      // A view change cancels the reads of the view it replaced. A GET is
-      // idempotent, so re-issue it once against the new view's signal: a caller
-      // that is still mounted then still resolves, instead of waiting forever on
-      // a promise that can no longer settle. If it aborts again the view is truly
-      // gone, so hand back a promise that never settles (no spurious error).
-      for (let attempt = 0; ; attempt++) {
-        let res: Response
+      // A read is idempotent and memoized, so it is never tied to the view that
+      // started it: only a write is cancelled when the view changes. Tying a
+      // read to the view's abort signal is what left a page stuck on
+      // "Loading…" — a view change aborted the read, and an aborted read had to
+      // be either re-issued or dropped, and a dropped read left its caller
+      // awaiting a promise that never settles (and poisoned the memo). A read
+      // that is detached from the signal always settles, so the page always
+      // renders. A write is not idempotent, so it keeps the signal and an
+      // aborted write settles by throwing.
+      const signal = method === 'GET' ? undefined : app.signal
+      const res = await fetch(path, { credentials: 'same-origin', signal, ...options })
+      const text = await res.text()
+      let body: unknown = null
+      if (text) {
         try {
-          res = await fetch(path, { credentials: 'same-origin', signal: app.signal, ...options })
-        } catch (e) {
-          if ((e as Error)?.name !== 'AbortError') throw e
-          // A GET re-issued against the new view's signal keeps its memo (the
-          // promise now settles). A write or a read that gives up must not be
-          // remembered, or a later visit would await a promise that never
-          // resolves.
-          if (method === 'GET' && attempt === 0 && !app.signal.aborted) continue
-          readCache.delete(path)
-          return new Promise<never>(() => {})
+          body = JSON.parse(text)
+        } catch {
+          body = text
         }
-        const text = await res.text()
-        let body: unknown = null
-        if (text) {
-          try {
-            body = JSON.parse(text)
-          } catch {
-            body = text
-          }
-        }
-        if (!res.ok) {
-          const message =
-            body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
-          throw new ApiError(message, res.status)
-        }
-        return body as T
       }
+      if (!res.ok) {
+        const message =
+          body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
+        throw new ApiError(message, res.status)
+      }
+      return body as T
     } finally {
       app.loading = Math.max(0, app.loading - 1)
     }
@@ -115,7 +105,8 @@ async function request<T = unknown>(path: string, options: RequestInit = {}): Pr
 
   if (method === 'GET') {
     readCache.set(path, run)
-    // A read that fails or is cancelled must not be remembered.
+    // A read that fails must not be remembered, or a later visit would replay
+    // the same error instead of retrying.
     void run.catch(() => readCache.delete(path))
   } else {
     // A write invalidates every memoized read, so the next load is fresh.
