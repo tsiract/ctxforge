@@ -220,56 +220,59 @@ test.describe('Questions route', () => {
 })
 
 test.describe('Rewrite route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+  test('renders heading and leads with the recommendation', async ({ page }) => {
     await page.goto('/rewrite')
     await expect(page.getByRole('heading', { name: 'Re-write to' })).toBeVisible()
-    await expect(page.getByText('Migrate to a more optimized')).toBeVisible()
+    // The page leads with the brain's verdict, not a dump of every target.
+    const rec = page.getByRole('tab', { name: /Recommendation/ })
+    await expect(rec).toBeVisible({ timeout: 30_000 })
+    await expect(rec).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('shows detected stack section when board is open', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page.getByText('Your detected stack')).toBeVisible()
+  test('tabs are driven by the URL and survive a hard refresh', async ({ page }) => {
+    await page.goto('/rewrite?tab=board')
+    await expect(page.getByRole('tab', { name: /Ticket board/ })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
+    await page.reload()
+    await expect(page.getByRole('tab', { name: /Ticket board/ })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
   })
 
-  test('shows area filter with All when board is open', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page.getByRole('button', { name: 'All' })).toBeVisible()
+  test('clicking a tab updates the query param and history', async ({ page }) => {
+    await page.goto('/rewrite')
+    const plan = page.getByRole('tab', { name: /Plan/ })
+    await expect(plan).toBeVisible({ timeout: 30_000 })
+    await plan.click()
+    await expect(page).toHaveURL(/tab=plan/)
+    await page.goBack()
+    await expect(page.getByRole('tab', { name: /Recommendation/ })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
+  })
+
+  test('board tab renders the Evaluate > Todo > In Progress > Done columns', async ({ page }) => {
+    await page.goto('/rewrite?tab=board')
+    for (const title of ['Evaluate', 'Todo', 'In Progress', 'Done']) {
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 30_000 })
+    }
+  })
+
+  test('create a ticket dialog opens with its fields', async ({ page }) => {
+    await page.goto('/rewrite?tab=board')
+    const trigger = page.getByRole('button', { name: 'Create ticket' })
+    await expect(trigger).toBeVisible({ timeout: 30_000 })
+    await trigger.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Create a ticket' })).toBeVisible()
+    await expect(page.getByLabel('Ticket title')).toBeVisible()
+    await expect(page.getByLabel('Ticket area')).toBeVisible()
   })
 
   test('refresh button exists', async ({ page }) => {
     await page.goto('/rewrite')
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible()
-  })
-
-  test('area filter via query param', async ({ page }) => {
-    await page.goto('/rewrite?area=language')
-    await expect(page).toHaveURL(/area=language/)
-  })
-
-  test('open param persists in URL', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page).toHaveURL(/open=1/)
-  })
-
-  test('board renders the Evaluate > Todo > In Progress > Done columns', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    // Each column is a heading inside the board; assert on the board headings.
-    for (const title of ['Evaluate', 'Todo', 'In Progress', 'Done']) {
-      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
-    }
-    await expect(page.getByText('Move a ticket Evaluate → Todo')).toBeVisible()
-  })
-
-  test('create a ticket section warns it can alter the plan', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page.getByRole('heading', { name: 'Create a ticket' })).toBeVisible()
-    await expect(page.getByLabel('Ticket title')).toBeVisible()
-    await expect(page.getByLabel('Ticket area')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create ticket' })).toBeVisible()
-    // Either the plan-altering warning or the "all Done" note is shown.
-    await expect(
-      page.getByText(/can alter the original rewriting plan|will not change the rewriting plan/)
-    ).toBeVisible()
   })
 })
 
@@ -360,6 +363,12 @@ test.describe('Prompt route', () => {
     await page.goto('/prompt')
     await expect(page.getByText('Prompt history')).toBeVisible()
   })
+
+  test('tool is recorded in the query param', async ({ page }) => {
+    await page.goto('/prompt?tool=copilot')
+    await expect(page.getByRole('heading', { name: 'Prompt studio' })).toBeVisible()
+    await expect(page).toHaveURL(/tool=copilot/)
+  })
 })
 
 test.describe('Analyze route', () => {
@@ -389,6 +398,16 @@ test.describe('Analyze route', () => {
     await page.goto('/analyze')
     await expect(page.getByText('Output', { exact: true })).toBeVisible()
   })
+
+  test('engine is recorded in the query param and survives a refresh', async ({ page }) => {
+    await page.goto('/analyze')
+    const agent = page.getByRole('button', { name: 'Agent CLI' })
+    await agent.click()
+    await expect(page).toHaveURL(/engine=agent/)
+    await expect(agent).toHaveAttribute('aria-pressed', 'true')
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Agent CLI' })).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
 test.describe('Skills route', () => {
@@ -404,13 +423,12 @@ test.describe('Skills route', () => {
     await expect(page.getByText('Files', { exact: true })).toBeVisible()
   })
 
-  test('edit/split/preview buttons appear after selecting a file', async ({ page }) => {
-    // The segmented control only renders when a file is selected.
-    // Without a tool directory there are no files to select, so we verify
-    // the "Select a file to edit." empty state instead.
-    await page.goto('/skills')
-    // The empty state message appears when no file is selected.
-    // If a tool directory exists with skills, clicking one would reveal the buttons.
+  test('mode is URL state and does not break the page', async ({ page }) => {
+    // The editor mode lives in ?mode=; without a tool directory no file is
+    // selectable, but the param must still round-trip through the router.
+    await page.goto('/skills?mode=preview')
+    await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
+    await expect(page).toHaveURL(/mode=preview/)
   })
 
   test('new file button exists', async ({ page }) => {

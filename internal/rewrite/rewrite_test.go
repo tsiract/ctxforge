@@ -69,6 +69,54 @@ func TestSuggestNeverDowngrades(t *testing.T) {
 	}
 }
 
+// The recommendation leads with the single best-fit upgrade for a detected
+// area, derived from the analysis, instead of dumping every target.
+func TestRecommendPicksBestUpgrade(t *testing.T) {
+	s := Suggest(goBackend())
+	rec := s.Recommendation
+	if rec.Verdict != "rewrite" {
+		t.Fatalf("a Go project has a genuine upgrade; verdict=%q", rec.Verdict)
+	}
+	if rec.Target == nil || rec.Target.ID != "rust" {
+		t.Fatalf("the best upgrade over Go is Rust; target=%+v", rec.Target)
+	}
+	if rec.Area != "backend" || rec.From != "Go" {
+		t.Fatalf("the recommendation must cite the detected stack; area=%q from=%q", rec.Area, rec.From)
+	}
+	for _, a := range rec.Alternatives {
+		if a.Target.ID == "rust" {
+			t.Fatalf("the chosen target must not also appear as an alternative")
+		}
+	}
+}
+
+// A project already on the most optimized stack is told to improve in place,
+// never to rewrite.
+func TestRecommendImprovesWhenAlreadyOptimal(t *testing.T) {
+	s := Suggest(extract.Facts{Languages: []extract.Count{{Name: "Svelte", Count: 9}}})
+	rec := s.Recommendation
+	if rec.Verdict != "improvement" {
+		t.Fatalf("a Svelte front end is already top tier; verdict=%q", rec.Verdict)
+	}
+	if rec.Target != nil {
+		t.Fatalf("an improvement verdict must not name a rewrite target; target=%+v", rec.Target)
+	}
+	if len(rec.Improvements) == 0 {
+		t.Fatalf("an improvement verdict must list at least one improvement")
+	}
+}
+
+// With no recognizable stack the brain declines rather than guessing.
+func TestRecommendUnknownWithoutSignal(t *testing.T) {
+	rec := Suggest(extract.Facts{}).Recommendation
+	if rec.Verdict != "unknown" {
+		t.Fatalf("an empty project has nothing to recommend; verdict=%q", rec.Verdict)
+	}
+	if rec.Target != nil {
+		t.Fatalf("an unknown verdict must not name a target; target=%+v", rec.Target)
+	}
+}
+
 // A curated target ctxforge does not offer can never be placed: a downgrade is
 // refused in the package, so the CLI and the UI cannot add one either.
 func TestAddCardRefusesNonOfferedTarget(t *testing.T) {

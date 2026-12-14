@@ -277,16 +277,52 @@ type Blocked struct {
 	Reason string `json:"reason"`
 }
 
-// Suggestion is the whole offer set for a project.
+// Recommendation is the curated brain's single verdict for a project, derived
+// from the extracted facts and the catalog — not a dump of every target. It is
+// one of:
+//
+//   - "rewrite": there is a genuine best-fit upgrade; Target names it.
+//   - "improvement": every detected area is already on the most optimized
+//     curated stack, so a rewrite is not warranted; Improvements lists concrete
+//     (optional) additions instead.
+//   - "unknown": too little signal to recommend anything.
+//
+// Alternatives carries the rest of the offer set so the UI can offer a full
+// browse without leading with it.
+type Recommendation struct {
+	Verdict      string        `json:"verdict"` // rewrite | improvement | unknown
+	Area         string        `json:"area,omitempty"`
+	From         string        `json:"from,omitempty"`   // the project's current stack in Area
+	Target       *Target       `json:"target,omitempty"` // the recommended upgrade, when Verdict == rewrite
+	Rationale    string        `json:"rationale"`
+	Alternatives []Offer       `json:"alternatives"`
+	Improvements []Improvement `json:"improvements"`
+}
+
+// Improvement is an optional, non-rewrite gain: either a curated addition for
+// an area the project does not run yet, or — when there is nothing to add — a
+// note that the current stack is already optimal.
+type Improvement struct {
+	Title  string  `json:"title"`
+	Area   string  `json:"area"`
+	Detail string  `json:"detail"`
+	Target *Target `json:"target,omitempty"`
+}
+
+// Suggestion is the whole offer set for a project plus the single
+// recommendation the UI leads with.
 type Suggestion struct {
-	Source  []Source  `json:"source"`
-	Offers  []Offer   `json:"offers"`
-	Blocked []Blocked `json:"blocked"`
+	Source         []Source       `json:"source"`
+	Offers         []Offer        `json:"offers"`
+	Blocked        []Blocked      `json:"blocked"`
+	Recommendation Recommendation `json:"recommendation"`
 }
 
 // Suggest ranks the catalog against the project's detected stack. It only
 // offers upgrades (or genuinely new areas) and lists everything else as
-// blocked with a reason, so a downgrade is never proposed.
+// blocked with a reason, so a downgrade is never proposed. It also reduces all
+// of that to one recommendation derived from the analysis so the UI can lead
+// with the brain's decision instead of every target.
 func Suggest(f extract.Facts) Suggestion {
 	states := sourceStates(f)
 	su := Suggestion{Source: []Source{}, Offers: []Offer{}, Blocked: []Blocked{}}
@@ -316,5 +352,97 @@ func Suggest(f extract.Facts) Suggestion {
 			})
 		}
 	}
+	su.Recommendation = recommend(states, su.Offers)
 	return su
+}
+
+// recommend reduces the offer set to one verdict. A genuine upgrade for a
+// detected area always wins; otherwise, when the project is already optimized,
+// it recommends improvements and never a rewrite; with no signal at all it
+// declines to recommend.
+func recommend(states map[string]areaState, offers []Offer) Recommendation {
+	rec := Recommendation{Alternatives: []Offer{}, Improvements: []Improvement{}}
+
+	// Genuine upgrades: a detected area with a strictly more optimized target.
+	upgrades := make([]Offer, 0, len(offers))
+	for _, o := range offers {
+		if o.Upgrade {
+			upgrades = append(upgrades, o)
+		}
+	}
+	// Lead with the largest tier jump, then the most optimized target, then id.
+	sort.SliceStable(upgrades, func(i, j int) bool {
+		di := upgrades[i].Target.Level - states[upgrades[i].Target.Area].Tier
+		dj := upgrades[j].Target.Level - states[upgrades[j].Target.Area].Tier
+		if di != dj {
+			return di > dj
+		}
+		if upgrades[i].Target.Level != upgrades[j].Target.Level {
+			return upgrades[i].Target.Level > upgrades[j].Target.Level
+		}
+		return upgrades[i].Target.ID < upgrades[j].Target.ID
+	})
+
+	if len(upgrades) > 0 {
+		best := upgrades[0]
+		st := states[best.Target.Area]
+		t := best.Target
+		rec.Verdict = "rewrite"
+		rec.Area = t.Area
+		rec.From = st.Stack
+		rec.Target = &t
+		rec.Rationale = "Your " + t.Area + " stack is " + st.Stack + " (optimization tier " + strconv.Itoa(st.Tier) +
+			"). " + t.Label + " is tier " + strconv.Itoa(t.Level) + " and brings " + t.Strengths[0] + "."
+		// Everything else stays browsable, without the chosen target.
+		for _, o := range offers {
+			if o.Target.ID != t.ID {
+				rec.Alternatives = append(rec.Alternatives, o)
+			}
+		}
+		return rec
+	}
+
+	if len(presentAreas(states)) == 0 {
+		rec.Verdict = "unknown"
+		rec.Rationale = "No stack was recognized yet, so there is nothing to recommend. Add source files or run extraction first."
+		rec.Alternatives = offers
+		return rec
+	}
+
+	// Already optimized in every detected area: improve, do not rewrite.
+	rec.Verdict = "improvement"
+	rec.Rationale = "Every area you run is already on the most optimized curated stack, so a rewrite is not warranted. Consider these improvements instead."
+	rec.Alternatives = offers
+	for _, o := range offers {
+		if o.Upgrade {
+			continue
+		}
+		t := o.Target
+		rec.Improvements = append(rec.Improvements, Improvement{
+			Title:  "Add " + t.Label + " for " + t.Area,
+			Area:   t.Area,
+			Detail: o.Reason,
+			Target: &t,
+		})
+	}
+	if len(rec.Improvements) == 0 {
+		rec.Improvements = append(rec.Improvements, Improvement{
+			Title:  "Stay the course",
+			Area:   "",
+			Detail: "No area needs a new stack or a higher tier; keep optimizing in place.",
+		})
+	}
+	return rec
+}
+
+// presentAreas returns the detected areas, sorted by area name, for a stable UI.
+func presentAreas(states map[string]areaState) []areaState {
+	out := make([]areaState, 0, len(states))
+	for _, st := range states {
+		if st.Present {
+			out = append(out, st)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Area < out[j].Area })
+	return out
 }

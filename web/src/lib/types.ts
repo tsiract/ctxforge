@@ -350,11 +350,31 @@ export interface RewriteBlocked {
   reason: string
 }
 
-/** The whole offer set for a project. */
+/** One optional, non-rewrite gain offered under an improvement verdict. */
+export interface RewriteImprovement {
+  title: string
+  area: string
+  detail: string
+  target?: RewriteTarget
+}
+
+/** The curated brain's single verdict for the project, derived from the facts. */
+export interface RewriteRecommendation {
+  verdict: 'rewrite' | 'improvement' | 'unknown'
+  area?: string
+  from?: string
+  target?: RewriteTarget
+  rationale: string
+  alternatives: RewriteOffer[]
+  improvements: RewriteImprovement[]
+}
+
+/** The whole offer set for a project, plus the recommendation the UI leads with. */
 export interface RewriteSuggestion {
   source: RewriteSource[]
   offers: RewriteOffer[]
   blocked: RewriteBlocked[]
+  recommendation: RewriteRecommendation
 }
 
 /** One entry in the plan of record. */

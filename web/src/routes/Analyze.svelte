@@ -1,11 +1,12 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
+  import { router, navigate } from '../lib/router.svelte'
+  import { SvelteURLSearchParams } from 'svelte/reactivity'
   import type { Models } from '../lib/types'
 
   let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
   let loadingModels = $state(true)
-  let engine = $state('ollama')
   let chatModel = $state('')
   let embeddingModel = $state('')
   let effort = $state('medium')
@@ -13,6 +14,22 @@
   let ragQuery = $state('')
   let ragRoles = $state('')
   let prompt = $state('')
+
+  // The engine choice lives in the URL (?engine=) so it is linkable and
+  // survives a hard refresh; back/forward re-reads the query.
+  const ENGINES = ['ollama', 'agent']
+  let engine = $derived.by(() => {
+    const e = new SvelteURLSearchParams(router.search).get('engine') ?? 'ollama'
+    return ENGINES.includes(e) ? e : 'ollama'
+  })
+
+  function setEngine(value: string) {
+    const p = new SvelteURLSearchParams(router.search)
+    if (value === 'ollama') p.delete('engine')
+    else p.set('engine', value)
+    const qs = p.toString()
+    navigate('/analyze' + (qs ? `?${qs}` : ''))
+  }
 
   let running = $state(false)
   let log = $state<string[]>([])
@@ -123,13 +140,15 @@
       <div class="flex gap-2">
         <button
           class="chip {engine === 'ollama' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}"
-          onclick={() => (engine = 'ollama')}
+          aria-pressed={engine === 'ollama'}
+          onclick={() => setEngine('ollama')}
         >
           Ollama (local)
         </button>
         <button
           class="chip {engine === 'agent' ? 'border-brand-500 bg-brand-500/20 text-white' : ''}"
-          onclick={() => (engine = 'agent')}
+          aria-pressed={engine === 'agent'}
+          onclick={() => setEngine('agent')}
         >
           Agent CLI
         </button>

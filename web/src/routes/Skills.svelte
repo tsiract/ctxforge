@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte'
   import { renderMarkdown } from '../lib/markdown'
   import { router, navigate } from '../lib/router.svelte'
+  import { SvelteURLSearchParams } from 'svelte/reactivity'
   import type { SkillNode, SkillsView } from '../lib/types'
 
   // The skills editor is a window onto the project's real AI-tool directory,
@@ -10,20 +11,44 @@
   // its whole skills folder is browsed, so a project's own skills sit beside
   // the ctxforge-analyze bundle. Nothing is stored inside ctxforge.
   let info = $state<SkillsView | null>(null)
-  let selected = $state('')
   let content = $state('')
   let saved = $state('')
   let editable = $state(false)
   let loading = $state(true)
   let busy = $state(false)
-  let mode = $state('split') // split | edit | preview
   let expanded = $state<Record<string, boolean>>({})
   let newFile = $state('')
   let showNew = $state(false)
   let ta = $state<HTMLTextAreaElement | null>(null)
 
-  // The chosen tool lives in the URL (?tool=) so the view is linkable.
-  let tool = $derived(new URLSearchParams(router.search).get('tool') ?? '')
+  // The chosen tool (?tool=), the open file (?file=) and the editor mode
+  // (?mode=) all live in the URL, so every click that changes the view is
+  // linkable and survives a hard refresh or back/forward.
+  let tool = $derived(new SvelteURLSearchParams(router.search).get('tool') ?? '')
+
+  const MODES = ['split', 'edit', 'preview']
+  let mode = $derived.by(() => {
+    const m = new SvelteURLSearchParams(router.search).get('mode') ?? 'split'
+    return MODES.includes(m) ? m : 'split'
+  })
+
+  let selected = $derived(new SvelteURLSearchParams(router.search).get('file') ?? '')
+
+  // Update one or more query params at once, dropping empty ones, and push a
+  // history entry so back/forward works.
+  function setParams(updates: Record<string, string | null>) {
+    const p = new SvelteURLSearchParams(router.search)
+    for (const [key, value] of Object.entries(updates)) {
+      if (value === null || value === '') p.delete(key)
+      else p.set(key, value)
+    }
+    const qs = p.toString()
+    navigate('/skills' + (qs ? `?${qs}` : ''))
+  }
+
+  function setMode(m: string) {
+    setParams({ mode: m === 'split' ? null : m })
+  }
 
   let dirty = $derived(content !== saved)
   let preview = $derived(renderMarkdown(content))
@@ -48,9 +73,6 @@
       const open: Record<string, boolean> = {}
       for (const n of info.tree ?? []) if (n.dir) open[n.path] = true
       expanded = open
-      selected = ''
-      content = ''
-      saved = ''
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
@@ -58,14 +80,40 @@
     }
   }
 
-  // Reload whenever the tool in the URL changes (including back/forward).
-  // loadList() reads `tool` synchronously, so the effect re-subscribes.
+  // Reload the tree whenever the tool in the URL changes (including
+  // back/forward); loadList() reads `tool` synchronously so it re-subscribes.
   $effect(() => {
     void loadList()
   })
 
+  // Load the selected file whenever `?file=` changes. The guard drops a stale
+  // response if the user has already moved on to another file.
+  $effect(() => {
+    const path = selected
+    if (!path) {
+      content = ''
+      saved = ''
+      editable = false
+      return
+    }
+    void loadFile(path)
+  })
+
+  async function loadFile(path: string) {
+    try {
+      const doc = await api.skill(path, tool)
+      if (selected !== path) return
+      editable = !!doc.editable
+      content = doc.content
+      saved = doc.content
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    }
+  }
+
   function pickTool(id: string) {
-    navigate('/skills' + (id ? `?tool=${encodeURIComponent(id)}` : ''))
+    // Switching tool clears the open file so nothing stale is carried over.
+    setParams({ tool: id || null, file: null })
   }
 
   function toggle(node: SkillNode) {
@@ -73,16 +121,10 @@
     expanded = { ...expanded, [node.path]: !expanded[node.path] }
   }
 
-  async function open(path: string) {
-    try {
-      const doc = await api.skill(path, tool)
-      selected = path
-      editable = !!doc.editable
-      content = doc.content
-      saved = doc.content
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    }
+  // Picking a file records the selection in the URL (?file=) so it survives a
+  // refresh and participates in browser history.
+  function pickFile(path: string) {
+    setParams({ file: path })
   }
 
   async function save() {
@@ -92,7 +134,6 @@
       await api.saveSkill(selected, content, tool)
       saved = content
       await loadList()
-      await open(selected)
       app.toast('Saved to ' + info!.directory, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -107,6 +148,7 @@
     try {
       await api.deleteSkill(selected, tool)
       app.toast('Removed', 'success')
+      setParams({ file: null })
       await loadList()
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -125,7 +167,7 @@
       newFile = ''
       showNew = false
       await loadList()
-      await open(name)
+      setParams({ file: name })
       app.toast('File created', 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -247,7 +289,7 @@
                 ? 'bg-brand-500/15 text-brand-600 dark:text-white'
                 : 'hover:bg-slate-500/10'}"
               style="padding-left:{0.5 + row.depth * 0.9}rem"
-              onclick={() => (row.node.dir ? toggle(row.node) : open(row.node.path))}
+              onclick={() => (row.node.dir ? toggle(row.node) : pickFile(row.node.path))}
             >
               <span class="w-4 shrink-0 text-center text-xs text-slate-400">
                 {row.node.dir ? (expanded[row.node.path] ? '▾' : '▸') : '·'}
@@ -269,9 +311,9 @@
           {#if !editable}<span class="chip chip-warn">read-only</span>{/if}
           {#if dirty}<span class="chip chip-warn">unsaved</span>{/if}
           <div class="seg">
-            <button aria-pressed={mode === 'edit'} onclick={() => (mode = 'edit')}>Edit</button>
-            <button aria-pressed={mode === 'split'} onclick={() => (mode = 'split')}>Split</button>
-            <button aria-pressed={mode === 'preview'} onclick={() => (mode = 'preview')}>Preview</button>
+            <button aria-pressed={mode === 'edit'} onclick={() => setMode('edit')}>Edit</button>
+            <button aria-pressed={mode === 'split'} onclick={() => setMode('split')}>Split</button>
+            <button aria-pressed={mode === 'preview'} onclick={() => setMode('preview')}>Preview</button>
           </div>
           <button class="btn btn-primary text-xs" onclick={save} disabled={busy || !dirty || !editable}>
             {busy ? 'Saving…' : 'Save'}

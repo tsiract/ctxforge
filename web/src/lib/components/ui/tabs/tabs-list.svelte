@@ -8,7 +8,7 @@
 <TabsPrimitive.List
   bind:ref
   class={cn(
-    'inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-border bg-muted p-1 text-muted-foreground',
+    'inline-flex h-auto items-center justify-start gap-1 border-b border-border text-muted-foreground',
     className
   )}
   {...restProps}

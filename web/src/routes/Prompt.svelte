@@ -1,6 +1,8 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
+  import { router, navigate } from '../lib/router.svelte'
+  import { SvelteURLSearchParams } from 'svelte/reactivity'
   import type { Event, PromptFeature, PromptTool, PromptView } from '../lib/types'
 
   let tools = $state<PromptTool[]>([])
@@ -15,6 +17,10 @@
   let saving = $state(false)
 
   let vars = $state({ project: '', purpose: '', scope: '', extra: '' })
+
+  // The chosen tool lives in the URL (?tool=) so the studio is linkable and
+  // survives a hard refresh; back/forward re-reads the query.
+  let requestedTool = $derived(new SvelteURLSearchParams(router.search).get('tool') ?? '')
 
   // applyTool swaps the studio to a tool's idiom: its template and the
   // capabilities it actually documents. Unsupported features are shown but
@@ -33,7 +39,7 @@
   async function load() {
     loading = true
     try {
-      const p = await api.prompt()
+      const p = await api.prompt(requestedTool || undefined)
       tools = p.tools ?? []
       applyTool(p)
       const facts = await api.facts().catch(() => null)
@@ -50,13 +56,24 @@
   }
   void load()
 
-  async function pickTool(id: string) {
+  // Re-apply whenever the tool in the URL changes (including back/forward).
+  $effect(() => {
+    const id = requestedTool
     if (id === tool) return
+    void applyToolById(id)
+  })
+
+  async function applyToolById(id: string) {
     try {
-      applyTool(await api.prompt(id))
+      applyTool(await api.prompt(id || undefined))
     } catch (e) {
       app.toast((e as Error).message, 'error')
     }
+  }
+
+  function pickTool(id: string) {
+    if (id === tool) return
+    navigate('/prompt' + (id ? `?tool=${encodeURIComponent(id)}` : ''))
   }
 
   // The template is generated from the tool's own conventions; resetting drops
