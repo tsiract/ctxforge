@@ -102,9 +102,6 @@ func (r *Retriever) Invalidate() {
 	r.mu.Unlock()
 }
 
-// Hybrid reports whether dense retrieval is active.
-func (r *Retriever) Hybrid() bool { return r.vec != nil && r.coll.Dim > 0 }
-
 // Search runs dense + lexical retrieval, fuses them, revalidates authorization
 // against SQLite, deduplicates and expands the winners.
 func (r *Retriever) Search(ctx context.Context, req Request) ([]store.Hit, error) {

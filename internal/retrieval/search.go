@@ -78,19 +78,6 @@ func (s *Searcher) resolvedCollection() (vector.Collection, bool) {
 // Collection returns the resolved embedding collection.
 func (s *Searcher) Collection() (vector.Collection, bool) { return s.resolvedCollection() }
 
-// Ensure creates the collection and its payload indexes if they are missing.
-// It is a no-op when the vector store is disabled or the dimension is unknown.
-func (s *Searcher) Ensure(ctx context.Context) error {
-	if s.vec == nil {
-		return nil
-	}
-	coll, ok := s.resolvedCollection()
-	if !ok {
-		return nil
-	}
-	return s.vec.Ensure(ctx, coll)
-}
-
 // DropDocument removes a document's vectors so a deleted document leaves no
 // stale points. It is a no-op when the vector store is disabled.
 func (s *Searcher) DropDocument(ctx context.Context, documentID string) error {
