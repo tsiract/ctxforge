@@ -211,6 +211,16 @@ body {
   backdrop-filter: blur(8px);
 }
 
+/*
+ * Centres a dialog panel with the standalone `translate` property. Using
+ * `transform` here would be overwritten by the enter animation's
+ * `transform: scale(0.96)`, pushing the panel off-centre; `translate` is a
+ * separate property so both apply.
+ */
+.dialog-panel {
+  translate: -50% -50%;
+}
+
 .field {
   width: 100%;
   border-radius: 0.65rem;
