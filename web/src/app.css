@@ -177,7 +177,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Smooth, app-like navigation using the View Transition API. */
+/* Smooth navigation using the View Transition API — a plain cross-fade only.
+   No slide/translate: directional movement on every link click reads as jank,
+   not polish. */
 @view-transition {
   navigation: auto;
 }
@@ -187,20 +189,18 @@ body {
 }
 
 ::view-transition-new(root) {
-  animation: fade-in 0.24s ease both;
+  animation: fade-in 0.2s ease both;
 }
 
 @keyframes fade-out {
   to {
     opacity: 0;
-    transform: translateY(4px);
   }
 }
 
 @keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
 }
 
