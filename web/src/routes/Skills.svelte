@@ -249,7 +249,7 @@
   </section>
 
   {#if info && !info.present}
-    <div class="card border-amber-400/30 bg-amber-400/5 p-4 text-sm">
+    <div class="card callout-warn p-4 text-sm">
       This project has no <code class="rounded bg-slate-700/40 px-1">{info.directory}</code> yet. Run
       <code class="rounded bg-slate-700/40 px-1">ctxforge init</code>
       for {info.label} to install the bundle, then files appear here.

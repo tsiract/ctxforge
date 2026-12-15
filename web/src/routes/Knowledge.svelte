@@ -265,7 +265,7 @@
               >
                 <span>{typeIcon[detectType(f.name)] ?? '•'}</span>
                 <span class="min-w-0 flex-1 truncate">{f.name}</span>
-                <button class="text-slate-400 hover:text-rose-400" onclick={() => removeStaged(i)} aria-label="Remove">
+                <button class="text-slate-400 hover:text-danger" onclick={() => removeStaged(i)} aria-label="Remove">
                   ✕
                 </button>
               </li>
@@ -324,12 +324,12 @@
             </button>
           </div>
           {#if ocrEngine === 'plain'}
-            <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-xs text-slate-300">
+            <p class="rounded-lg border callout-warn p-2.5 text-xs text-slate-300">
               {settings.plainOcrNote ||
                 'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use the vision model for that.'}
             </p>
           {:else if ocrEngine === 'cloud'}
-            <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-xs text-slate-300">
+            <p class="rounded-lg border callout-warn p-2.5 text-xs text-slate-300">
               The image is sent to the paid service you configured in Settings. Only use this for content you are
               allowed to share; configure the URL, key and model there first.
             </p>

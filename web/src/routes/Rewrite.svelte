@@ -337,7 +337,7 @@
               <ul class="grid gap-2 sm:grid-cols-2">
                 {#each rec.target.strengths as str (str)}
                   <li class="flex items-start gap-2 text-sm">
-                    <CircleCheck class="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                    <CircleCheck class="mt-0.5 size-4 shrink-0 text-success" />
                     <span>{str}</span>
                   </li>
                 {/each}
@@ -515,8 +515,8 @@
                 A ticket names work of its own. A front-end ticket gets an e2e stage with screenshots.
               </Dialog.Description>
               {#if data.ticketWarning}
-                <p class="flex items-start gap-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs">
-                  <TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-500" />
+                <p class="flex items-start gap-2 rounded-lg border callout-warn p-3 text-xs">
+                  <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warn" />
                   Adding a ticket while a planned one is still open can alter the original rewriting plan.
                 </p>
               {/if}
@@ -583,7 +583,7 @@
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-medium">{cardLabel(card)}</span>
                     <button
-                      class="text-xs text-muted-foreground hover:text-rose-400"
+                      class="text-xs text-muted-foreground hover:text-danger"
                       onclick={() => removeCard(card.id)}
                       disabled={busy === 'remove:' + card.id}
                       title="Remove from board"
@@ -630,7 +630,7 @@
                     <ul class="mt-2 space-y-1">
                       {#each card.comments as c, i (i)}
                         <li class="rounded-lg bg-muted p-2 text-[11px] text-muted-foreground">
-                          <span class="text-amber-500">reopen:</span>
+                          <span class="text-warn">reopen:</span>
                           {c.text}
                           {#if c.images && c.images.length > 0}
                             <span> · {c.images.length} image{c.images.length === 1 ? '' : 's'}</span>

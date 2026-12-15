@@ -286,7 +286,7 @@
                the exceptional case and stays visible, since it changes who can
                reach the server. -->
           <div class="flex items-center gap-2 {collapsed ? 'lg:justify-center' : ''}">
-            <span class="h-2 w-2 shrink-0 rounded-full bg-amber-400"></span>
+            <span class="h-2 w-2 shrink-0 rounded-full bg-current text-warn"></span>
             <span class="truncate {collapsed ? 'lg:hidden' : ''}">Network: {app.host}</span>
           </div>
         {/if}

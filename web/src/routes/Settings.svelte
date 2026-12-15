@@ -510,7 +510,7 @@
           </div>
 
           {#if form.ocrEngine === 'plain'}
-            <p class="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-slate-300">
+            <p class="mt-4 rounded-lg border callout-warn p-3 text-xs text-slate-300">
               {meta.plainOcrNote ||
                 'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use a vision model for that.'}
             </p>
@@ -524,7 +524,7 @@
           {/if}
 
           {#if form.ocrEngine === 'cloud'}
-            <p class="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-slate-300">
+            <p class="mt-4 rounded-lg border callout-warn p-3 text-xs text-slate-300">
               The image is sent to the service below, which you configure and pay for. Context Forge sends it nowhere
               else. Any OpenAI-compatible chat-completions endpoint works (OpenAI, Azure OpenAI, OpenRouter, …).
             </p>

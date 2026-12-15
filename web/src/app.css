@@ -368,6 +368,80 @@ body {
   color: #fcd34d;
 }
 
+.chip-danger {
+  border-color: rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.12);
+  color: #e11d48;
+}
+
+:root.dark .chip-danger {
+  color: #fda4af;
+}
+
+.chip-info {
+  border-color: rgba(47, 128, 255, 0.4);
+  background: rgba(47, 128, 255, 0.12);
+  color: #1e5fe0;
+}
+
+:root.dark .chip-info {
+  color: #8ab4ff;
+}
+
+/*
+ * Inline state text. A status color must mean the same thing everywhere, so
+ * success/warn/danger text uses these helpers instead of a raw palette utility
+ * that drifts between themes. Paired with a glyph or label, never color alone.
+ */
+.text-success {
+  color: #047857;
+}
+
+:root.dark .text-success {
+  color: #6ee7b7;
+}
+
+.text-warn {
+  color: #b45309;
+}
+
+:root.dark .text-warn {
+  color: #fcd34d;
+}
+
+.text-danger {
+  color: #e11d48;
+}
+
+:root.dark .text-danger {
+  color: #fda4af;
+}
+
+/*
+ * A quiet inline notice for a limitation, a plan-change warning or a
+ * consequence. Only the tint is set here, so it composes with `.card` or a
+ * bordered block without fighting their radius or padding.
+ */
+.callout-warn {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.callout-danger {
+  border-color: rgba(244, 63, 94, 0.3);
+  background: rgba(244, 63, 94, 0.08);
+}
+
+.callout-info {
+  border-color: rgba(47, 128, 255, 0.3);
+  background: rgba(47, 128, 255, 0.08);
+}
+
+.callout-success {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.08);
+}
+
 /*
  * App shell. The sidebar is a real full-height column with its own surface so
  * the frame reads as "navigation beside content" instead of a floating card;
@@ -1074,4 +1148,28 @@ body {
 ::-webkit-scrollbar-thumb {
   background: color-mix(in oklab, var(--color-slate-400) 40%, transparent);
   border-radius: 999px;
+}
+
+/*
+ * Keyboard focus. Fields and the search-select draw their own ring on :focus,
+ * but links, buttons and the segmented control had none, so a keyboard user
+ * could not see where focus was. This adds one visible indicator for every
+ * focusable control, using :focus-visible so a mouse click stays clean.
+ */
+:where(a, button, [role='button'], input, select, textarea, summary):focus-visible,
+[tabindex]:not([tabindex='-1']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Honour a reduced-motion preference: keep the meaning, drop the movement. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

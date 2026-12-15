@@ -72,7 +72,7 @@
 
     <div class="grid gap-4 lg:grid-cols-2">
       <section class="card p-5">
-        <h2 class="mb-3 font-semibold text-emerald-400">Present</h2>
+        <h2 class="mb-3 font-semibold text-success">Present</h2>
         {#if done.length === 0}
           <p class="text-sm text-slate-400">No reconstruction documents found yet.</p>
         {:else}
@@ -80,7 +80,7 @@
             {#each done as doc (doc.name)}
               <li class="text-sm">
                 <div class="flex items-center gap-2">
-                  <span class="text-emerald-400">✔</span>
+                  <span class="text-success">✔</span>
                   <span class="font-mono text-xs">{doc.name}</span>
                   {#if doc.children?.length}
                     <span class="chip text-[0.65rem]">expanded · {doc.children.length}</span>
@@ -100,14 +100,14 @@
       </section>
 
       <section class="card p-5">
-        <h2 class="mb-3 font-semibold text-amber-400">Gaps</h2>
+        <h2 class="mb-3 font-semibold text-warn">Gaps</h2>
         {#if missing.length === 0}
           <p class="text-sm text-slate-400">Every expected document is present.</p>
         {:else}
           <ul class="space-y-2">
             {#each missing as doc (doc.name)}
               <li class="flex items-start gap-2 text-sm">
-                <span class="mt-0.5 text-amber-400">○</span>
+                <span class="mt-0.5 text-warn">○</span>
                 <div>
                   <div class="font-mono text-xs">{doc.name}</div>
                   {#if doc.why}<div class="text-xs text-slate-400">{doc.why}</div>{/if}

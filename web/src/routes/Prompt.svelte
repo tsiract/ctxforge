@@ -508,7 +508,7 @@
               class={rec.status === 'queued'
                 ? 'chip chip-warn'
                 : rec.status === 'error'
-                  ? 'chip !border-rose-400/40 !bg-rose-400/10 !text-rose-500'
+                  ? 'chip chip-danger'
                   : 'chip chip-success'}
             >
               {rec.status}

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte'
 
+  // The tint comes from the shared callout helpers so a toast reads the same as
+  // the inline notice for the same meaning in either theme.
   const tone: Record<string, string> = {
-    info: 'border-brand-500/40 bg-brand-500/12',
-    success: 'border-emerald-400/40 bg-emerald-400/12',
-    error: 'border-rose-400/40 bg-rose-400/12'
+    info: 'callout-info',
+    success: 'callout-success',
+    error: 'callout-danger'
   }
 </script>
 

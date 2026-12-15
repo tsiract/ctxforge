@@ -33,7 +33,7 @@
     queued: 'chip chip-warn',
     running: 'chip chip-warn',
     done: 'chip chip-success',
-    error: 'chip !border-rose-400/40 !bg-rose-400/10 !text-rose-500'
+    error: 'chip chip-danger'
   }
 
   async function load() {

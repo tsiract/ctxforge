@@ -95,10 +95,8 @@
   </header>
 
   {#if setup && !setup.initialized}
-    <div
-      class="flex w-full flex-wrap items-center gap-3 rounded-xl border border-amber-400/30 bg-amber-400/5 px-4 py-3 text-sm"
-    >
-      <FileStack class="size-4 shrink-0 text-amber-500" />
+    <div class="flex w-full flex-wrap items-center gap-3 rounded-xl border callout-warn px-4 py-3 text-sm">
+      <FileStack class="size-4 shrink-0 text-warn" />
       <span class="flex-1">
         This project isn't initialized yet — install the analysis skill and scaffold the config.
       </span>
