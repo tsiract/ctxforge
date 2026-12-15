@@ -79,7 +79,43 @@
   let deleteWayId = $state<string | null>(null)
   let deleteWayOpen = $state(false)
 
+  // AI Way form state for the ConfigSheet
+  let waySheetOpen = $state(false)
+  let editingWayId = $state<string | null>(null)
+  let wayForm = $state<Partial<AiWay>>({})
+
+  function openAddWay() {
+    editingWayId = null
+    wayForm = {
+      name: 'New Way',
+      kind: 'llm',
+      url: form.llmUrl,
+      chatModel: form.chatModel,
+      embeddingModel: form.embeddingModel
+    }
+    waySheetOpen = true
+  }
+
+  function openEditWay(w: AiWay) {
+    editingWayId = w.id
+    wayForm = { ...w }
+    waySheetOpen = true
+  }
+
+  function saveWaySheet() {
+    if (editingWayId) {
+      const idx = ways.findIndex(w => w.id === editingWayId)
+      if (idx !== -1) ways[idx] = { ...ways[idx], ...wayForm } as AiWay
+    } else {
+      const id = uniqueWayId()
+      ways = [...ways, { ...wayForm, id } as AiWay]
+      if (!defaultWay) defaultWay = id
+    }
+    waySheetOpen = false
+  }
+
   function confirmRemoveWay(id: string) {
+    waySheetOpen = false // Close the edit sheet if open
     deleteWayId = id
     deleteWayOpen = true
   }
@@ -182,43 +218,11 @@
 
   // ---- AI ways ----
 
-  function patch(i: number, p: Partial<AiWay>) {
-    ways[i] = { ...ways[i], ...p }
-  }
-
   function uniqueWayId(): string {
     let n = ways.length + 1
     let id = `way-${n}`
     while (ways.some((w) => w.id === id)) id = `way-${++n}`
     return id
-  }
-
-  function addWay() {
-    const id = uniqueWayId()
-    ways = [
-      ...ways,
-      {
-        id,
-        name: 'Local LLM',
-        kind: 'llm',
-        url: form.llmUrl,
-        chatModel: form.chatModel,
-        embeddingModel: form.embeddingModel
-      }
-    ]
-    if (!defaultWay) defaultWay = id
-  }
-
-  function removeWay(id: string) {
-    confirmRemoveWay(id)
-  }
-
-  function setKind(i: number, kind: AiWay['kind']) {
-    patch(i, { kind })
-  }
-
-  function setWayTool(i: number, tool: string) {
-    patch(i, { tool })
   }
 
   function setMapping(action: string, id: string) {
@@ -287,90 +291,51 @@
             </p>
           </div>
 
-          <ul class="mt-4 space-y-3">
-            {#each ways as w, i (w.id)}
-              <li class="space-y-2 rounded-xl border border-border bg-[var(--field-bg)] p-3 sm:p-4">
-                <div class="flex flex-wrap items-center gap-2">
-                  <input
-                    class="field flex-1"
-                    value={w.name}
-                    oninput={(e) => patch(i, { name: e.currentTarget.value })}
-                    placeholder="Way name"
-                    aria-label="Way name"
-                  />
-                  <select
-                    class="field w-40"
-                    value={w.kind}
-                    onchange={(e) => setKind(i, e.currentTarget.value as AiWay['kind'])}
-                    aria-label="Way kind"
-                  >
-                    <option value="llm">Local LLM</option>
-                    <option value="agent">Agent / IDE-CLI</option>
-                  </select>
-                  <label class="flex items-center gap-1.5 text-xs text-slate-400">
-                    <input
-                      type="radio"
-                      name="defaultWay"
-                      checked={defaultWay === w.id}
-                      onchange={() => (defaultWay = w.id)}
-                    />
-                    default
-                  </label>
-                  <button class="btn btn-ghost text-xs" onclick={() => confirmRemoveWay(w.id)} aria-label="Remove way">
-                    ✕
-                  </button>
-                </div>
-
-                {#if w.kind === 'llm'}
-                  <input
-                    class="field"
-                    value={w.url ?? ''}
-                    oninput={(e) => patch(i, { url: e.currentTarget.value })}
-                    placeholder="http://localhost:11434"
-                    aria-label="Local LLM URL"
-                  />
-                  <div class="grid gap-2 sm:grid-cols-2">
-                    <input
-                      class="field"
-                      value={w.chatModel ?? ''}
-                      oninput={(e) => patch(i, { chatModel: e.currentTarget.value })}
-                      placeholder="chat model (llama3.1)"
-                      aria-label="Chat model"
-                    />
-                    <input
-                      class="field"
-                      value={w.embeddingModel ?? ''}
-                      oninput={(e) => patch(i, { embeddingModel: e.currentTarget.value })}
-                      placeholder="embedding model (nomic-embed-text)"
-                      aria-label="Embedding model"
-                    />
+          <ul class="mt-4 grid gap-3 sm:grid-cols-2">
+            {#each ways as w (w.id)}
+              <li class="relative flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="font-medium text-slate-200">{w.name}</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                      {#if w.kind === 'llm'}
+                        Local LLM &middot; {w.chatModel || 'default chat'}
+                      {:else}
+                        Agent &middot; {agentTools.find(t => t.id === w.tool)?.label || 'unknown tool'}
+                      {/if}
+                    </p>
                   </div>
-                {:else}
-                  <SearchSelect
-                    label="AI tool"
-                    options={toolOptions}
-                    value={w.tool ?? ''}
-                    onchange={(id: string) => setWayTool(i, id)}
-                    placeholder="Choose a tool…"
-                  />
-                {/if}
+                  {#if defaultWay === w.id}
+                    <span class="chip chip-success shrink-0">Default</span>
+                  {/if}
+                </div>
+                <div class="mt-4 flex gap-2">
+                  <button class="btn btn-ghost text-xs flex-1 bg-[var(--surface)]" onclick={() => openEditWay(w)}>
+                    Edit
+                  </button>
+                  {#if defaultWay !== w.id}
+                    <button class="btn btn-ghost text-xs flex-1 bg-[var(--surface)]" onclick={() => (defaultWay = w.id)}>
+                      Set Default
+                    </button>
+                  {/if}
+                </div>
               </li>
             {/each}
           </ul>
 
-          <button class="btn btn-ghost mt-3 text-xs" onclick={addWay}>+ Add AI way</button>
+          <button class="btn btn-ghost mt-3 text-xs" onclick={openAddWay}>+ Add AI way</button>
 
-          <div class="mt-5 space-y-3 border-t border-border pt-5">
-            <span class="sheet-label">Map actions to ways</span>
+          <div class="mt-6 space-y-4 border-t border-[var(--border)] pt-6">
+            <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Map actions to ways</span>
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {#each ACTIONS as a (a.id)}
-                <label class="space-y-1.5 rounded-xl border border-border p-3">
-                  <span class="flex items-center justify-between gap-2 text-sm">
+                <label class="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
+                  <span class="flex items-center justify-between gap-2 text-sm font-medium">
                     {a.label}
-                    {#if a.agentOnly}<span class="text-xs text-slate-500">agent only</span>{/if}
+                    {#if a.agentOnly}<span class="text-xs font-normal text-slate-500">agent only</span>{/if}
                   </span>
                   <select
-                    class="field"
+                    class="field bg-[var(--surface)]"
                     value={mapping[a.id] ?? ''}
                     onchange={(e) => setMapping(a.id, e.currentTarget.value)}
                   >
@@ -431,19 +396,19 @@
             </p>
           </div>
           <div class="mt-4 grid gap-4 lg:grid-cols-2">
-            <label class="block space-y-1 lg:col-span-2">
-              <span class="text-xs uppercase tracking-wide text-slate-400">Local LLM URL</span>
+            <label class="block space-y-1.5 lg:col-span-2">
+              <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Local LLM URL</span>
               <input class="field" bind:value={form.llmUrl} placeholder="http://localhost:11434" />
               <span class="text-xs text-slate-400">
                 Any server that speaks the Ollama HTTP API works — Ollama, llama.cpp, LM Studio, LocalAI and others.
               </span>
             </label>
-            <label class="block space-y-1">
-              <span class="text-xs uppercase tracking-wide text-slate-400">Default embedding model</span>
+            <label class="block space-y-1.5">
+              <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Default embedding model</span>
               <input class="field" bind:value={form.embeddingModel} placeholder="nomic-embed-text" />
             </label>
-            <label class="block space-y-1">
-              <span class="text-xs uppercase tracking-wide text-slate-400">Default chat model</span>
+            <label class="block space-y-1.5">
+              <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Default chat model</span>
               <input class="field" bind:value={form.chatModel} placeholder="llama3.1" />
               <span class="text-xs text-slate-400">Queued answers are submitted to this model.</span>
             </label>
@@ -463,8 +428,8 @@
               Where your own n8n runs. Integrations point here; no secrets live in ctxforge.
             </p>
           </div>
-          <label class="mt-4 block max-w-2xl space-y-1">
-            <span class="text-xs uppercase tracking-wide text-slate-400">n8n base URL</span>
+          <label class="mt-4 block max-w-2xl space-y-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">n8n base URL</span>
             <input class="field" bind:value={form.n8nUrl} placeholder="http://localhost:5678" />
           </label>
         </section>
@@ -534,8 +499,8 @@
           {/if}
 
           {#if form.ocrEngine === 'vision'}
-            <label class="mt-4 block max-w-md space-y-1">
-              <span class="text-xs uppercase tracking-wide text-slate-400">Vision model</span>
+            <label class="mt-4 block max-w-md space-y-1.5">
+              <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Vision model</span>
               <input class="field" bind:value={form.ocrModel} placeholder="llava" />
             </label>
           {/if}
@@ -546,18 +511,18 @@
               else. Any OpenAI-compatible chat-completions endpoint works (OpenAI, Azure OpenAI, OpenRouter, …).
             </p>
             <div class="mt-3 grid gap-4 lg:grid-cols-3">
-              <label class="block space-y-1">
-                <span class="text-xs uppercase tracking-wide text-slate-400">Service base URL</span>
+              <label class="block space-y-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Service base URL</span>
                 <input class="field" bind:value={form.ocrCloudUrl} placeholder="https://api.openai.com/v1" />
               </label>
-              <label class="block space-y-1">
-                <span class="text-xs uppercase tracking-wide text-slate-400">
+              <label class="block space-y-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
                   API key {meta.hasOcrCloudKey ? '(stored — leave blank to keep)' : ''}
                 </span>
                 <input class="field" type="password" bind:value={cloudKey} placeholder="••••••••" />
               </label>
-              <label class="block space-y-1">
-                <span class="text-xs uppercase tracking-wide text-slate-400">Vision model</span>
+              <label class="block space-y-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Vision model</span>
                 <input class="field" bind:value={form.ocrCloudModel} placeholder="gpt-4o-mini" />
               </label>
             </div>
@@ -584,17 +549,76 @@
 
 {#if !loading && dirty}
   <div
-    class="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-3rem)] max-w-md -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-md)] lg:left-[calc(50%+8rem)]"
+    class="fixed top-0 right-0 bottom-0 z-50 flex w-80 flex-col border-l border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl animate-in slide-in-from-right-full duration-300"
   >
-    <div class="px-2 text-sm font-medium">Unsaved changes</div>
-    <div class="flex gap-2">
-      <button class="btn btn-ghost" onclick={load} disabled={saving}>Discard</button>
-      <button class="btn btn-primary" onclick={save} disabled={saving}>
+    <div class="mb-2 text-lg font-semibold">Unsaved changes</div>
+    <p class="text-sm text-slate-400">You have modified your settings. Save your changes to apply them.</p>
+    <div class="mt-auto flex flex-col gap-3">
+      <button class="btn btn-primary w-full py-2.5" onclick={save} disabled={saving}>
         {saving ? 'Saving…' : 'Save changes'}
       </button>
+      <button class="btn btn-ghost w-full py-2.5 text-danger" onclick={load} disabled={saving}>Discard</button>
     </div>
   </div>
 {/if}
+
+<ConfigSheet
+  bind:open={waySheetOpen}
+  title={editingWayId ? 'Edit AI Way' : 'Add AI Way'}
+>
+  <div class="space-y-4 py-2">
+    <label class="block space-y-1.5">
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Name <span class="text-danger">*</span></span>
+      <input class="field" bind:value={wayForm.name} placeholder="e.g. Local LLM" />
+    </label>
+    <label class="block space-y-1.5">
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Type</span>
+      <select class="field" bind:value={wayForm.kind}>
+        <option value="llm">Local LLM</option>
+        <option value="agent">Agent / IDE-CLI</option>
+      </select>
+    </label>
+
+    {#if wayForm.kind === 'llm'}
+      <label class="block space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Local LLM URL</span>
+        <input class="field" bind:value={wayForm.url} placeholder="http://localhost:11434" />
+      </label>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="block space-y-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Chat model</span>
+          <input class="field" bind:value={wayForm.chatModel} placeholder="llama3.1" />
+        </label>
+        <label class="block space-y-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Embedding model</span>
+          <input class="field" bind:value={wayForm.embeddingModel} placeholder="nomic-embed-text" />
+        </label>
+      </div>
+    {:else}
+      <div class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">AI Tool</span>
+        <SearchSelect
+          label="AI tool"
+          options={toolOptions}
+          value={wayForm.tool ?? ''}
+          onchange={(id: string) => (wayForm.tool = id)}
+          placeholder="Choose a tool…"
+        />
+      </div>
+    {/if}
+  </div>
+
+  {#snippet footer()}
+    {#if editingWayId}
+      <button class="btn btn-danger" onclick={() => confirmRemoveWay(editingWayId!)}>
+        <Trash2 class="size-4" />
+      </button>
+    {/if}
+    <span class="flex-1"></span>
+    <button class="btn btn-ghost" onclick={() => (waySheetOpen = false)}>Cancel</button>
+    <button class="btn btn-primary" onclick={saveWaySheet} disabled={!wayForm.name?.trim()}>Done</button>
+  {/snippet}
+</ConfigSheet>
 
 <ConfigSheet
   bind:open={deleteWayOpen}
