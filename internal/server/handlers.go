@@ -392,14 +392,10 @@ func isVisionModel(lower string) bool {
 // ---- analyze ----
 
 type analyzeRequest struct {
-	Engine         string   `json:"engine"`
-	Model          string   `json:"model"`
-	EmbeddingModel string   `json:"embeddingModel"`
-	Effort         string   `json:"effort"`
-	Prompt         string   `json:"prompt"`
-	UseRAG         bool     `json:"useRag"`
-	Query          string   `json:"query"`
-	Roles          []string `json:"roles"`
+	Engine         string `json:"engine"`
+	Model          string `json:"model"`
+	EmbeddingModel string `json:"embeddingModel"`
+	Prompt         string `json:"prompt"`
 }
 
 func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
@@ -426,27 +422,24 @@ func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	defer s.analyzeMu.Unlock()
 
 	ctx := r.Context()
+	// The reasoning effort and the knowledge-base augmentation for a run come
+	// from the analyze action's setting, configured once under "Map actions to
+	// ways" in Settings.
+	cfg := s.actionSetting("analyze")
 	prompt := strings.TrimSpace(body.Prompt)
 	if prompt == "" {
 		prompt = "Analyze this project and report its purpose, capabilities and risks."
 	}
 
-	if body.UseRAG {
-		if err := s.augmentWithKnowledge(ctx, &prompt, body, emit); err != nil {
+	if cfg.RAG {
+		if err := s.augmentWithKnowledge(ctx, &prompt, cfg, body.EmbeddingModel, emit); err != nil {
 			emit("log", "RAG skipped: "+err.Error())
 		}
 	}
 
 	if body.Engine == "agent" {
-		// The reasoning effort comes from the request, else the default set once
-		// in Settings. It only reaches a tool that documents an effort flag; the
-		// rest pick theirs interactively.
-		effort := strings.TrimSpace(body.Effort)
-		if effort == "" {
-			effort = s.reasoningEffort()
-		}
-		s.record("analyze", "analyze with agent", "done", body.Model, "rag="+boolLabel(body.UseRAG)+" effort="+effort)
-		s.runAgent(ctx, body.Model, effort, prompt, emit)
+		s.record("analyze", "analyze with agent", "done", body.Model, "rag="+boolLabel(cfg.RAG)+" effort="+cfg.Effort)
+		s.runAgent(ctx, body.Model, cfg.Effort, prompt, emit)
 		return
 	}
 
@@ -467,7 +460,7 @@ func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		emit("error", err.Error())
 	}
-	s.record("analyze", "analyze with model", "done", model, "rag="+boolLabel(body.UseRAG))
+	s.record("analyze", "analyze with model", "done", model, "rag="+boolLabel(cfg.RAG))
 	emit("done", "")
 }
 
@@ -478,16 +471,17 @@ func boolLabel(v bool) string {
 	return "off"
 }
 
-// augmentWithKnowledge prepends the top retrieval hits to the prompt.
-func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, body analyzeRequest, emit func(string, string)) error {
-	query := strings.TrimSpace(body.Query)
+// augmentWithKnowledge prepends the top retrieval hits to the prompt, using the
+// analyze action's configured query, roles and embedding model.
+func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, cfg aiActionSetting, embeddingModel string, emit func(string, string)) error {
+	query := strings.TrimSpace(cfg.Query)
 	if query == "" {
 		query = *prompt
 	}
 	if query == "" {
 		return nil
 	}
-	model := body.EmbeddingModel
+	model := embeddingModel
 	if model == "" {
 		model = s.embeddingModel()
 	}
@@ -497,7 +491,7 @@ func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, body 
 	if err != nil {
 		return err
 	}
-	hits, err := s.searchKnowledge(ctx, truncate(query, 4000), vec, body.Roles, "", 5)
+	hits, err := s.searchKnowledge(ctx, truncate(query, 4000), vec, cfg.Roles, "", 5)
 	if err != nil {
 		return err
 	}

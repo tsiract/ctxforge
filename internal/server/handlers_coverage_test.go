@@ -305,13 +305,13 @@ func TestAugmentWithKnowledge(t *testing.T) {
 
 	// Both the query and the prompt are empty: nothing to do.
 	empty := ""
-	if err := srv.augmentWithKnowledge(ctx, &empty, analyzeRequest{}, emit); err != nil {
+	if err := srv.augmentWithKnowledge(ctx, &empty, aiActionSetting{}, "", emit); err != nil {
 		t.Fatalf("empty augment error: %v", err)
 	}
 
 	// A query with no matching knowledge emits a log and leaves the prompt.
 	noHits := "explain the project"
-	if err := srv.augmentWithKnowledge(ctx, &noHits, analyzeRequest{Query: "nothing here"}, emit); err != nil {
+	if err := srv.augmentWithKnowledge(ctx, &noHits, aiActionSetting{Query: "nothing here"}, "", emit); err != nil {
 		t.Fatalf("no-hits augment error: %v", err)
 	}
 	if strings.Contains(noHits, "Relevant context") {
@@ -324,7 +324,7 @@ func TestAugmentWithKnowledge(t *testing.T) {
 		t.Fatalf("seed status = %d: %s", rec.Code, rec.Body.String())
 	}
 	prompt := "fox facts"
-	if err := srv.augmentWithKnowledge(ctx, &prompt, analyzeRequest{Query: "fox"}, emit); err != nil {
+	if err := srv.augmentWithKnowledge(ctx, &prompt, aiActionSetting{Query: "fox"}, "", emit); err != nil {
 		t.Fatalf("hit augment error: %v", err)
 	}
 	if !strings.Contains(prompt, "Relevant context") {
@@ -335,7 +335,7 @@ func TestAugmentWithKnowledge(t *testing.T) {
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
 	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	q := "hello"
-	if err := dead.augmentWithKnowledge(ctx, &q, analyzeRequest{Query: "hello"}, emit); err == nil {
+	if err := dead.augmentWithKnowledge(ctx, &q, aiActionSetting{Query: "hello"}, "", emit); err == nil {
 		t.Fatal("expected an embedding error from augmentWithKnowledge")
 	}
 }

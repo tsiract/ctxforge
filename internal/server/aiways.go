@@ -22,6 +22,22 @@ const (
 // human and file work, so they are deliberately absent.
 var aiWayActions = []string{"analyze", "prompt", "rewrite"}
 
+// aiWayEfforts is the closed set of reasoning efforts ctxforge offers. Only
+// these three are documented by both Claude Code and Codex, so a configured
+// effort is always accepted by a tool.
+var aiWayEfforts = []string{"low", "medium", "high"}
+
+// aiActionSetting is the per-action configuration shown beside each action
+// under "Map actions to ways": the reasoning effort an agent runs with and,
+// for the analyze run only, whether it augments its prompt with the local
+// knowledge base (RAG) and the scope it retrieves with.
+type aiActionSetting struct {
+	Effort string   `json:"effort,omitempty"`
+	RAG    bool     `json:"rag,omitempty"`
+	Query  string   `json:"query,omitempty"`
+	Roles  []string `json:"roles,omitempty"`
+}
+
 // aiWay is one named AI way. A Local LLM carries a URL and its models; an agent
 // carries a registry target id. The unused half is cleared on save, so a way can
 // never claim both.
@@ -38,9 +54,10 @@ type aiWay struct {
 // aiWayStore is the persisted shape, stored as one JSON value under the `aiWays`
 // kv key so the flat table needs no schema change.
 type aiWayStore struct {
-	Ways    []aiWay           `json:"ways"`
-	Default string            `json:"default"`
-	Mapping map[string]string `json:"mapping"`
+	Ways    []aiWay                    `json:"ways"`
+	Default string                     `json:"default"`
+	Mapping map[string]string          `json:"mapping"`
+	Actions map[string]aiActionSetting `json:"actions,omitempty"`
 }
 
 // aiWays reads the stored ways. When none have been configured it returns the
@@ -60,6 +77,7 @@ func (s *Server) aiWays() aiWayStore {
 		Ways:    ways,
 		Default: normalizeDefault(stored.Default, ways),
 		Mapping: normalizeMapping(stored.Mapping, ways),
+		Actions: normalizeActions(stored.Actions),
 	}
 }
 
@@ -68,7 +86,7 @@ func (s *Server) aiWays() aiWayStore {
 // default of running the analysis on the IDE/CLI the skill is installed for.
 func (s *Server) seedStore() aiWayStore {
 	ways := s.seedWays()
-	return aiWayStore{Ways: ways, Default: ways[0].ID, Mapping: map[string]string{}}
+	return aiWayStore{Ways: ways, Default: ways[0].ID, Mapping: map[string]string{}, Actions: map[string]aiActionSetting{}}
 }
 
 // seedWays is the synthetic default: one agent way for the project's tool, so
@@ -78,19 +96,28 @@ func (s *Server) seedWays() []aiWay {
 	return []aiWay{{ID: t.ID, Name: t.DisplayName, Kind: wayKindAgent, Tool: t.ID}}
 }
 
-// saveAIWays normalizes and persists the ways, the default and the mapping.
-func (s *Server) saveAIWays(ways []aiWay, defaultID string, mapping map[string]string) error {
+// saveAIWays normalizes and persists the ways, the default, the mapping and the
+// per-action settings.
+func (s *Server) saveAIWays(ways []aiWay, defaultID string, mapping map[string]string, actions map[string]aiActionSetting) error {
 	normalized := normalizeWays(ways)
 	store := aiWayStore{
 		Ways:    normalized,
 		Default: normalizeDefault(defaultID, normalized),
 		Mapping: normalizeMapping(mapping, normalized),
+		Actions: normalizeActions(actions),
 	}
 	raw, err := json.Marshal(store)
 	if err != nil {
 		return err
 	}
 	return s.store.SetKV("aiWays", string(raw))
+}
+
+// actionSetting resolves the configuration for one action, falling back to the
+// safe defaults when the action has not been configured, so a caller never
+// needs its own default.
+func (s *Server) actionSetting(action string) aiActionSetting {
+	return normalizeActionSetting(action, s.aiWays().Actions[action])
 }
 
 // wayFor resolves the way an action runs with: its mapping, else the default.
@@ -185,6 +212,58 @@ func normalizeMapping(m map[string]string, ways []aiWay) map[string]string {
 				out[action] = id
 			}
 		}
+	}
+	return out
+}
+
+// normalizeActions keeps only known actions and clamps each one's fields.
+func normalizeActions(in map[string]aiActionSetting) map[string]aiActionSetting {
+	out := map[string]aiActionSetting{}
+	for _, action := range aiWayActions {
+		as, ok := in[action]
+		if !ok {
+			continue
+		}
+		out[action] = normalizeActionSetting(action, as)
+	}
+	return out
+}
+
+// normalizeActionSetting clamps one action's setting: the effort to the offered
+// set and, for any action that never augments a prompt, the RAG fields cleared.
+func normalizeActionSetting(action string, as aiActionSetting) aiActionSetting {
+	as.Effort = normalizeEffort(as.Effort)
+	as.Query = strings.TrimSpace(as.Query)
+	as.Roles = cleanRoles(as.Roles)
+	if action != "analyze" {
+		as.RAG, as.Query, as.Roles = false, "", nil
+	}
+	return as
+}
+
+// normalizeEffort keeps only the offered efforts, falling back to the safe
+// default so a configured value can never be rejected by a tool.
+func normalizeEffort(v string) string {
+	v = strings.TrimSpace(v)
+	for _, e := range aiWayEfforts {
+		if v == e {
+			return v
+		}
+	}
+	return "medium"
+}
+
+// cleanRoles trims a role list and drops blanks, returning nil when empty so the
+// JSON stays small.
+func cleanRoles(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, r := range in {
+		if t := strings.TrimSpace(r); t != "" {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

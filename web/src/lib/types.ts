@@ -37,6 +37,18 @@ export interface AiWay {
   tool?: string
 }
 
+/**
+ * One action's configuration under "Map actions to ways": the reasoning effort
+ * its agent runs with and, for the analyze action only, whether the run augments
+ * its prompt with the local knowledge base (RAG) and the scope it retrieves with.
+ */
+export interface AiActionSetting {
+  effort?: string
+  rag?: boolean
+  query?: string
+  roles?: string[]
+}
+
 /** GET /api/settings (and POST echo). */
 export interface Settings {
   llmUrl: string
@@ -46,12 +58,12 @@ export interface Settings {
   ocrEngine: string
   /** The shared n8n base URL every integration runs against. */
   n8nUrl: string
-  /** The default reasoning effort passed to an agent CLI on a run. */
-  reasoningEffort: string
   /** The named AI ways, the default way and the action -> way mapping. */
   aiWays: AiWay[]
   defaultWay: string
   aiMapping: Record<string, string>
+  /** Per-action settings under "Map actions to ways" (effort, and RAG for analyze). */
+  aiActions: Record<string, AiActionSetting>
   /** The AI tools an agent way can point at. */
   agentTools?: PromptTool[]
   plainOcrReady: boolean
@@ -396,16 +408,14 @@ export interface PromptSubmit {
   delaySeconds?: number
 }
 
-/** The body of POST /api/analyze. */
+/** The body of POST /api/analyze. The reasoning effort and the RAG augmentation
+ * for this run come from the "analyze" action's setting under "Map actions to
+ * ways", not from the request. */
 export interface AnalyzeRequest {
   engine: string
   model: string
   embeddingModel?: string
-  effort?: string
   prompt?: string
-  useRag?: boolean
-  query?: string
-  roles?: string[]
 }
 
 /** One comment recorded against a card (a reopen reason, with optional images). */

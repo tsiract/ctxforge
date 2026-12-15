@@ -5,7 +5,8 @@
   // it; the send icon runs it now and the analysis streams above. Which AI way
   // the run and the prompt idiom use is configured once in Settings, so the
   // surface shows the way it will run with instead of asking every time. The
-  // remaining knobs — effort, RAG, variables, features and template — live in a
+  // reasoning effort and RAG augmentation live under Settings → Map actions to
+  // ways; the remaining knobs — variables, features and template — live in a
   // sliding sheet so the surface stays as quiet as a chat box.
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
@@ -98,12 +99,11 @@
     return !!t?.cli
   })
 
-  // The reasoning effort is configured once in Settings and read at load; the
-  // run sends it so an agent CLI that documents an effort flag honors it.
+  // The reasoning effort and the knowledge-base (RAG) augmentation are set once
+  // under Settings → Map actions to ways, on the "analyze" action, and read at
+  // load. The run sends neither: the server resolves them from that setting.
   let effort = $state('medium')
-  let useRag = $state(true)
-  let ragQuery = $state('')
-  let ragRoles = $state('')
+  let analyzeRag = $state(false)
 
   let agentTools = $state<PromptTool[]>([])
 
@@ -133,8 +133,10 @@
       ways = s.aiWays ?? []
       defaultWay = s.defaultWay ?? ''
       mapping = { ...(s.aiMapping ?? {}) }
-      // The reasoning effort is configured once in Settings; the run uses it.
-      effort = s.reasoningEffort || 'medium'
+      // The reasoning effort and RAG are configured once in Settings → Map
+      // actions to ways, on the analyze action; the run uses them server-side.
+      effort = s.aiActions?.analyze?.effort || 'medium'
+      analyzeRag = !!s.aiActions?.analyze?.rag
       const idiom = pickWay(ways, mapping, defaultWay, 'prompt')
       await applyToolById(idiom?.kind === 'agent' ? (idiom.tool ?? '') : '')
       const facts = await api.facts().catch(() => null)
@@ -228,14 +230,7 @@
           engine,
           model: runModel,
           embeddingModel: runEmbedding,
-          effort,
-          prompt: brief,
-          useRag,
-          query: ragQuery,
-          roles: ragRoles
-            .split(',')
-            .map((r) => r.trim())
-            .filter(Boolean)
+          prompt: brief
         })
       })
       if (!res.ok || !res.body) {
@@ -413,11 +408,11 @@
           <Link
             href="/settings"
             class="text-xs text-slate-500 underline-offset-2 hover:text-slate-300 hover:underline"
-            title="Change the AI way and reasoning effort in Settings"
+            title="Change the AI way, reasoning effort and knowledge-base (RAG) augmentation under Settings → Map actions to ways"
           >
             Runs with <strong class="font-medium text-slate-400">{wayName}</strong>{#if engine === 'agent'}<span>
                 · {effort} effort
-              </span>{/if}
+              </span>{/if}{#if engine === 'agent' && analyzeRag}<span> · RAG on</span>{/if}
           </Link>
           {#if supportsRun}
             <button
@@ -451,31 +446,11 @@
 <ConfigSheet
   bind:open={sheetOpen}
   title="Analyze &amp; prompt configuration"
-  description="The way the analysis runs and the reasoning effort are set once in Settings; change them there."
+  description="The way the analysis runs, its reasoning effort and its knowledge-base (RAG) augmentation are set once in Settings → Map actions to ways; change them there."
 >
   {#snippet icon()}<SlidersHorizontal class="size-4" />{/snippet}
 
   <section class="space-y-4 py-2">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400">Knowledge base</h3>
-    <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 transition hover:border-brand-500/50">
-      <input type="checkbox" bind:checked={useRag} class="h-4 w-4" />
-      <span class="text-sm font-medium">Augment with the knowledge base (RAG)</span>
-    </label>
-    {#if useRag}
-      <div class="space-y-4 pl-1">
-        <label class="block space-y-1.5">
-          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Retrieval query</span>
-          <input class="field" bind:value={ragQuery} placeholder="Optional override" />
-        </label>
-        <label class="block space-y-1.5">
-          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Roles</span>
-          <input class="field" bind:value={ragRoles} placeholder="e.g. admin (comma-separated)" />
-        </label>
-      </div>
-    {/if}
-  </section>
-
-  <section class="space-y-4 py-2 mt-6">
     <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400">Variables</h3>
     <div class="grid gap-4 sm:grid-cols-2">
       <label class="block space-y-1.5">

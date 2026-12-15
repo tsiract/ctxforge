@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import type { AiWay, PromptTool, Settings } from '../lib/types'
+  import type { AiActionSetting, AiWay, PromptTool, Settings } from '../lib/types'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import SearchSelect from '../lib/components/SearchSelect.svelte'
   import ConfigSheet from '../components/ConfigSheet.svelte'
@@ -17,7 +17,6 @@
     | 'ocrCloudUrl'
     | 'ocrCloudModel'
     | 'n8nUrl'
-    | 'reasoningEffort'
   >
   type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote' | 'cloudOcrReady' | 'hasOcrCloudKey'>
 
@@ -37,7 +36,6 @@
   // The in-page section index, so a long page stays easy to navigate.
   const SECTIONS: { id: string; label: string }[] = [
     { id: 'ai-ways', label: 'AI ways' },
-    { id: 'reasoning', label: 'Reasoning' },
     { id: 'models', label: 'Models' },
     { id: 'automation', label: 'Automation' },
     { id: 'ocr', label: 'Image OCR' },
@@ -52,8 +50,7 @@
     ocrModel: '',
     ocrCloudUrl: '',
     ocrCloudModel: '',
-    n8nUrl: '',
-    reasoningEffort: 'medium'
+    n8nUrl: ''
   })
   let meta = $state<OcrMeta>({
     plainOcrReady: true,
@@ -70,6 +67,10 @@
   let ways = $state<AiWay[]>([])
   let defaultWay = $state('')
   let mapping = $state<Record<string, string>>({})
+  // Per-action settings under "Map actions to ways": the reasoning effort each
+  // action's agent runs with and, for the analyze action, the knowledge-base
+  // (RAG) augmentation. Kept here so a run needs no per-page configuration.
+  let actions = $state<Record<string, AiActionSetting>>({})
   let agentTools = $state<PromptTool[]>([])
 
   let loading = $state(true)
@@ -137,7 +138,7 @@
   // compared against the live form, so the save affordances can react.
   let savedSnapshot = $state('')
   function snapshot(): string {
-    return JSON.stringify({ form, ways, defaultWay, mapping, cloudKey })
+    return JSON.stringify({ form, ways, defaultWay, mapping, actions, cloudKey })
   }
   let dirty = $derived(snapshot() !== savedSnapshot)
 
@@ -167,13 +168,13 @@
         ocrModel: s.ocrModel ?? '',
         ocrCloudUrl: s.ocrCloudUrl ?? '',
         ocrCloudModel: s.ocrCloudModel ?? '',
-        n8nUrl: s.n8nUrl ?? '',
-        reasoningEffort: s.reasoningEffort ?? 'medium'
+        n8nUrl: s.n8nUrl ?? ''
       }
       meta = metaOf(s)
       ways = s.aiWays ?? []
       defaultWay = s.defaultWay ?? ''
       mapping = { ...(s.aiMapping ?? {}) }
+      actions = { ...(s.aiActions ?? {}) }
       agentTools = s.agentTools ?? []
       cloudKey = ''
       app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
@@ -194,13 +195,14 @@
         ocrCloudKey: cloudKey,
         aiWays: ways,
         defaultWay,
-        aiMapping: mapping
+        aiMapping: mapping,
+        aiActions: actions
       })
       meta = metaOf(s)
-      form.reasoningEffort = s.reasoningEffort ?? form.reasoningEffort
       ways = s.aiWays ?? ways
       defaultWay = s.defaultWay ?? ''
       mapping = { ...(s.aiMapping ?? {}) }
+      actions = { ...(s.aiActions ?? {}) }
       cloudKey = ''
       app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
       savedSnapshot = snapshot()
@@ -233,6 +235,24 @@
     if (id) next[action] = id
     else delete next[action]
     mapping = next
+  }
+
+  // setAction merges a partial change into one action's setting, replacing the
+  // record so Svelte's reactivity picks it up.
+  function setAction(action: string, patch: Partial<AiActionSetting>) {
+    actions = { ...actions, [action]: { ...actions[action], ...patch } }
+  }
+
+  // effortFor resolves an action's shown effort to an offered value, mirroring
+  // the server's fallback so the segmented control always shows a selection.
+  function effortFor(action: string): string {
+    const e = actions[action]?.effort
+    return e === 'low' || e === 'medium' || e === 'high' ? e : 'medium'
+  }
+
+  // setRoles parses the comma-separated role field into a clean list.
+  function setRoles(action: string, text: string) {
+    setAction(action, { roles: text.split(',').map((r) => r.trim()).filter(Boolean) })
   }
 
   // A prompt-idiom or re-write mapping only offers agent ways.
@@ -332,61 +352,85 @@
             <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Map actions to ways</span>
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {#each ACTIONS as a (a.id)}
-                <label class="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
-                  <span class="flex items-center justify-between gap-2 text-sm font-medium">
-                    {a.label}
+                <div class="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
+                  <div class="flex items-center justify-between gap-2 text-sm font-medium">
+                    <span>{a.label}</span>
                     {#if a.agentOnly}<span class="text-xs font-normal text-slate-500">agent only</span>{/if}
-                  </span>
-                  <select
-                    class="field bg-[var(--surface)]"
-                    value={mapping[a.id] ?? ''}
-                    onchange={(e) => setMapping(a.id, e.currentTarget.value)}
-                  >
-                    <option value="">use the default way</option>
-                    {#each optionsFor(a.agentOnly) as w (w.id)}
-                      <option value={w.id}>{w.name}</option>
-                    {/each}
-                  </select>
-                </label>
+                  </div>
+                  <label class="block space-y-1.5">
+                    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">AI way</span>
+                    <select
+                      class="field bg-[var(--surface)]"
+                      value={mapping[a.id] ?? ''}
+                      onchange={(e) => setMapping(a.id, e.currentTarget.value)}
+                    >
+                      <option value="">use the default way</option>
+                      {#each optionsFor(a.agentOnly) as w (w.id)}
+                        <option value={w.id}>{w.name}</option>
+                      {/each}
+                    </select>
+                  </label>
+
+                  <div class="space-y-1.5">
+                    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Reasoning effort</span>
+                    <div class="seg" role="group" aria-label="{a.label} reasoning effort">
+                      {#each EFFORTS as e (e)}
+                        <button
+                          type="button"
+                          aria-pressed={effortFor(a.id) === e}
+                          onclick={() => setAction(a.id, { effort: e })}
+                        >
+                          {e}
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+
+                  {#if a.id === 'analyze'}
+                    <div class="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+                      <label class="flex cursor-pointer items-center gap-3">
+                        <input
+                          type="checkbox"
+                          class="h-4 w-4"
+                          checked={!!actions[a.id]?.rag}
+                          onchange={(e) => setAction(a.id, { rag: e.currentTarget.checked })}
+                        />
+                        <span class="text-sm font-medium">Augment with knowledge base (RAG)</span>
+                      </label>
+                      {#if actions[a.id]?.rag}
+                        <label class="block space-y-1.5">
+                          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Retrieval query</span>
+                          <input
+                            class="field bg-[var(--surface-2)]"
+                            value={actions[a.id]?.query ?? ''}
+                            oninput={(e) => setAction(a.id, { query: e.currentTarget.value })}
+                            placeholder="Defaults to the prompt"
+                          />
+                        </label>
+                        <label class="block space-y-1.5">
+                          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Roles</span>
+                          <input
+                            class="field bg-[var(--surface-2)]"
+                            value={(actions[a.id]?.roles ?? []).join(', ')}
+                            oninput={(e) => setRoles(a.id, e.currentTarget.value)}
+                            placeholder="e.g. admin (comma-separated)"
+                          />
+                        </label>
+                        <p class="text-xs text-slate-500">
+                          Uses the <strong>Default embedding model</strong> below. Empty roles mean the whole knowledge
+                          base.
+                        </p>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
               {/each}
             </div>
             <p class="text-xs text-slate-500">
-              Knowledge indexing uses the <strong>Default embedding model</strong> below. Questions and Skills take no AI
-              way — you answer the questions and edit the skills in your tool's own folder.
+              Each action runs with its own reasoning effort; only <strong>analyze</strong> can augment its prompt with
+              the knowledge base. Questions and Skills take no AI way — you answer the questions and edit the skills in
+              your tool's own folder.
             </p>
-          </div>
-        </section>
-
-        <!-- Reasoning -->
-        <section id="reasoning" class="card scroll-mt-24 p-5 sm:p-6">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2">
-              <h2 class="text-base font-semibold">Reasoning effort</h2>
-              <InfoTooltip
-                text="How much the agent should reason before it answers. It applies to agent / IDE-CLI ways only, and reaches a tool that documents an effort flag (Claude Code, Codex). Copilot and Kiro pick theirs inside /model."
-              />
-            </div>
-            <p class="max-w-3xl text-sm text-slate-400">
-              The default reasoning effort Context Forge passes to an agent CLI on a run. Only
-              <strong class="font-medium text-slate-200">low</strong>,
-              <strong class="font-medium text-slate-200">medium</strong>
-              and <strong class="font-medium text-slate-200">high</strong> are offered — both Claude Code and Codex accept
-              them. A Local LLM way is not affected.
-            </p>
-          </div>
-          <div class="mt-4 flex flex-wrap items-center gap-3">
-            <div class="seg" role="group" aria-label="Reasoning effort">
-              {#each EFFORTS as e (e)}
-                <button
-                  type="button"
-                  aria-pressed={form.reasoningEffort === e}
-                  onclick={() => (form.reasoningEffort = e)}
-                >
-                  {e}
-                </button>
-              {/each}
-            </div>
-            <span class="text-xs text-slate-500">Applied when an agent way runs the analysis.</span>
           </div>
         </section>
 

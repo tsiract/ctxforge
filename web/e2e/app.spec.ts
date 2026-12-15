@@ -378,9 +378,9 @@ test.describe('Analyze & Prompt route', () => {
 
   test('configuration lives in a sliding sheet without an AI selector', async ({ page }) => {
     await page.goto('/prompt')
-    // The sheet holds only the knobs that shape the prompt and the run — RAG,
-    // variables, features and template. Which AI to use and the reasoning effort
-    // are configured once in Settings, not here.
+    // The sheet holds only the knobs that shape the prompt — variables, features
+    // and template. Which AI to use, the reasoning effort and the knowledge-base
+    // (RAG) augmentation are configured once in Settings, not here.
     // The Configure button also names the mapped tool (e.g. "Configure · Cursor"),
     // so match its prefix rather than the whole label.
     await page.getByRole('button', { name: /Configure/ }).click()
@@ -389,6 +389,7 @@ test.describe('Analyze & Prompt route', () => {
     await expect(page.getByText('Variables', { exact: true })).toBeVisible()
     await expect(page.getByPlaceholder('my-service')).toBeVisible()
     await expect(page.getByText('Reasoning effort', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('Knowledge base', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
     await expect(page.getByText('AI tool', { exact: true })).toHaveCount(0)
   })
@@ -567,7 +568,7 @@ test.describe('Settings route', () => {
     // The section index (visible at the lg breakpoint) jumps between the groups.
     const nav = page.getByRole('navigation', { name: 'Settings sections' })
     await expect(nav).toBeVisible()
-    for (const label of ['AI ways', 'Reasoning', 'Models', 'Automation', 'Image OCR', 'Server']) {
+    for (const label of ['AI ways', 'Models', 'Automation', 'Image OCR', 'Server']) {
       await expect(nav.getByRole('button', { name: label })).toBeVisible()
     }
   })
@@ -578,13 +579,16 @@ test.describe('Settings route', () => {
     await expect(page.getByText('Map actions to ways')).toBeVisible()
   })
 
-  test('reasoning effort is a low/medium/high control', async ({ page }) => {
+  test('reasoning effort and RAG live per action under Map actions to ways', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByRole('heading', { name: 'Reasoning effort' })).toBeVisible()
-    const effort = page.getByRole('group', { name: 'Reasoning effort' })
-    await expect(effort.getByRole('button', { name: 'low' })).toBeVisible()
-    await expect(effort.getByRole('button', { name: 'medium' })).toBeVisible()
-    await expect(effort.getByRole('button', { name: 'high' })).toBeVisible()
+    // Every mapped action carries its own low/medium/high control.
+    const analyze = page.getByRole('group', { name: /run reasoning effort/ })
+    await expect(analyze.getByRole('button', { name: 'low' })).toBeVisible()
+    await expect(analyze.getByRole('button', { name: 'medium' })).toBeVisible()
+    await expect(analyze.getByRole('button', { name: 'high' })).toBeVisible()
+    await expect(page.getByRole('group', { name: /agent reasoning effort/ })).toBeVisible()
+    // Only the analyze action augments its prompt with the knowledge base (RAG).
+    await expect(page.getByText('Augment with knowledge base (RAG)')).toBeVisible()
   })
 
   test('AI models section exists', async ({ page }) => {
@@ -606,13 +610,13 @@ test.describe('Settings route', () => {
     await expect(page.getByPlaceholder('llava')).toBeVisible()
   })
 
-  test('a clean load shows Saved and an edit reveals the unsaved-changes bar', async ({ page }) => {
+  test('a clean load has no dirty bar and an edit reveals it', async ({ page }) => {
     await page.goto('/settings')
-    // Nothing to save yet, so the header button is inert and reads Saved.
-    await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible()
+    // Nothing to save yet, so the floating unsaved-changes bar is absent.
+    await expect(page.getByText('You have modified your settings.')).toHaveCount(0)
     // Editing a field flips the page to dirty and surfaces the floating bar.
     await page.getByPlaceholder('http://localhost:11434').first().fill('http://localhost:9999')
-    await expect(page.getByText('You have unsaved changes.')).toBeVisible()
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save changes' }).first()).toBeVisible()
   })
 
