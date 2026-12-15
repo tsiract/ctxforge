@@ -14,6 +14,7 @@
   import Gauge from '@lucide/svelte/icons/gauge'
   import PenLine from '@lucide/svelte/icons/pen-line'
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
 
   let facts = $state<Facts | null>(null)
   let progress = $state<Progress | null>(null)
@@ -100,31 +101,25 @@
       <span class="flex-1">
         This project isn't initialized yet — install the analysis skill and scaffold the config.
       </span>
-      <Dialog.Root bind:open={initOpen}>
-        <Dialog.Trigger>
-          {#snippet child({ props })}
-            <Button {...props} size="sm" class="shrink-0">Initialize now</Button>
-          {/snippet}
-        </Dialog.Trigger>
-        <Dialog.Content class="sm:max-w-md">
-          <Dialog.Title>Initialize this project</Dialog.Title>
-          <Dialog.Description>
-            Installs the <code class="text-foreground">ctxforge-analyze</code> skill into the detected AI tool and
-            scaffolds <code class="text-foreground">ctxforge.config.json</code>. Identical to running
-            <code class="text-foreground">ctxforge init</code> in the project.
-          </Dialog.Description>
-          <footer class="flex justify-end gap-2">
-            <Dialog.Close>
-              {#snippet child({ props })}
-                <Button {...props} variant="outline">Cancel</Button>
-              {/snippet}
-            </Dialog.Close>
-            <Button onclick={initialize} disabled={initializing}>
-              {initializing ? 'Initializing…' : 'Initialize now'}
-            </Button>
-          </footer>
-        </Dialog.Content>
-      </Dialog.Root>
+      <Button size="sm" class="shrink-0" onclick={() => (initOpen = true)}>Initialize now</Button>
+      <ConfigSheet
+        bind:open={initOpen}
+        title="Initialize this project"
+        description="Installs the ctxforge-analyze skill into the detected AI tool and scaffolds ctxforge.config.json. Identical to running ctxforge init in the project."
+      >
+        {#snippet icon()}<FileStack class="size-4" />{/snippet}
+        
+        <div class="text-sm text-slate-400">
+          <p>This action will set up the workspace for Context Forge to extract facts properly.</p>
+        </div>
+
+        {#snippet footer()}
+          <Button variant="ghost" class="flex-1" onclick={() => (initOpen = false)}>Cancel</Button>
+          <Button class="flex-1" onclick={initialize} disabled={initializing}>
+            {initializing ? 'Initializing…' : 'Initialize now'}
+          </Button>
+        {/snippet}
+      </ConfigSheet>
     </div>
   {/if}
 
