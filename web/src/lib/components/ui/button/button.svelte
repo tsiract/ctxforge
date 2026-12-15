@@ -13,10 +13,10 @@
         link: 'text-primary underline-offset-4 hover:underline'
       },
       size: {
-        default: 'h-9 px-4 py-2',
-        sm: 'h-8 rounded-md px-3 text-xs',
-        lg: 'h-10 rounded-md px-6',
-        icon: 'size-9'
+        default: 'h-[44px] px-4 py-2',
+        sm: 'min-h-[44px] rounded-md px-3 text-xs',
+        lg: 'h-12 rounded-md px-6',
+        icon: 'size-[44px]'
       }
     },
     defaultVariants: { variant: 'default', size: 'default' }
