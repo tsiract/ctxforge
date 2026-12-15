@@ -101,7 +101,7 @@
   {#if data.dir}
     <div class="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
       <span>
-        Questions live in the project at <code class="rounded bg-slate-700/40 px-1">{data.dir}</code> — the same files the
+        Questions live in the project at <code class="rounded bg-[var(--surface-2)] px-1">{data.dir}</code> — the same files the
         CLI and the skill use.
       </span>
     </div>
@@ -124,7 +124,7 @@
     {:else}
       <ul class="space-y-4">
         {#each questions as q (q.id)}
-          <li class="rounded-xl border border-slate-700/40 bg-slate-900/30 p-4">
+          <li class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4">
             <div class="flex flex-wrap items-center gap-2">
               <span class={statusChip[q.status] ?? 'chip'}>{q.status}</span>
               {#if q.priority}<span class="chip">{q.priority}</span>{/if}
@@ -141,20 +141,32 @@
               </div>
             {/if}
 
-            <div class="mt-3 space-y-2">
-              <textarea
-                class="field h-24 resize-y"
-                bind:value={drafts[q.id]}
-                placeholder="Your answer — add any context the investigation needs…"></textarea>
-              <div class="flex flex-wrap items-center gap-2">
-                <input class="field w-52" bind:value={respondents[q.id]} placeholder="Your name (optional)" />
-                <button class="btn btn-primary text-xs" onclick={() => answer(q)} disabled={busy === q.id}>
+            <div class="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
+              <label class="block space-y-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Your answer <span class="text-danger">*</span></span>
+                <textarea
+                  class="field h-24 resize-y"
+                  bind:value={drafts[q.id]}
+                  placeholder="Provide the context or clarification requested…"
+                ></textarea>
+              </label>
+              
+              <div class="flex flex-wrap items-end gap-3">
+                <label class="block flex-1 space-y-1.5 sm:max-w-[14rem]">
+                  <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Respondent name</span>
+                  <input class="field" bind:value={respondents[q.id]} placeholder="Optional" />
+                </label>
+                
+                <button class="btn btn-primary" onclick={() => answer(q)} disabled={busy === q.id}>
                   {busy === q.id ? 'Saving…' : q.answer ? 'Update answer' : 'Record answer'}
                 </button>
-                {#if q.date}<span class="text-xs text-slate-400">
-                    answered {q.date}{q.respondent ? ` · ${q.respondent}` : ''}
-                  </span>{/if}
               </div>
+              
+              {#if q.date}
+                <div class="text-xs text-slate-400">
+                  Answered {q.date}{q.respondent ? ` · ${q.respondent}` : ''}
+                </div>
+              {/if}
             </div>
           </li>
         {/each}

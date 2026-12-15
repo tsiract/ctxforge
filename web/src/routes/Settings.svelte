@@ -214,7 +214,7 @@
   }
 </script>
 
-<div class="space-y-6">
+<div class="space-y-6 pb-24">
   <header class="flex flex-wrap items-start justify-between gap-4">
     <div class="space-y-1">
       <div class="flex items-center gap-2">
@@ -226,9 +226,6 @@
         this machine.
       </p>
     </div>
-    <button class="btn btn-primary" onclick={save} disabled={saving || !dirty}>
-      {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}
-    </button>
   </header>
 
   {#if loading}
@@ -579,3 +576,17 @@
     </div>
   {/if}
 </div>
+
+{#if !loading && dirty}
+  <div
+    class="fixed bottom-6 left-1/2 z-50 flex w-[calc(100%-3rem)] max-w-md -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-md)] lg:left-[calc(50%+8rem)]"
+  >
+    <div class="px-2 text-sm font-medium">Unsaved changes</div>
+    <div class="flex gap-2">
+      <button class="btn btn-ghost" onclick={load} disabled={saving}>Discard</button>
+      <button class="btn btn-primary" onclick={save} disabled={saving}>
+        {saving ? 'Saving…' : 'Save changes'}
+      </button>
+    </div>
+  </div>
+{/if}

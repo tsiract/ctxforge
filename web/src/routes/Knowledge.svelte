@@ -203,24 +203,27 @@
   </header>
 
   <!-- Scope -->
-  <section class="card grid gap-4 p-5 md:grid-cols-3">
-    <label class="space-y-1">
-      <span class="text-xs uppercase tracking-wide text-slate-400">Scope id</span>
-      <input class="field" bind:value={scopeId} placeholder="default" />
-    </label>
-    <label class="space-y-1">
-      <span class="text-xs uppercase tracking-wide text-slate-400">Roles (comma-separated, blank = public)</span>
-      <input class="field" bind:value={scopeRoles} placeholder="admin, reader" />
-    </label>
-    <label class="space-y-1">
-      <span class="text-xs uppercase tracking-wide text-slate-400">File type</span>
-      <select class="field" bind:value={fileType}>
-        <option value="auto">Auto detect</option>
-        <option value="text">Text</option>
-        <option value="pdf">PDF</option>
-        <option value="image">Image (OCR)</option>
-      </select>
-    </label>
+  <section class="card p-5">
+    <h2 class="mb-4 font-semibold">Scope & Context</h2>
+    <div class="grid gap-4 md:grid-cols-3">
+      <label class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Scope ID <span class="text-danger">*</span></span>
+        <input class="field" bind:value={scopeId} placeholder="default" />
+      </label>
+      <label class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Roles</span>
+        <input class="field" bind:value={scopeRoles} placeholder="e.g. admin, reader (blank = public)" />
+      </label>
+      <label class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">File type</span>
+        <select class="field" bind:value={fileType}>
+          <option value="auto">Auto detect</option>
+          <option value="text">Text</option>
+          <option value="pdf">PDF</option>
+          <option value="image">Image (OCR)</option>
+        </select>
+      </label>
+    </div>
   </section>
 
   <section class="grid gap-4 lg:grid-cols-2">
@@ -261,7 +264,7 @@
           <ul class="space-y-1">
             {#each staged as f, i (f.name + i)}
               <li
-                class="flex items-center gap-2 rounded-lg border border-slate-700/40 bg-slate-900/40 px-3 py-2 text-sm"
+                class="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm"
               >
                 <span>{typeIcon[detectType(f.name)] ?? '•'}</span>
                 <span class="min-w-0 flex-1 truncate">{f.name}</span>
@@ -426,10 +429,10 @@
     {:else if docs.length === 0}
       <p class="text-sm text-slate-400">Nothing indexed yet. Upload a file or add a note above.</p>
     {:else}
-      <ul class="divide-y divide-slate-700/40">
+      <ul class="divide-y divide-[var(--border)]">
         {#each docs as doc (doc.id)}
           <li class="flex items-center gap-3 py-3">
-            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-700/40">
+            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-2)]">
               {typeIcon[doc.type] ?? '•'}
             </span>
             <div class="min-w-0 flex-1">
@@ -470,7 +473,7 @@
           <p class="text-sm text-slate-400">No matching chunks for the given roles.</p>
         {/if}
         {#each hits as hit (hit.chunk?.id ?? hit.id)}
-          <div class="rounded-xl border border-slate-700/40 bg-slate-900/40 p-3">
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
             <div class="mb-1 flex items-center justify-between text-xs text-slate-400">
               <span>{hit.chunk?.document_id ?? hit.document_id}</span>
               <span>{((hit.score ?? 0) * 100).toFixed(1)}%</span>

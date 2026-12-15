@@ -250,8 +250,8 @@
 
   {#if info && !info.present}
     <div class="card callout-warn p-4 text-sm">
-      This project has no <code class="rounded bg-slate-700/40 px-1">{info.directory}</code> yet. Run
-      <code class="rounded bg-slate-700/40 px-1">ctxforge init</code>
+      This project has no <code class="rounded bg-[var(--surface-2)] px-1">{info.directory}</code> yet. Run
+      <code class="rounded bg-[var(--surface-2)] px-1">ctxforge init</code>
       for {info.label} to install the bundle, then files appear here.
     </div>
   {/if}
@@ -292,8 +292,8 @@
             <button
               class="flex w-full items-center gap-1 rounded-lg py-1.5 pr-2 text-left text-sm transition {row.node
                 .path === selected
-                ? 'bg-brand-500/15 text-brand-600 dark:text-white'
-                : 'hover:bg-slate-500/10'}"
+                ? 'bg-[var(--nav-hover)] text-brand-600 dark:text-white'
+                : 'hover:bg-[var(--nav-hover)]'}"
               style="padding-left:{0.5 + row.depth * 0.9}rem"
               onclick={() => (row.node.dir ? toggle(row.node) : pickFile(row.node.path))}
             >
@@ -312,7 +312,7 @@
       {#if !selected}
         <div class="grid flex-1 place-items-center text-sm text-slate-400">Select a file to edit.</div>
       {:else}
-        <div class="flex flex-wrap items-center gap-2 border-b border-slate-700/40 p-3">
+        <div class="flex flex-wrap items-center gap-2 border-b border-[var(--border)] p-3">
           <span class="min-w-0 flex-1 truncate font-medium">{selected}</span>
           {#if !editable}<span class="chip chip-warn">read-only</span>{/if}
           {#if dirty}<span class="chip chip-warn">unsaved</span>{/if}
@@ -328,7 +328,7 @@
         </div>
 
         {#if editable}
-          <div class="flex flex-wrap items-center gap-1 border-b border-slate-700/40 px-3 py-2">
+          <div class="flex flex-wrap items-center gap-1 border-b border-[var(--border)] px-3 py-2">
             {#each toolbar as t (t.label)}
               <button
                 class="btn btn-ghost px-2 py-1 text-xs"
@@ -353,7 +353,7 @@
               spellcheck="false"></textarea>
           {/if}
           {#if mode !== 'edit'}
-            <div class="min-h-0 h-full overflow-y-auto border-slate-700/40 p-4 {mode === 'split' ? 'md:border-l' : ''}">
+            <div class="min-h-0 h-full overflow-y-auto border-[var(--border)] p-4 {mode === 'split' ? 'md:border-l' : ''}">
               <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown() escapes all HTML -->
               <article class="md">{@html preview}</article>
             </div>

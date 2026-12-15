@@ -520,18 +520,33 @@
                   Adding a ticket while a planned one is still open can alter the original rewriting plan.
                 </p>
               {/if}
-              <input class="field" placeholder="Ticket title" bind:value={ticketTitle} aria-label="Ticket title" />
-              <select class="field" bind:value={ticketArea} aria-label="Ticket area">
-                <option value="">area (optional)</option>
-                <option value="backend">backend</option>
-                <option value="data">data</option>
-                <option value="frontend">frontend</option>
-                <option value="mobile">mobile</option>
-                <option value="edge">edge</option>
-                <option value="desktop">desktop</option>
-              </select>
-              <textarea class="field" rows="3" placeholder="Detail (optional)" bind:value={ticketNote}></textarea>
-              <footer class="flex justify-end gap-2">
+              
+              <div class="space-y-4 py-2">
+                <label class="block space-y-1.5">
+                  <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ticket title <span class="text-danger">*</span></span>
+                  <input class="field" placeholder="e.g. Migrate authentication to JWT" bind:value={ticketTitle} />
+                </label>
+                
+                <label class="block space-y-1.5">
+                  <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Area</span>
+                  <select class="field" bind:value={ticketArea}>
+                    <option value="">Select an area (optional)</option>
+                    <option value="backend">backend</option>
+                    <option value="data">data</option>
+                    <option value="frontend">frontend</option>
+                    <option value="mobile">mobile</option>
+                    <option value="edge">edge</option>
+                    <option value="desktop">desktop</option>
+                  </select>
+                </label>
+                
+                <label class="block space-y-1.5">
+                  <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Detail</span>
+                  <textarea class="field" rows="3" placeholder="Additional context or requirements (optional)" bind:value={ticketNote}></textarea>
+                </label>
+              </div>
+
+              <footer class="mt-2 flex justify-end gap-2">
                 <Dialog.Close>
                   {#snippet child({ props })}<Button {...props} variant="outline">Cancel</Button>{/snippet}
                 </Dialog.Close>
@@ -703,19 +718,43 @@
     <Dialog.Description>
       Say what went wrong. The scheduler picks the ticket up and re-runs the pipeline.
     </Dialog.Description>
-    <textarea
-      class="field"
-      rows="4"
-      placeholder="What is the problem?"
-      aria-label="Reopen comment"
-      bind:value={reopenComment}></textarea>
-    <input class="field" type="file" accept="image/*" multiple aria-label="Attach images" onchange={onReopenFiles} />
+    
+    <div class="space-y-4 py-2">
+      <label class="block space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Problem description <span class="text-danger">*</span></span>
+        <textarea
+          class="field"
+          rows="4"
+          placeholder="e.g. The new header overflows on mobile screens..."
+          bind:value={reopenComment}
+        ></textarea>
+      </label>
+      
+      <label class="block space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Attach screenshots</span>
+        <div class="rounded-xl border border-dashed border-border bg-[var(--surface-2)] p-4 text-center transition hover:border-brand-500/50">
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            class="block w-full cursor-pointer text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand-500/10 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-brand-500 hover:file:bg-brand-500/20"
+            onchange={onReopenFiles}
+          />
+        </div>
+      </label>
+    </div>
+
     {#if reopenImages.length > 0}
-      <p class="text-xs text-muted-foreground">
-        {reopenImages.length} image{reopenImages.length === 1 ? '' : 's'} attached
-      </p>
+      <div class="flex flex-wrap gap-2">
+        {#each reopenImages as img}
+          <div class="relative h-16 w-16 overflow-hidden rounded-lg border border-border shadow-sm">
+            <img src={img.data} alt={img.name} class="h-full w-full object-cover" />
+          </div>
+        {/each}
+      </div>
     {/if}
-    <footer class="flex justify-end gap-2">
+
+    <footer class="mt-2 flex justify-end gap-2">
       <Dialog.Close>
         {#snippet child({ props })}<Button {...props} variant="outline" disabled={reopenBusy}>Cancel</Button>{/snippet}
       </Dialog.Close>
