@@ -151,7 +151,7 @@
           {/if}
 
           {#if entry.note}
-            <p class="rounded-lg border border-border bg-slate-500/5 p-2 text-xs text-slate-400">{entry.note}</p>
+            <p class="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2 text-xs text-slate-400">{entry.note}</p>
           {:else}
             <p class="text-xs text-slate-500 italic">No note yet — add one to record how this should be handled.</p>
           {/if}
@@ -168,7 +168,7 @@
       {/each}
     </div>
     <p class="text-xs text-slate-500">
-      The inventory is a plain file under <code class="rounded bg-slate-700/40 px-1">
+      The inventory is a plain file under <code class="rounded bg-[var(--surface-2)] px-1">
         {view.directory}/services.json
       </code>. No credentials or endpoints are stored.
     </p>
@@ -182,29 +182,31 @@
 >
   {#snippet icon()}<Boxes class="size-4" />{/snippet}
 
-  <label class="block">
-    <span class="sheet-label">Service</span>
-    <input class="field" bind:value={service} placeholder="e.g. Mailgun" />
-  </label>
-  <label class="block">
-    <span class="sheet-label">What it does</span>
-    <input class="field" bind:value={responsibility} placeholder="e.g. transactional email delivery" />
-  </label>
-  <label class="block">
-    <span class="sheet-label">Evidence (file or fact)</span>
-    <input class="field font-mono text-xs" bind:value={source} placeholder="e.g. internal/mail/mailgun.go" />
-  </label>
-  <label class="block">
-    <span class="sheet-label">Your note</span>
-    <textarea
-      class="field h-24 resize-none"
-      bind:value={note}
-      placeholder="e.g. Prefer to move this to AWS SES when we rewrite."></textarea>
-  </label>
-  <label class="block">
-    <span class="sheet-label">Replacement you want</span>
-    <input class="field" bind:value={replacement} placeholder="e.g. AWS SES" />
-  </label>
+  <div class="space-y-4 py-2">
+    <label class="block space-y-1.5">
+      <span class="sheet-label mb-0">Service</span>
+      <input class="field" bind:value={service} placeholder="e.g. Mailgun" />
+    </label>
+    <label class="block space-y-1.5">
+      <span class="sheet-label mb-0">What it does</span>
+      <input class="field" bind:value={responsibility} placeholder="e.g. transactional email delivery" />
+    </label>
+    <label class="block space-y-1.5">
+      <span class="sheet-label mb-0">Evidence (file or fact)</span>
+      <input class="field font-mono text-xs" bind:value={source} placeholder="e.g. internal/mail/mailgun.go" />
+    </label>
+    <label class="block space-y-1.5">
+      <span class="sheet-label mb-0">Your note</span>
+      <textarea
+        class="field h-24 resize-none"
+        bind:value={note}
+        placeholder="e.g. Prefer to move this to AWS SES when we rewrite."></textarea>
+    </label>
+    <label class="block space-y-1.5">
+      <span class="sheet-label mb-0">Replacement you want</span>
+      <input class="field" bind:value={replacement} placeholder="e.g. AWS SES" />
+    </label>
+  </div>
 
   {#snippet footer()}
     <button class="btn btn-ghost flex-1 justify-center" onclick={() => (sheetOpen = false)}>Cancel</button>

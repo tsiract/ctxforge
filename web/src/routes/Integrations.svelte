@@ -254,10 +254,10 @@
         </Dialog.Close>
       </div>
 
-      <div class="sheet-body">
+      <div class="sheet-body space-y-4">
         {#each editing.params as p (p.key)}
-          <label class="block">
-            <span class="sheet-label">
+          <label class="block space-y-1.5">
+            <span class="sheet-label mb-0">
               {p.label}{#if p.required}<span class="text-brand-500"> *</span>{/if}
             </span>
             {#if p.type === 'select'}
@@ -301,8 +301,8 @@
           <p class="text-sm text-slate-400">No fields to fill — just enable it.</p>
         {/if}
 
-        <label class="block">
-          <span class="sheet-label">Note (optional)</span>
+        <label class="block space-y-1.5">
+          <span class="sheet-label mb-0">Note (optional)</span>
           <textarea class="field" rows="2" bind:value={note}></textarea>
         </label>
       </div>

@@ -410,50 +410,59 @@
 >
   {#snippet icon()}<SlidersHorizontal class="size-4" />{/snippet}
 
-  <section class="space-y-3">
-    <span class="sheet-label">Knowledge base</span>
-    <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" bind:checked={useRag} />
-      <span>Augment with the knowledge base (RAG)</span>
+  <section class="space-y-4 py-2">
+    <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400">Knowledge base</h3>
+    <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 transition hover:border-brand-500/50">
+      <input type="checkbox" bind:checked={useRag} class="h-4 w-4" />
+      <span class="text-sm font-medium">Augment with the knowledge base (RAG)</span>
     </label>
     {#if useRag}
-      <input class="field" bind:value={ragQuery} placeholder="Retrieval query (optional)" />
-      <input class="field" bind:value={ragRoles} placeholder="roles for retrieval (comma-separated)" />
+      <div class="space-y-4 pl-1">
+        <label class="block space-y-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Retrieval query</span>
+          <input class="field" bind:value={ragQuery} placeholder="Optional override" />
+        </label>
+        <label class="block space-y-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Roles</span>
+          <input class="field" bind:value={ragRoles} placeholder="e.g. admin (comma-separated)" />
+        </label>
+      </div>
     {/if}
   </section>
 
-  <section class="space-y-3">
-    <span class="sheet-label">Variables</span>
-    <label class="block">
-      <span class="mb-1 block text-xs text-slate-400">Project</span>
-      <input class="field" bind:value={vars.project} placeholder="my-service" />
-    </label>
-    <label class="block">
-      <span class="mb-1 block text-xs text-slate-400">Purpose</span>
-      <input class="field" bind:value={vars.purpose} placeholder="web-application" />
-    </label>
-    <label class="block">
-      <span class="mb-1 block text-xs text-slate-400">Focus</span>
+  <section class="space-y-4 py-2 mt-6">
+    <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400">Variables</h3>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="block space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Project</span>
+        <input class="field" bind:value={vars.project} placeholder="my-service" />
+      </label>
+      <label class="block space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Purpose</span>
+        <input class="field" bind:value={vars.purpose} placeholder="web-application" />
+      </label>
+    </div>
+    <label class="block space-y-1.5">
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Focus</span>
       <textarea class="field h-20 resize-none" bind:value={vars.scope} placeholder="the whole repository"></textarea>
     </label>
-    <label class="block">
-      <span class="mb-1 block text-xs text-slate-400">Extra instructions</span>
-      <textarea class="field h-24 resize-none" bind:value={vars.extra} placeholder="Anything specific to emphasize…"
-      ></textarea>
+    <label class="block space-y-1.5">
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Extra instructions</span>
+      <textarea class="field h-24 resize-none" bind:value={vars.extra} placeholder="Anything specific to emphasize…"></textarea>
     </label>
   </section>
 
-  <section>
+  <section class="space-y-4 py-2 mt-6">
     <div class="mb-2 flex items-center justify-between">
-      <span class="sheet-label mb-0">Features in the prompt</span>
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-0">Features in the prompt</h3>
       <span class="chip">{activeCount} on</span>
     </div>
     <ul class="space-y-2">
       {#each features as f (f.id)}
-        <li class="flex items-start gap-3 rounded-xl border border-border p-3">
+        <li class="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 transition {f.supported ? 'hover:border-brand-500/50 cursor-pointer' : 'opacity-70'}">
           <input
             type="checkbox"
-            class="mt-1"
+            class="mt-1 h-4 w-4"
             checked={!!enabled[f.id]}
             disabled={!f.supported}
             onchange={(e) => (enabled = { ...enabled, [f.id]: e.currentTarget.checked })}
@@ -470,9 +479,9 @@
     </ul>
   </section>
 
-  <section>
+  <section class="space-y-4 py-2 mt-6">
     <div class="mb-2 flex items-center justify-between">
-      <span class="sheet-label mb-0">Template · {label}</span>
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-0">Template · {label}</h3>
       <button class="btn btn-ghost text-xs" onclick={resetTemplate}>
         <RotateCcw class="size-3.5" /> Reset
       </button>
@@ -501,7 +510,7 @@
   {:else}
     <ul class="space-y-2">
       {#each history as rec (rec.id)}
-        <li class="rounded-xl border border-border p-3">
+        <li class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
           <div class="flex flex-wrap items-center gap-2">
             <span class="chip">{rec.subject || recInfo(rec).tool || 'prompt'}</span>
             <span

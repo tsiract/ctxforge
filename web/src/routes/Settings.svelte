@@ -560,21 +560,6 @@
     </div>
   {/if}
 
-  <!-- A floating reminder that appears only while there are unsaved changes, so
-       the save action is always within reach without a fixed toolbar. -->
-  {#if !loading && dirty}
-    <div
-      class="fixed inset-x-4 bottom-4 z-30 flex items-center justify-between gap-3 rounded-2xl border border-border bg-[var(--surface)] p-3 shadow-xl lg:inset-x-auto lg:right-8 lg:bottom-8 lg:w-auto"
-    >
-      <span class="pl-1 text-sm text-slate-300">You have unsaved changes.</span>
-      <div class="flex gap-2">
-        <button class="btn btn-ghost text-sm" onclick={load} disabled={saving}>Discard</button>
-        <button class="btn btn-primary text-sm" onclick={save} disabled={saving}>
-          {saving ? 'Saving…' : 'Save changes'}
-        </button>
-      </div>
-    </div>
-  {/if}
 </div>
 
 {#if !loading && dirty}
