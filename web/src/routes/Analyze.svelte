@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import type { Models } from '../lib/types'
+  import type { Models, PromptTool } from '../lib/types'
 
   let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
   let loadingModels = $state(true)
@@ -13,6 +13,12 @@
   let ragQuery = $state('')
   let ragRoles = $state('')
   let prompt = $state('')
+
+  // The agent engine launches a documented tool's headless CLI, so the choices
+  // come from the registry rather than a free-text box.
+  let agentTools = $state<PromptTool[]>([])
+  let agentTool = $state('')
+  let selectedAgent = $derived(agentTools.find((t) => t.id === agentTool))
 
   let running = $state(false)
   let log = $state<string[]>([])
@@ -31,6 +37,17 @@
     }
   }
   void loadModels()
+
+  async function loadAgentTools() {
+    try {
+      const p = await api.prompt()
+      agentTools = (p.tools ?? []).filter((t) => t.cli)
+      agentTool = agentTools[0]?.id ?? ''
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    }
+  }
+  void loadAgentTools()
 
   async function loadPrompt() {
     try {
@@ -64,7 +81,7 @@
         credentials: 'same-origin',
         body: JSON.stringify({
           engine,
-          model: chatModel,
+          model: engine === 'agent' ? agentTool : chatModel,
           embeddingModel,
           effort,
           prompt,
@@ -156,9 +173,24 @@
         {/if}
       {:else}
         <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">Agent executable</span>
-          <input class="field" bind:value={chatModel} placeholder="claude, codex, kiro-cli…" />
+          <span class="text-xs uppercase tracking-wide text-slate-400">Agent CLI</span>
+          <select class="field" bind:value={agentTool}>
+            {#each agentTools as t (t.id)}
+              <option value={t.id}>{t.label} — {t.cli}</option>
+            {/each}
+          </select>
         </label>
+        {#if selectedAgent}
+          <p class="text-xs text-slate-400">
+            Runs <code>{selectedAgent.cli}</code> headless.
+            {#if selectedAgent.install}
+              Not installed?
+              <a class="underline" href={selectedAgent.install} target="_blank" rel="noreferrer">
+                Install {selectedAgent.cli}
+              </a>
+            {/if}
+          </p>
+        {/if}
       {/if}
 
       <label class="block space-y-1">

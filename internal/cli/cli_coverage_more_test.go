@@ -354,9 +354,9 @@ func TestLaunchBranches(t *testing.T) {
 	root := t.TempDir()
 	var out, errout bytes.Buffer
 
-	// A target with no CLI launch is refused.
-	if code := Run([]string{"analyze", "--agent", "cursor", root}, &out, &errout); code != 1 {
-		t.Fatalf("analyze cursor should be 1, got %d %s", code, errout.String())
+	// A tool with no documented headless launch is refused.
+	if code := Run([]string{"analyze", "--agent", "zed", root}, &out, &errout); code != 1 {
+		t.Fatalf("analyze zed should be 1, got %d %s", code, errout.String())
 	}
 
 	// The CLI is not on PATH.

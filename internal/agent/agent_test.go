@@ -56,10 +56,10 @@ func TestArguments(t *testing.T) {
 	tests := []struct {
 		name, model, effort string
 		prefix              []string
-	}{{"claude", "sonnet", "high", []string{"--model", "sonnet", "--effort", "high"}}, {"codex", "m", "medium", []string{"--model", "m", "-c", `model_reasoning_effort="medium"`}}, {"copilot", "m", "", []string{"--model", "m", "-i"}}, {"kiro", "m", "", []string{"chat", "--model", "m"}}}
+	}{{"claude", "sonnet", "high", []string{"--model", "sonnet", "--effort", "high"}}, {"codex", "m", "medium", []string{"--model", "m", "-c", `model_reasoning_effort="medium"`}}, {"copilot", "m", "", []string{"--model", "m", "-p"}}, {"kiro", "m", "", []string{"chat", "--no-interactive", "--model", "m"}}}
 	for _, tc := range tests {
 		a, _ := Find(tc.name)
-		args, err := Args(a, tc.model, tc.effort)
+		args, err := Args(a, tc.model, tc.effort, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,11 +68,11 @@ func TestArguments(t *testing.T) {
 		}
 	}
 	a, _ := Find("copilot")
-	if _, err := Args(a, "", "high"); err == nil {
+	if _, err := Args(a, "", "high", ""); err == nil {
 		t.Fatal("unsupported effort accepted")
 	}
 	a, _ = Find("claude")
-	if _, err := Args(a, "--danger", ""); err == nil {
+	if _, err := Args(a, "--danger", "", ""); err == nil {
 		t.Fatal("option injection accepted")
 	}
 }

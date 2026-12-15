@@ -340,34 +340,37 @@ func TestAugmentWithKnowledge(t *testing.T) {
 	}
 }
 
-// TestRunAgent covers the agent runner directly: the empty executable, a
-// missing executable and a successful external command.
+// TestRunAgent covers the agent runner directly: an empty selection, an unknown
+// target and a documented target whose CLI streams from PATH.
 func TestRunAgent(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
 	var kinds []string
 	emit := func(kind, data string) { kinds = append(kinds, kind) }
 
-	// No executable selected.
+	// No target selected.
 	srv.runAgent(context.Background(), "   ", "hi", emit)
 	if !containsString(kinds, "error") {
-		t.Fatalf("empty executable should emit an error: %v", kinds)
+		t.Fatalf("empty selection should emit an error: %v", kinds)
 	}
 
-	// Executable not on PATH.
+	// A value that is not a documented target is refused.
 	kinds = nil
 	srv.runAgent(context.Background(), "definitely-not-a-real-exe-xyz", "hi", emit)
 	if !containsString(kinds, "error") {
-		t.Fatalf("missing executable should emit an error: %v", kinds)
+		t.Fatalf("unknown target should emit an error: %v", kinds)
 	}
 
-	// A real command streams its output.
-	if _, err := exec.LookPath("echo"); err != nil {
-		t.Skip("echo not available")
+	// A documented target whose CLI is on PATH streams its output. Augment's
+	// documented binary is `auggie`; the stub ignores the printed prompt.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "auggie"), []byte("#!/bin/sh\necho hello agent\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("PATH", bin)
 	kinds = nil
-	srv.runAgent(context.Background(), "echo", "hello agent", emit)
+	srv.runAgent(context.Background(), "augment", "hello agent", emit)
 	if !containsString(kinds, "delta") || !containsString(kinds, "done") {
-		t.Fatalf("echo agent should stream delta then done: %v", kinds)
+		t.Fatalf("augment should stream delta then done: %v", kinds)
 	}
 }
 

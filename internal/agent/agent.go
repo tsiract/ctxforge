@@ -194,16 +194,25 @@ func validBundlePath(name string) bool {
 	return true
 }
 
-// Args uses documented agent-specific CLI flags; no shell or permission bypass.
-func Args(a Adapter, model, effort string) ([]string, error) {
+// launchPrompt is the single instruction ctxforge hands to every agent CLI.
+const launchPrompt = "Use the ctxforge-analyze skill to investigate this project. Follow its safety requirements and ask for clarification where needed."
+
+// Args builds the documented one-shot (headless) invocation for a target, so
+// the same call works from `ctxforge analyze` and the web tooling. Every tool is
+// launched through its CLI; no shell or permission bypass is added. A tool with
+// no documented one-shot flag returns an explicit error rather than a guess. An
+// empty prompt falls back to the standard investigation instruction.
+func Args(a Adapter, model, effort, prompt string) ([]string, error) {
 	if strings.HasPrefix(model, "-") || strings.ContainsAny(model, "\r\n\x00") {
 		return nil, fmt.Errorf("invalid model")
 	}
 	if a.Executable == "" {
 		return nil, fmt.Errorf("%s has no supported CLI launch; use the skill in its IDE", a.Name)
 	}
+	if prompt == "" {
+		prompt = launchPrompt
+	}
 	args := []string{}
-	prompt := "Use the ctxforge-analyze skill to investigate this project. Follow its safety requirements and ask for clarification where needed."
 	switch a.Name {
 	case "claude":
 		if model != "" {
@@ -215,7 +224,7 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 			}
 			args = append(args, "--effort", effort)
 		}
-		args = append(args, prompt)
+		args = append(args, "-p", prompt)
 	case "codex":
 		if model != "" {
 			args = append(args, "--model", model)
@@ -226,7 +235,7 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 			}
 			args = append(args, "-c", `model_reasoning_effort="`+effort+`"`)
 		}
-		args = append(args, prompt)
+		args = append(args, "exec", prompt)
 	case "copilot":
 		if effort != "" {
 			return nil, fmt.Errorf("select effort inside Copilot using /model")
@@ -234,20 +243,99 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 		if model != "" {
 			args = append(args, "--model", model)
 		}
-		args = append(args, "-i", prompt)
+		args = append(args, "-p", prompt)
 	case "kiro":
 		if effort != "" {
 			return nil, fmt.Errorf("select effort inside Kiro using /model")
 		}
-		args = append(args, "chat")
+		args = append(args, "chat", "--no-interactive")
 		if model != "" {
 			args = append(args, "--model", model)
 		}
 		args = append(args, prompt)
+	case "cursor":
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+	case "trae":
+		args = append(args, "run")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "gemini":
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+	case "opencode":
+		args = append(args, "run")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "crush":
+		args = append(args, "run")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "qwen":
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+	case "amp":
+		args = append(args, "-x", prompt)
+	case "antigravity":
+		args = append(args, "-p", prompt)
+	case "augment":
+		args = append(args, "--print", prompt)
+	case "cline":
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "kilo":
+		args = append(args, "run")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "factory":
+		args = append(args, "exec")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "devin":
+		args = append(args, "-p", prompt)
+	case "zed":
+		return nil, fmt.Errorf("Zed has no headless prompt; open its Agent panel and run ctxforge-analyze")
+	case "warp":
+		return nil, fmt.Errorf("Warp's `warp` command has no documented one-shot prompt; use the Warp agent or the Oz CLI")
 	default:
-		return nil, fmt.Errorf("%s has no supported launch flags in this version; open its chat and ask it to use ctxforge-analyze", a.Name)
+		return nil, fmt.Errorf("%s has no documented CLI launch in this registry; open its chat and ask it to use ctxforge-analyze", a.Name)
 	}
 	return args, nil
+}
+
+// InstallHint is the safeguard shown when a required CLI is missing: the tool,
+// the CLI binary, and the official page that installs it. The CLI and the
+// server share it so the message cannot drift.
+func InstallHint(name string) string {
+	t, ok := registry.Find(name)
+	if !ok {
+		return name + " has no documented CLI launch in this registry; open its chat and ask it to use ctxforge-analyze"
+	}
+	if t.CLI == "" {
+		return t.DisplayName + " has no supported CLI launch; open it and ask it to use ctxforge-analyze"
+	}
+	if t.Install != "" {
+		return fmt.Sprintf("%s CLI (%s) is not installed. Install it, then retry: %s", t.DisplayName, t.CLI, t.Install)
+	}
+	return fmt.Sprintf("%s CLI (%s) is not installed.", t.DisplayName, t.CLI)
 }
 
 func oneOf(value string, choices ...string) bool {

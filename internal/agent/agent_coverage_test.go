@@ -49,43 +49,42 @@ func TestFindUnknown(t *testing.T) {
 }
 
 func TestArgsUnsupportedAndErrors(t *testing.T) {
-	// A target with no CLI cannot be launched.
-	noCLI, ok := Find("cursor")
-	if !ok || noCLI.Executable != "" {
-		t.Fatalf("expected cursor to have no CLI: %+v", noCLI)
-	}
-	if _, err := Args(noCLI, "", ""); err == nil {
-		t.Fatal("a CLI-less target must not produce args")
+	// A crafted adapter with no CLI cannot be launched.
+	if _, err := Args(Adapter{Name: "ghost"}, "", "", ""); err == nil {
+		t.Fatal("a CLI-less adapter must not produce args")
 	}
 
-	// A CLI that is not one of the documented launchers hits the default branch.
-	def, ok := Find("gemini")
-	if !ok || def.Executable == "" {
-		t.Fatalf("expected gemini to have a CLI: %+v", def)
-	}
-	if _, err := Args(def, "", ""); err == nil {
-		t.Fatal("an unsupported launcher must produce an error")
+	// Tools whose only supported entry point is their own chat/IDE have no
+	// documented headless prompt, so a launch is refused rather than guessed.
+	for _, name := range []string{"zed", "warp"} {
+		a, ok := Find(name)
+		if !ok {
+			t.Fatalf("expected %s in the registry", name)
+		}
+		if _, err := Args(a, "", "", ""); err == nil {
+			t.Fatalf("%s must refuse an undocumented headless launch", name)
+		}
 	}
 
 	// Effort validation for each supported launcher.
 	claude, _ := Find("claude")
-	if _, err := Args(claude, "", "extreme"); err == nil {
+	if _, err := Args(claude, "", "extreme", ""); err == nil {
 		t.Fatal("claude should reject an unknown effort")
 	}
 	codex, _ := Find("codex")
-	if _, err := Args(codex, "", "extreme"); err == nil {
+	if _, err := Args(codex, "", "extreme", ""); err == nil {
 		t.Fatal("codex should reject an unknown effort")
 	}
 	copilot, _ := Find("copilot")
-	if _, err := Args(copilot, "m", "high"); err == nil {
+	if _, err := Args(copilot, "m", "high", ""); err == nil {
 		t.Fatal("copilot should reject an effort")
 	}
 	kiro, _ := Find("kiro")
-	if _, err := Args(kiro, "", "high"); err == nil {
+	if _, err := Args(kiro, "", "high", ""); err == nil {
 		t.Fatal("kiro should reject an effort")
 	}
 	// kiro without an effort still produces a launch with the chat subcommand.
-	args, err := Args(kiro, "m", "")
+	args, err := Args(kiro, "m", "", "")
 	if err != nil || args[0] != "chat" {
 		t.Fatalf("kiro args = %v, %v", args, err)
 	}

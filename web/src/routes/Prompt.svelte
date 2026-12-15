@@ -7,6 +7,7 @@
   let tool = $state('')
   let label = $state('')
   let cli = $state('')
+  let install = $state('')
   let template = $state('')
   let features = $state<PromptFeature[]>([])
   let enabled = $state<Record<string, boolean>>({})
@@ -23,6 +24,7 @@
     tool = p.tool
     label = p.label
     cli = p.cli
+    install = p.install ?? tools.find((t) => t.id === p.tool)?.install ?? ''
     template = p.template
     features = p.features ?? []
     const next: Record<string, boolean> = {}
@@ -195,9 +197,17 @@
           </button>
         {/each}
       </div>
-      <p class="text-xs text-slate-400">
-        {cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}
-      </p>
+      <div class="space-y-1 text-xs text-slate-400">
+        <p>
+          {cli ? `Launch with \`${cli}\`, then paste this prompt.` : `Open the project in ${label} and use its chat.`}
+        </p>
+        {#if cli && install}
+          <p>
+            CLI not installed?
+            <a class="underline" href={install} target="_blank" rel="noreferrer">Install {cli}</a>
+          </p>
+        {/if}
+      </div>
     </section>
 
     <div class="grid gap-4 lg:grid-cols-2">

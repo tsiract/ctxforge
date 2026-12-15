@@ -1277,12 +1277,12 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	if a.Executable == "" {
-		fmt.Fprintln(errOut, "Selected target has no supported CLI launch here; open its IDE chat and ask it to use ctxforge-analyze")
+		fmt.Fprintln(errOut, agent.InstallHint(a.Name))
 		return 1
 	}
 	exe, err := exec.LookPath(a.Executable)
 	if err != nil {
-		fmt.Fprintf(errOut, "agent CLI %s not found on PATH\n", a.Executable)
+		fmt.Fprintln(errOut, agent.InstallHint(a.Name))
 		return 1
 	}
 	root := "."
@@ -1310,7 +1310,7 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 	if a.Name == "kiro" || a.Name == "copilot" {
 		fmt.Fprintln(out, "Choose reasoning effort in the agent's /model menu if supported.")
 	}
-	argv, err := agent.Args(a, *model, *effort)
+	argv, err := agent.Args(a, *model, *effort, "")
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1

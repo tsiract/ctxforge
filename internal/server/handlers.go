@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/rag"
 	"github.com/tsiract/ctxforge/internal/store"
 )
@@ -396,21 +397,48 @@ func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, body 
 	return nil
 }
 
-// runAgent streams the output of a local agent CLI given a prompt argument.
-func (s *Server) runAgent(ctx context.Context, exe, prompt string, emit func(string, string)) {
-	exe = strings.TrimSpace(exe)
-	if exe == "" {
-		emit("error", "no agent executable selected")
+// resolveAgent maps the user's Analyze selection to a documented adapter. The
+// UI sends a registry id; a power user may type the CLI binary instead. Both
+// resolve, and anything else is refused rather than run blindly.
+func resolveAgent(value string) (agent.Adapter, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return agent.Adapter{}, false
+	}
+	if a, ok := agent.Find(value); ok {
+		return a, true
+	}
+	for _, a := range agent.All() {
+		if a.Executable != "" && strings.EqualFold(a.Executable, value) {
+			return a, true
+		}
+	}
+	return agent.Adapter{}, false
+}
+
+// runAgent streams a local agent CLI. Every tool is launched through its
+// documented headless CLI; when the CLI is absent the safeguard (with the
+// official install URL) is emitted instead of running anything.
+func (s *Server) runAgent(ctx context.Context, target, prompt string, emit func(string, string)) {
+	a, ok := resolveAgent(target)
+	if !ok {
+		emit("error", fmt.Sprintf("%q is not a documented ctxforge target; pick one in the prompt studio", strings.TrimSpace(target)))
 		emit("done", "")
 		return
 	}
-	path, err := exec.LookPath(exe)
+	argv, err := agent.Args(a, "", "", prompt)
 	if err != nil {
-		emit("error", fmt.Sprintf("agent %q not found on PATH", exe))
+		emit("error", err.Error())
 		emit("done", "")
 		return
 	}
-	cmd := exec.CommandContext(ctx, path, prompt)
+	path, err := exec.LookPath(a.Executable)
+	if err != nil {
+		emit("error", agent.InstallHint(a.Name))
+		emit("done", "")
+		return
+	}
+	cmd := exec.CommandContext(ctx, path, argv...)
 	cmd.Dir = s.root
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -419,7 +447,7 @@ func (s *Server) runAgent(ctx context.Context, exe, prompt string, emit func(str
 		return
 	}
 	cmd.Stderr = cmd.Stdout
-	emit("log", "Launching "+exe+"…")
+	emit("log", "Launching "+a.Name+" ("+a.Executable+")…")
 	if err := cmd.Start(); err != nil {
 		emit("error", err.Error())
 		emit("done", "")

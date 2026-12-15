@@ -231,6 +231,7 @@ export interface PromptTool {
   label: string
   hint: string
   cli: string
+  install?: string
 }
 
 /** One togglable capability of the selected tool. */
@@ -247,6 +248,7 @@ export interface PromptView {
   tool: string
   label: string
   cli: string
+  install?: string
   template: string
   tools: PromptTool[]
   features: PromptFeature[]
