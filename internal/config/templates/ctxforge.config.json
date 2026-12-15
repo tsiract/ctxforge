@@ -2,5 +2,22 @@
   "host": "127.0.0.1",
   "port": 7717,
   "webPort": 5173,
-  "e2ePort": 7718
+  "e2ePort": 7718,
+  "qdrant": {
+    "enabled": false,
+    "host": "127.0.0.1",
+    "port": 6334,
+    "tls": false
+  },
+  "retrieval": {
+    "topK": 8,
+    "denseLimit": 50,
+    "lexicalLimit": 50,
+    "denseWeight": 1,
+    "lexicalWeight": 1,
+    "rrfK": 60,
+    "expand": true,
+    "neighborRadius": 1,
+    "contextBudget": 8000
+  }
 }

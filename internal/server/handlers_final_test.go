@@ -147,7 +147,7 @@ func TestV1SearchWithEmbeddingStub(t *testing.T) {
 // as NDJSON through the fake Ollama backend, and rejecting a malformed body.
 func TestAnalyzeStreamsNDJSON(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = fakeOllama(t).URL
+	srv.pipeline.LLM.BaseURL = fakeOllama(t).URL
 
 	rec := serve(srv, http.MethodPost, "/api/analyze",
 		`{"engine":"ollama","model":"llama3.1","prompt":"test"}`)

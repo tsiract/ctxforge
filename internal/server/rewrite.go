@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/extract"
+	"github.com/tsiract/ctxforge/internal/inventory"
 	"github.com/tsiract/ctxforge/internal/registry"
 	"github.com/tsiract/ctxforge/internal/rewrite"
 )
@@ -41,6 +42,19 @@ func (s *Server) rewriteAgents() []rewriteAgent {
 	return out
 }
 
+// rewriteWayTool returns the registry tool a rewrite ticket runs with: the
+// agent way mapped to "rewrite", else the legacy rewriteAgent setting, else the
+// tool already present in the project. A rewrite needs an agent, so a mapped
+// Local LLM way is ignored rather than faked.
+func (s *Server) rewriteWayTool() string {
+	if w, ok := s.wayFor("rewrite"); ok {
+		if tool, ok := w.wayTool(); ok {
+			return tool
+		}
+	}
+	return s.setting("rewriteAgent", s.resolveSkillTool("").ID)
+}
+
 // handleRewriteGet returns everything the board view needs at once: the
 // suggestion from the project's facts, the curated catalog, the board, the
 // derived plan, the AI agents and whether creating a ticket would alter an
@@ -56,14 +70,20 @@ func (s *Server) handleRewriteGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	inv, err := inventory.Load(s.root)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"suggestion":    rewrite.Suggest(facts),
 		"catalog":       rewrite.Catalog(),
 		"board":         board,
 		"plan":          rewrite.Plan(board),
 		"agents":        s.rewriteAgents(),
-		"defaultAgent":  s.resolveSkillTool("").ID,
+		"defaultAgent":  s.rewriteWayTool(),
 		"ticketWarning": rewrite.TicketWarning(board),
+		"inventory":     inv.Entries,
 		"columns":       []string{rewrite.ColumnEvaluate, rewrite.ColumnTodo, rewrite.ColumnDoing, rewrite.ColumnDone},
 	})
 }
@@ -262,7 +282,7 @@ func (s *Server) pickUpTickets() {
 	if err != nil {
 		return
 	}
-	agent := s.setting("rewriteAgent", s.resolveSkillTool("").ID)
+	agent := s.rewriteWayTool()
 	for _, id := range ids {
 		res, err := rewrite.RunTicket(s.root, facts, id, agent)
 		if err != nil {

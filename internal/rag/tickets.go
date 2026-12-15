@@ -203,6 +203,22 @@ func (c GitHubConnector) get(ctx context.Context, endpoint string) (*http.Respon
 	return httpClient.Do(req)
 }
 
+// Verify checks the token against GitHub's authenticated-user endpoint.
+func (c GitHubConnector) Verify(ctx context.Context) error {
+	if c.Token == "" {
+		return fmt.Errorf("github token is required")
+	}
+	resp, err := c.get(ctx, c.base()+"/user")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("github rejected the token (status %d)", resp.StatusCode)
+	}
+	return nil
+}
+
 // FetchIssue returns a GitHub issue as a Document. ref is "owner/repo#number".
 func (c GitHubConnector) FetchIssue(ctx context.Context, ref string) (*Document, error) {
 	path, num, err := splitTicketRef(ref)
@@ -286,6 +302,22 @@ func (c GitLabConnector) get(ctx context.Context, endpoint string) (*http.Respon
 	return httpClient.Do(req)
 }
 
+// Verify checks the token against GitLab's authenticated-user endpoint.
+func (c GitLabConnector) Verify(ctx context.Context) error {
+	if c.Token == "" {
+		return fmt.Errorf("gitlab token is required")
+	}
+	resp, err := c.get(ctx, c.base()+"/api/v4/user")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("gitlab rejected the token (status %d)", resp.StatusCode)
+	}
+	return nil
+}
+
 // FetchIssue returns a GitLab issue as a Document. ref is "group/project#iid".
 func (c GitLabConnector) FetchIssue(ctx context.Context, ref string) (*Document, error) {
 	path, iid, err := splitTicketRef(ref)
@@ -360,6 +392,22 @@ func (c TrelloConnector) get(ctx context.Context, endpoint string, params url.Va
 	}
 	req.Header.Set("Accept", "application/json")
 	return httpClient.Do(req)
+}
+
+// Verify checks the key/token pair against Trello's authenticated-member endpoint.
+func (c TrelloConnector) Verify(ctx context.Context) error {
+	if c.Key == "" || c.Token == "" {
+		return fmt.Errorf("trello key and token are required")
+	}
+	resp, err := c.get(ctx, "/1/members/me", url.Values{})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("trello rejected the key and token (status %d)", resp.StatusCode)
+	}
+	return nil
 }
 
 // FetchCard returns a Trello card as a Document.

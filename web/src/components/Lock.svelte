@@ -44,7 +44,7 @@
       bind:value={pin}
       autofocus
     />
-    {#if error}<p class="text-center text-sm text-rose-400">{error}</p>{/if}
+    {#if error}<p class="text-center text-sm text-danger">{error}</p>{/if}
     <button class="btn btn-primary w-full justify-center" disabled={busy || !pin}>
       {busy ? 'Checking…' : 'Unlock'}
     </button>

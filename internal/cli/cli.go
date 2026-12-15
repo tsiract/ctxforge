@@ -36,6 +36,7 @@ import (
 	"github.com/tsiract/ctxforge/internal/registry"
 	"github.com/tsiract/ctxforge/internal/rewrite"
 	"github.com/tsiract/ctxforge/internal/server"
+	setuppkg "github.com/tsiract/ctxforge/internal/setup"
 	"github.com/tsiract/ctxforge/internal/similar"
 	"github.com/tsiract/ctxforge/internal/skillbundle"
 	"github.com/tsiract/ctxforge/internal/store"
@@ -46,6 +47,8 @@ import (
 	"github.com/tsiract/ctxforge/internal/gostructure"
 	"github.com/tsiract/ctxforge/internal/rag"
 	"github.com/tsiract/ctxforge/internal/repository"
+	"github.com/tsiract/ctxforge/internal/retrieval"
+	"github.com/tsiract/ctxforge/internal/vector"
 )
 
 const (
@@ -95,7 +98,7 @@ Search ranks files by lexical similarity and caches the index locally; --git
 nudges the ranking with local history.
 Pack writes one bounded context document; it runs no project code.
 Inventory emits JSON or creates FILE without overwriting it.
-Rag indexes files, tickets and pages for retrieval (local Ollama). Ticket
+Rag indexes files, tickets and pages for retrieval (local LLM). Ticket
 connectors label each item epic/parent/subtask so containers are distinguishable.
 Serve runs the server: the web UI, the human API, the machine Context API (/v1)
 and MCP over HTTP (/mcp) from one process. To develop the tooling UI or build
@@ -720,7 +723,7 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 			fmt.Fprintln(errOut, "unsupported agent:", *name)
 			return 2
 		}
-	} else if prev, err := loadSetupState(root); err == nil && prev.Agent != "" {
+	} else if prev, err := setuppkg.Load(root); err == nil && prev.Agent != "" {
 		if a, ok = agent.Find(prev.Agent); ok {
 			fmt.Fprintf(out, "Reusing agent %s from the previous setup.\n", a.Name)
 		}
@@ -734,134 +737,37 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 		}
 	}
 
-	// 1. Install the skill bundle, or leave an existing copy untouched.
-	created, err := agent.Install(root, a)
+	// The preparation steps live in internal/setup so the CLI and the local
+	// server initialize a project identically; only the prompts and the
+	// progress printing stay here.
+	res, err := setuppkg.Run(root, a, version)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
-	if created {
+	if res.SkillCreated {
 		fmt.Fprintf(out, "Installed skill: %s\n", agent.SkillPath(root, a))
 	} else {
 		fmt.Fprintf(out, "Skill already current: %s\n", agent.SkillPath(root, a))
 	}
-
-	// 2. Scaffold the shared configuration files from the bundled templates,
-	//    writing only the ones that are missing so a user's edits are kept.
-	scaffolded, err := config.Scaffold(root)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	if len(scaffolded) > 0 {
-		for _, p := range scaffolded {
+	if len(res.ConfigFiles) > 0 {
+		for _, p := range res.ConfigFiles {
 			fmt.Fprintf(out, "Wrote config: %s\n", p)
 		}
 	} else {
 		fmt.Fprintf(out, "Config already present: %s, %s\n", config.FileName, config.EnvFileName)
 	}
-
-	// 3. Ensure the local state directory exists.
-	stateDir, err := ensureStateDir(root)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	fmt.Fprintf(out, "Local state: %s\n", stateDir)
-
-	// 4. Install bundled integration templates without overwriting edits.
-	added, err := integrations.Install(root, nil)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	if len(added) > 0 {
-		for _, r := range added {
-			fmt.Fprintf(out, "Installed integration: %s\n", r.Path)
+	fmt.Fprintf(out, "Local state: %s\n", res.StateDir)
+	if len(res.IntegrationPaths) > 0 {
+		for _, p := range res.IntegrationPaths {
+			fmt.Fprintf(out, "Installed integration: %s\n", p)
 		}
 	} else {
 		fmt.Fprintf(out, "Integrations already present: %s\n", integrations.Dir(root))
 	}
-
-	// 5. Write the portable subagent role contract, plus native subagent files
-	//    for a target that supports them. An earlier selection is reused.
-	cfg, err := subagents.LoadOrConfig(root)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	sub, sup, err := subagents.Install(root, a.Name, "project", cfg)
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
-	fmt.Fprintf(out, "Subagent roles: %d files written (%s support)\n", len(sub), sup.Target)
-
-	// 6. Record the setup so a later run can reuse the agent.
-	if err := saveSetupState(root, a); err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
+	fmt.Fprintf(out, "Subagent roles: %d files written (%s support)\n", res.Subagents, res.SubagentTarget)
 	fmt.Fprintf(out, "%s complete. Re-run `ctxforge setup` any time.\n", verb)
 	return 0
-}
-
-// setupRecord is the on-disk record of the last setup. It is disposable state,
-// not configuration; deleting it only means the next setup asks for an agent.
-type setupRecord struct {
-	Schema    int    `json:"schema"`
-	Version   string `json:"ctxforge_version"`
-	Agent     string `json:"agent"`
-	SkillPath string `json:"skill_path"`
-	Updated   string `json:"updated"`
-}
-
-func setupStatePath(root string) string {
-	return filepath.Join(root, ".ai-context", "setup.json")
-}
-
-func loadSetupState(root string) (setupRecord, error) {
-	data, err := os.ReadFile(setupStatePath(root))
-	if err != nil {
-		return setupRecord{}, err
-	}
-	var rec setupRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return setupRecord{}, err
-	}
-	return rec, nil
-}
-
-func saveSetupState(root string, a agent.Adapter) error {
-	rec := setupRecord{
-		Schema: 1, Version: version, Agent: a.Name,
-		SkillPath: agent.SkillPath(root, a), Updated: time.Now().UTC().Format(time.RFC3339),
-	}
-	data, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(setupStatePath(root), append(data, '\n'), 0o600)
-}
-
-// ensureStateDir creates <root>/.ai-context and refuses a non-directory or
-// symlink at that path.
-func ensureStateDir(root string) (string, error) {
-	dir := filepath.Join(root, ".ai-context")
-	info, err := os.Lstat(dir)
-	if os.IsNotExist(err) {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", fmt.Errorf("create state directory: %w", err)
-		}
-		return dir, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("state path is not a directory: %s", dir)
-	}
-	return dir, nil
 }
 
 // history summarizes the local Git history in a bounded way. It reads the
@@ -1277,12 +1183,12 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	if a.Executable == "" {
-		fmt.Fprintln(errOut, "Selected target has no supported CLI launch here; open its IDE chat and ask it to use ctxforge-analyze")
+		fmt.Fprintln(errOut, agent.InstallHint(a.Name, a.Name))
 		return 1
 	}
 	exe, err := exec.LookPath(a.Executable)
 	if err != nil {
-		fmt.Fprintf(errOut, "agent CLI %s not found on PATH\n", a.Executable)
+		fmt.Fprintln(errOut, agent.InstallHint(a.Name, a.Name))
 		return 1
 	}
 	root := "."
@@ -2139,27 +2045,49 @@ func defaultStorePath(root string) string {
 	return filepath.Join(root, ".ai-context", "ctxforge.db")
 }
 
+// qdrantAPIKey reads the optional Qdrant API key from the environment. It is a
+// secret, so it lives in ctxforge.env (loaded earlier) rather than in
+// ctxforge.config.json.
+func qdrantAPIKey() string {
+	return strings.TrimSpace(os.Getenv("CTXFORGE_QDRANT_API_KEY"))
+}
+
+// openVectorStore builds the optional Qdrant-backed vector store from the
+// project configuration. It returns nil when Qdrant is disabled, so the caller
+// keeps the built-in SQLite brute-force path.
+func openVectorStore(qc config.Qdrant) (vector.Store, error) {
+	if !qc.Enabled {
+		return nil, nil
+	}
+	return vector.NewQdrant(vector.QdrantConfig{
+		Host:   qc.Host,
+		Port:   qc.Port,
+		APIKey: qdrantAPIKey(),
+		UseTLS: qc.TLS,
+	})
+}
+
 // openRAG resolves the shared store and a pipeline for the local RAG commands.
-func openRAG(storePath, ollamaURL string) (*store.Store, *rag.Pipeline, error) {
+func openRAG(storePath, llmURL string) (*store.Store, *rag.Pipeline, error) {
 	if storePath == "" {
 		storePath = defaultStorePath(".")
 	}
-	if ollamaURL == "" {
-		ollamaURL = os.Getenv("OLLAMA_URL")
+	if llmURL == "" {
+		llmURL = os.Getenv("OLLAMA_URL")
 	}
-	if ollamaURL == "" {
-		ollamaURL = "http://localhost:11434"
+	if llmURL == "" {
+		llmURL = "http://localhost:11434"
 	}
 	st, err := store.Open(storePath)
 	if err != nil {
 		return nil, nil, err
 	}
-	return st, rag.NewPipeline(ollamaURL), nil
+	return st, rag.NewPipeline(llmURL), nil
 }
 
 func ragCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query ...")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync ...")
 		return 2
 	}
 	switch args[0] {
@@ -2177,6 +2105,8 @@ func ragCommand(args []string, out, errOut io.Writer) int {
 		return ragTicket(args[1:], out, errOut, "trello")
 	case "query":
 		return ragQuery(args[1:], out, errOut)
+	case "sync":
+		return ragSync(args[1:], out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unsupported rag command %q\n", args[0])
 		return 2
@@ -2190,7 +2120,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	docType := flags.String("type", "", "text, pdf, or image (auto-detected by default)")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -2225,7 +2155,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	default:
 		doc.Content = string(data)
 	}
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2252,7 +2182,7 @@ func ragJira(args []string, out, errOut io.Writer) int {
 	key := flags.String("key", "", "Jira issue key")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	base := flags.String("base-url", os.Getenv("JIRA_BASE_URL"), "Jira base URL")
 	email := flags.String("email", os.Getenv("JIRA_EMAIL"), "account email")
 	token := flags.String("token", os.Getenv("JIRA_TOKEN"), "API token")
@@ -2276,7 +2206,7 @@ func ragJira(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	doc.Scope = parseScope(*scopeStr)
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2297,7 +2227,7 @@ func ragConfluence(args []string, out, errOut io.Writer) int {
 	id := flags.String("id", "", "Confluence page ID")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	base := flags.String("base-url", os.Getenv("CONFLUENCE_BASE_URL"), "Confluence base URL")
 	email := flags.String("email", os.Getenv("CONFLUENCE_EMAIL"), "account email")
 	token := flags.String("token", os.Getenv("CONFLUENCE_TOKEN"), "API token")
@@ -2321,7 +2251,7 @@ func ragConfluence(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	doc.Scope = parseScope(*scopeStr)
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2348,7 +2278,7 @@ func ragTicket(args []string, out, errOut io.Writer, provider string) int {
 	baseURL := flags.String("base-url", "", "API base URL for a self-hosted instance")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2396,7 +2326,7 @@ func ragTicket(args []string, out, errOut io.Writer, provider string) int {
 		return 1
 	}
 	doc.Scope = parseScope(*scopeStr)
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2418,7 +2348,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	rolesStr := flags.String("roles", "", "comma-separated user roles")
 	limit := flags.Int("limit", 5, "maximum hits")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
-	ollama := flags.String("ollama", "", "Ollama URL")
+	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -2430,7 +2360,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL]")
 		return 2
 	}
-	st, pipeline, err := openRAG(*stPath, *ollama)
+	st, pipeline, err := openRAG(*stPath, *llmURL)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2442,7 +2372,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	vec, err := pipeline.Ollama.Embed(ctx, embedModel, *text)
+	vec, err := pipeline.LLM.Embed(ctx, embedModel, *text)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
@@ -2459,6 +2389,118 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// ragSync migrates the embeddings already stored in SQLite into the local
+// Qdrant collection. It never regenerates an embedding: it copies the existing
+// vector, keeps the chunk id, and reuses the deterministic point id, so reruns
+// are idempotent and a rerun after an interruption resumes where it stopped.
+// The SQLite embeddings are left untouched, so this is safe to roll back.
+func ragSync(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag sync", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	model := flags.String("model", "", "embedding model (default: the stored setting, then nomic-embed-text)")
+	batch := flags.Int("batch", 256, "vectors per Qdrant upsert batch")
+	maxDocs := flags.Int("max", 0, "stop after N documents; 0 syncs all (resumable)")
+	verify := flags.Bool("verify", true, "verify point counts and a sample retrieval afterwards")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag sync [--store FILE] [--model NAME] [--batch N] [--max N] [--verify=false] [--root DIR]")
+		fmt.Fprintln(errOut, "Copies existing SQLite embeddings into the local Qdrant collection; requires qdrant.enabled in ctxforge.config.json.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	if !cfg.Qdrant.Enabled {
+		fmt.Fprintln(errOut, "Qdrant is disabled: set \"qdrant\": {\"enabled\": true} in ctxforge.config.json")
+		return 2
+	}
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	vec, err := openVectorStore(cfg.Qdrant)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer vec.Close()
+
+	modelName := *model
+	if modelName == "" {
+		if v, kerr := st.GetKV("embeddingModel", ""); kerr == nil && v != "" {
+			modelName = v
+		}
+	}
+	if modelName == "" {
+		modelName = "nomic-embed-text"
+	}
+	// Reuse the searcher's collection resolution so the CLI and the server
+	// always address the same collection for a given model and dimension.
+	searcher := retrieval.NewSearcher(st, vec, cfg.Retrieval.Pipeline(), func() string { return modelName })
+	coll, ok := searcher.Collection()
+	if !ok {
+		fmt.Fprintln(errOut, "No SQLite embeddings found to migrate. Index a document first.")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	sy := rag.NewSync(st, vec, coll)
+	if err := sy.Ensure(ctx); err != nil {
+		fmt.Fprintln(errOut, "reach Qdrant: ", err)
+		return 1
+	}
+	report, err := sy.Migrate(ctx, rag.SyncOptions{BatchSize: *batch, MaxDocuments: *maxDocs})
+	if report.DurationSecs != "" || report.Scanned > 0 {
+		fmt.Fprintf(out, "Synced %d/%d documents, %d points upserted, %d chunks skipped\n",
+			report.DocumentsSynced, report.Scanned, report.PointsUpserted, report.SkippedChunks)
+		fmt.Fprintf(out, "Collection: %s (dim=%d, model=%s)\n", coll.Name, coll.Dim, coll.Model)
+		fmt.Fprintf(out, "SQLite chunks: %d, Qdrant points: %d, duration: %s\n",
+			report.SQLiteChunks, report.VectorCount, report.DurationSecs)
+	}
+	if len(report.Failures) > 0 {
+		for _, f := range report.Failures {
+			fmt.Fprintln(errOut, "  failed:", f)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if len(report.Failures) > 0 {
+		return 1
+	}
+	if *verify {
+		res, verr := sy.Verify(ctx, 5)
+		if verr != nil {
+			fmt.Fprintln(errOut, "verify: ", verr)
+			return 1
+		}
+		if !res.Match {
+			fmt.Fprintf(errOut, "Verification failed: SQLite has %d chunks but Qdrant has %d points (missed: %v)\n",
+				res.SQLiteChunks, res.VectorCount, res.SampleMissed)
+			return 1
+		}
+		fmt.Fprintf(out, "Verified: %d chunks match, sample retrieval ok\n", res.SQLiteChunks)
+	}
+	return 0
+}
+
 // detectDocType guesses a document type from a file extension.
 func detectDocType(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -2466,6 +2508,10 @@ func detectDocType(name string) string {
 		return "pdf"
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
 		return "image"
+	case ".go":
+		// The pipeline indexes a Go file by symbol (function, method, type,
+		// interface, constant, variable) instead of plain text chunks.
+		return "go"
 	default:
 		return "text"
 	}
@@ -2532,7 +2578,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	host := flags.String("host", cfg.Host, "bind address; a non-loopback host requires a PIN and an API key")
 	port := flags.Int("port", cfg.Port, "bind port")
 	key := flags.String("key", "", "machine API bearer key, required for non-loopback hosts (default $CTXFORGE_API_KEY)")
-	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	llmURL := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Local LLM URL (an Ollama-compatible HTTP API; default $OLLAMA_URL or http://localhost:11434)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge serve [--host HOST] [--port N] [--key KEY] [--ollama URL] [--store FILE] [DIRECTORY]")
@@ -2557,6 +2603,8 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	// given, its host and port become the defaults (unless a flag set them
 	// explicitly) and its ctxforge.env is loaded too, so the config travels with
 	// the project rather than the working directory.
+	qCfg := cfg.Qdrant
+	rCfg := cfg.Retrieval
 	if root != "." {
 		projCfg, perr := config.Load(root)
 		if perr != nil {
@@ -2569,6 +2617,8 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		if !flagSet(flags, "port") {
 			*port = projCfg.Port
 		}
+		qCfg = projCfg.Qdrant
+		rCfg = projCfg.Retrieval
 		config.LoadEnvFile(root)
 	}
 	// The API key may come from the project's ctxforge.env, loaded just above, so
@@ -2612,12 +2662,19 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	srv, err := server.New(server.Config{
-		Root:      root,
-		Addr:      addr,
-		PIN:       pin,
-		APIKey:    strings.TrimSpace(*key),
-		OllamaURL: *ollama,
-		StorePath: storePath,
+		Root:          root,
+		Addr:          addr,
+		PIN:           pin,
+		APIKey:        strings.TrimSpace(*key),
+		LLMURL:        *llmURL,
+		StorePath:     storePath,
+		Version:       version,
+		QdrantEnabled: qCfg.Enabled,
+		QdrantHost:    qCfg.Host,
+		QdrantPort:    qCfg.Port,
+		QdrantTLS:     qCfg.TLS,
+		QdrantAPIKey:  qdrantAPIKey(),
+		Retrieval:     rCfg.Pipeline(),
 	})
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -2678,7 +2735,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	flags.SetOutput(errOut)
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	apiBase := flags.String("api", cfg.BaseURL(), "Context API base URL advertised to clients")
-	ollama := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Ollama URL (default $OLLAMA_URL or http://localhost:11434)")
+	llmURL := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Local LLM URL (an Ollama-compatible HTTP API; default $OLLAMA_URL or http://localhost:11434)")
 	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]")
@@ -2718,7 +2775,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	srv, err := mcpserver.New(mcpserver.Config{
 		StorePath:      storePath,
-		OllamaURL:      *ollama,
+		LLMURL:         *llmURL,
 		EmbeddingModel: *model,
 		APIBase:        *apiBase,
 		Root:           root,

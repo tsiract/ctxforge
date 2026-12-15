@@ -1,5 +1,6 @@
 // Thin JSON client for the ctxforge server. Every request is same-origin;
 // the server issues a short-lived session cookie after the PIN check.
+import { app } from './app.svelte'
 import type {
   AddTextRequest,
   AnalyzeRequest,
@@ -12,7 +13,12 @@ import type {
   Hit,
   ImportRequest,
   Integrations,
+  InventoryEntry,
+  InventoryUpsert,
+  InventoryView,
   Models,
+  N8nAddRequest,
+  N8nView,
   OkResponse,
   Progress,
   PromptSubmit,
@@ -27,8 +33,10 @@ import type {
   RewriteView,
   SessionInfo,
   Settings,
+  SetupStatus,
   SkillFile,
-  SkillsView
+  SkillsView,
+  TrackerKind
 } from './types'
 
 const JSON_HEADERS: HeadersInit = { 'Content-Type': 'application/json' }
@@ -44,23 +52,67 @@ export class ApiError extends Error {
   }
 }
 
+// Reads are memoized per view: a page that renders twice reuses the loaded data
+// instead of refetching, but any write clears the memo so a reload after a write
+// is never stale. The map lives only in memory, so a browser refresh starts
+// empty, and a history move (back/forward) empties it too (see router.svelte.ts)
+// so navigating back always re-requests and re-renders from the server.
+const readCache = new Map<string, Promise<unknown>>()
+
+/** Drop every memoized read. Called after a write and on a history move. */
+export function clearRequestCache(): void {
+  readCache.clear()
+}
+
 async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { credentials: 'same-origin', ...options })
-  const text = await res.text()
-  let body: unknown = null
-  if (text) {
+  const method = (options.method ?? 'GET').toUpperCase()
+  if (method === 'GET' && readCache.has(path)) return readCache.get(path) as Promise<T>
+
+  const run = (async (): Promise<T> => {
+    // Every request keeps the header loading bar up until it settles.
+    app.loading++
     try {
-      body = JSON.parse(text)
-    } catch {
-      body = text
+      // A read is idempotent and memoized, so it is never tied to the view that
+      // started it: only a write is cancelled when the view changes. Tying a
+      // read to the view's abort signal is what left a page stuck on
+      // "Loading…" — a view change aborted the read, and an aborted read had to
+      // be either re-issued or dropped, and a dropped read left its caller
+      // awaiting a promise that never settles (and poisoned the memo). A read
+      // that is detached from the signal always settles, so the page always
+      // renders. A write is not idempotent, so it keeps the signal and an
+      // aborted write settles by throwing.
+      const signal = method === 'GET' ? undefined : app.signal
+      const res = await fetch(path, { credentials: 'same-origin', signal, ...options })
+      const text = await res.text()
+      let body: unknown = null
+      if (text) {
+        try {
+          body = JSON.parse(text)
+        } catch {
+          body = text
+        }
+      }
+      if (!res.ok) {
+        const message =
+          body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
+        throw new ApiError(message, res.status)
+      }
+      return body as T
+    } finally {
+      app.loading = Math.max(0, app.loading - 1)
     }
+  })()
+
+  if (method === 'GET') {
+    readCache.set(path, run)
+    // A read that fails must not be remembered, or a later visit would replay
+    // the same error instead of retrying.
+    void run.catch(() => readCache.delete(path))
+  } else {
+    // A write invalidates every memoized read, so the next load is fresh.
+    void run.then(() => clearRequestCache()).catch(() => {})
   }
-  if (!res.ok) {
-    const message =
-      body && typeof body === 'object' && 'error' in body ? String(body.error) : `Request failed (${res.status})`
-    throw new ApiError(message, res.status)
-  }
-  return body as T
+  return run
 }
 
 export const api = {
@@ -70,8 +122,22 @@ export const api = {
   logout: () => request<OkResponse>('/api/session/logout', { method: 'POST' }),
 
   facts: () => request<Facts>('/api/facts'),
+
+  // Project initialization. `ctxforge init` and the dashboard banner both drive
+  // the same server-side setup, so a UI-initialized project is indistinguishable
+  // from a terminal-initialized one.
+  setupStatus: () => request<SetupStatus>('/api/setup'),
+  initialize: (agent?: string) =>
+    request<SetupStatus>('/api/setup', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ agent: agent ?? '' })
+    }),
+
   settings: () => request<Settings>('/api/settings'),
-  saveSettings: (s: Partial<Settings>) =>
+  // `ocrCloudKey` is a write-only secret, so it is not part of Settings; an
+  // empty value keeps the stored one and it is never echoed back.
+  saveSettings: (s: Partial<Settings> & { ocrCloudKey?: string }) =>
     request<Settings>('/api/settings', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(s) }),
 
   documents: () => request<DocumentInfo[]>('/api/knowledge/documents'),
@@ -90,18 +156,50 @@ export const api = {
   integrations: () => request<Integrations>('/api/integrations'),
   saveIntegrations: (cfg: Integrations) =>
     request<Integrations>('/api/integrations', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(cfg) }),
-  importJira: (payload: ImportRequest) =>
-    request<unknown>('/api/integrations/jira/import', {
+  verifyIntegration: (kind: TrackerKind) => request<OkResponse>(`/api/integrations/${kind}/verify`, { method: 'POST' }),
+  // Every tracker shares one import route; the ticket ref goes in `key`
+  // (Jira `PROJ-123`, GitHub `owner/repo#42`, GitLab `group/project#7`) or in
+  // `id` (Confluence page id, Trello card id).
+  importFrom: (kind: TrackerKind, payload: ImportRequest) =>
+    request<unknown>(`/api/integrations/${kind}/import`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(payload)
     }),
-  importConfluence: (payload: ImportRequest) =>
-    request<unknown>('/api/integrations/confluence/import', {
+
+  // Integrations are a catalog of n8n marketplace integrations: ctxforge
+  // implements no connector, it records which node is enabled and the
+  // parameters its node needs. The workflow id and the shared n8n base URL are
+  // managed by ctxforge, so they are never part of the request.
+  n8n: () => request<N8nView>('/api/integrations/n8n'),
+  addN8n: (payload: N8nAddRequest) =>
+    request<{ instances: N8nView['instances'] }>('/api/integrations/n8n', {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(payload)
     }),
+  toggleN8n: (id: string, enabled: boolean) =>
+    request<{ instances: N8nView['instances'] }>(`/api/integrations/n8n/${encodeURIComponent(id)}/toggle`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ enabled })
+    }),
+  removeN8n: (id: string) =>
+    request<{ instances: N8nView['instances'] }>(`/api/integrations/n8n/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  // The service inventory: the third-party services the analysis found, with
+  // the note and replacement the user owns. It feeds the rewrite hand-off.
+  inventory: () => request<InventoryView>('/api/inventory'),
+  saveInventory: (payload: InventoryUpsert) =>
+    request<{ entries: InventoryEntry[] }>('/api/inventory', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload)
+    }),
+  removeInventory: (id: string) =>
+    request<{ entries: InventoryEntry[] }>(`/api/inventory/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   models: () => request<Models>('/api/models'),
   progress: () => request<Progress>('/api/progress'),
@@ -219,6 +317,8 @@ function upload<T = unknown>(formData: FormData, onProgress?: (pct: number) => v
         body = xhr.responseText
       }
       if (xhr.status >= 200 && xhr.status < 300) {
+        // Upload is a write: drop memoized reads so the next list load is fresh.
+        clearRequestCache()
         resolve(body as T)
         return
       }

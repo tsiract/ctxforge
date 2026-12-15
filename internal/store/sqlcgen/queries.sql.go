@@ -7,7 +7,99 @@ package sqlcgen
 
 import (
 	"context"
+	"strings"
 )
+
+const chunksByDocument = `-- name: ChunksByDocument :many
+SELECT id, document_id, content, embedding, scope_id, scope_roles, ord, source, type, metadata
+FROM chunks
+WHERE document_id = ?
+ORDER BY ord ASC
+`
+
+func (q *Queries) ChunksByDocument(ctx context.Context, documentID string) ([]Chunk, error) {
+	rows, err := q.db.QueryContext(ctx, chunksByDocument, documentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Chunk{}
+	for rows.Next() {
+		var i Chunk
+		if err := rows.Scan(
+			&i.ID,
+			&i.DocumentID,
+			&i.Content,
+			&i.Embedding,
+			&i.ScopeID,
+			&i.ScopeRoles,
+			&i.Ord,
+			&i.Source,
+			&i.Type,
+			&i.Metadata,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const chunksByIDs = `-- name: ChunksByIDs :many
+SELECT id, document_id, content, embedding, scope_id, scope_roles, ord, source, type, metadata
+FROM chunks
+WHERE id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) ChunksByIDs(ctx context.Context, ids []string) ([]Chunk, error) {
+	query := chunksByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Chunk{}
+	for rows.Next() {
+		var i Chunk
+		if err := rows.Scan(
+			&i.ID,
+			&i.DocumentID,
+			&i.Content,
+			&i.Embedding,
+			&i.ScopeID,
+			&i.ScopeRoles,
+			&i.Ord,
+			&i.Source,
+			&i.Type,
+			&i.Metadata,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const clearEvents = `-- name: ClearEvents :exec
 DELETE FROM events
@@ -54,6 +146,19 @@ DELETE FROM events WHERE id = ?
 func (q *Queries) DeleteEvent(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteEvent, id)
 	return err
+}
+
+const firstEmbedding = `-- name: FirstEmbedding :one
+SELECT embedding FROM chunks WHERE length(embedding) > 0 LIMIT 1
+`
+
+// The embedding of one already-embedded chunk, so the vector index can learn
+// the vector dimension without embedding a probe.
+func (q *Queries) FirstEmbedding(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, firstEmbedding)
+	var embedding []byte
+	err := row.Scan(&embedding)
+	return embedding, err
 }
 
 const getEvent = `-- name: GetEvent :one
@@ -232,10 +337,60 @@ FROM documents
 ORDER BY created_at DESC, id ASC
 `
 
+type ListDocumentsRow struct {
+	ID         string `json:"id"`
+	Source     string `json:"source"`
+	Type       string `json:"type"`
+	ScopeID    string `json:"scope_id"`
+	ScopeRoles string `json:"scope_roles"`
+	Chunks     int64  `json:"chunks"`
+	CreatedAt  string `json:"created_at"`
+	Metadata   string `json:"metadata"`
+}
+
 // Every query below is single-table (no JOIN). Retrieval reads `chunks` alone
 // because source/type/metadata are denormalized onto each chunk.
-func (q *Queries) ListDocuments(ctx context.Context) ([]Document, error) {
+func (q *Queries) ListDocuments(ctx context.Context) ([]ListDocumentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDocuments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDocumentsRow{}
+	for rows.Next() {
+		var i ListDocumentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Source,
+			&i.Type,
+			&i.ScopeID,
+			&i.ScopeRoles,
+			&i.Chunks,
+			&i.CreatedAt,
+			&i.Metadata,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDocumentsByVectorStatus = `-- name: ListDocumentsByVectorStatus :many
+SELECT id, source, type, scope_id, scope_roles, chunks, created_at, metadata, vector_status, vector_at
+FROM documents
+WHERE vector_status = ?
+ORDER BY id ASC
+`
+
+func (q *Queries) ListDocumentsByVectorStatus(ctx context.Context, vectorStatus string) ([]Document, error) {
+	rows, err := q.db.QueryContext(ctx, listDocumentsByVectorStatus, vectorStatus)
 	if err != nil {
 		return nil, err
 	}
@@ -252,6 +407,8 @@ func (q *Queries) ListDocuments(ctx context.Context) ([]Document, error) {
 			&i.Chunks,
 			&i.CreatedAt,
 			&i.Metadata,
+			&i.VectorStatus,
+			&i.VectorAt,
 		); err != nil {
 			return nil, err
 		}
@@ -347,6 +504,21 @@ func (q *Queries) ListQueuedEvents(ctx context.Context, dueAt string) ([]Event, 
 	return items, nil
 }
 
+const setDocumentVectorStatus = `-- name: SetDocumentVectorStatus :exec
+UPDATE documents SET vector_status = ?, vector_at = ? WHERE id = ?
+`
+
+type SetDocumentVectorStatusParams struct {
+	VectorStatus string `json:"vector_status"`
+	VectorAt     string `json:"vector_at"`
+	ID           string `json:"id"`
+}
+
+func (q *Queries) SetDocumentVectorStatus(ctx context.Context, arg SetDocumentVectorStatusParams) error {
+	_, err := q.db.ExecContext(ctx, setDocumentVectorStatus, arg.VectorStatus, arg.VectorAt, arg.ID)
+	return err
+}
+
 const updateEvent = `-- name: UpdateEvent :exec
 UPDATE events SET status = ?, result = ?, updated_at = ? WHERE id = ?
 `
@@ -369,8 +541,8 @@ func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) error 
 }
 
 const upsertDocument = `-- name: UpsertDocument :exec
-INSERT INTO documents (id, source, type, scope_id, scope_roles, chunks, created_at, metadata)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO documents (id, source, type, scope_id, scope_roles, chunks, created_at, metadata, vector_status, vector_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '')
 ON CONFLICT(id) DO UPDATE SET
   source = excluded.source,
   type = excluded.type,
@@ -378,7 +550,9 @@ ON CONFLICT(id) DO UPDATE SET
   scope_roles = excluded.scope_roles,
   chunks = excluded.chunks,
   created_at = excluded.created_at,
-  metadata = excluded.metadata
+  metadata = excluded.metadata,
+  vector_status = 'pending',
+  vector_at = ''
 `
 
 type UpsertDocumentParams struct {
@@ -392,6 +566,8 @@ type UpsertDocumentParams struct {
 	Metadata   string `json:"metadata"`
 }
 
+// Any write invalidates the document's vector-sync state: it is marked pending
+// so the next sync pass re-indexes it, and a stale point can never be trusted.
 func (q *Queries) UpsertDocument(ctx context.Context, arg UpsertDocumentParams) error {
 	_, err := q.db.ExecContext(ctx, upsertDocument,
 		arg.ID,

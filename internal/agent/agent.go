@@ -194,8 +194,27 @@ func validBundlePath(name string) bool {
 	return true
 }
 
+// defaultAgentPrompt launches the analysis from the command line.
+const defaultAgentPrompt = "Use the ctxforge-analyze skill to investigate this project. Follow its safety requirements and ask for clarification where needed."
+
 // Args uses documented agent-specific CLI flags; no shell or permission bypass.
 func Args(a Adapter, model, effort string) ([]string, error) {
+	return argsFor(a, model, effort, defaultAgentPrompt)
+}
+
+// LaunchArgs builds the argv to launch an adapter from the studio, where the
+// prompt is the user's own text rather than the fixed analysis prompt. Only
+// Claude Code and Codex accept a reasoning effort on the command line; every
+// other CLI picks its effort in its own settings, so none is passed to them.
+// All tools are launched through their documented non-interactive prompt mode.
+func LaunchArgs(a Adapter, effort, prompt string) ([]string, error) {
+	if a.Name == "claude" || a.Name == "codex" {
+		return argsFor(a, "", effort, prompt)
+	}
+	return argsFor(a, "", "", prompt)
+}
+
+func argsFor(a Adapter, model, effort, prompt string) ([]string, error) {
 	if strings.HasPrefix(model, "-") || strings.ContainsAny(model, "\r\n\x00") {
 		return nil, fmt.Errorf("invalid model")
 	}
@@ -203,7 +222,6 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 		return nil, fmt.Errorf("%s has no supported CLI launch; use the skill in its IDE", a.Name)
 	}
 	args := []string{}
-	prompt := "Use the ctxforge-analyze skill to investigate this project. Follow its safety requirements and ask for clarification where needed."
 	switch a.Name {
 	case "claude":
 		if model != "" {
@@ -244,8 +262,59 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 			args = append(args, "--model", model)
 		}
 		args = append(args, prompt)
+	case "trae":
+		// Trae Agent is a subcommand CLI: `trae-cli run "<task>"`. It takes the
+		// model as `--model` and has no documented reasoning-effort flag, which
+		// is configured inside the tool itself.
+		args = append(args, "run")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+	case "cursor":
+		// Cursor Agent print mode: `cursor-agent -p "<prompt>"`.
+		args = append(args, "-p", prompt)
+	case "gemini":
+		// `gemini -p "<prompt>"` forces non-interactive (headless) mode.
+		if effort != "" {
+			return nil, fmt.Errorf("select the Gemini/Antigravity effort in its own settings")
+		}
+		args = append(args, "-p", prompt)
+	case "qwen":
+		args = append(args, "-p", prompt)
+	case "amp":
+		// Sourcegraph Amp execute mode: `amp -x "<prompt>"`.
+		args = append(args, "-x", prompt)
+	case "antigravity":
+		// Antigravity CLI print mode: `agy -p "<prompt>"`.
+		args = append(args, "-p", prompt)
+	case "augment":
+		// Auggie print mode: `auggie --print "<prompt>"`.
+		args = append(args, "--print", prompt)
+	case "devin":
+		// Devin single-turn print mode: `devin -p "<prompt>"`.
+		args = append(args, "-p", prompt)
+	case "opencode":
+		// `opencode run "<prompt>"` submits one prompt without the TUI.
+		args = append(args, "run", prompt)
+	case "crush":
+		// `crush run "<prompt>"` runs a single non-interactive prompt.
+		args = append(args, "run", prompt)
+	case "kilo":
+		// `kilo run "<prompt>"` is the scriptable one-shot form.
+		args = append(args, "run", prompt)
+	case "factory":
+		// `droid exec "<prompt>"` is the headless execution mode.
+		args = append(args, "exec", prompt)
+	case "cline":
+		// `cline "<prompt>"` runs a single one-shot turn in yolo mode.
+		args = append(args, prompt)
+	case "zed":
+		return nil, fmt.Errorf("Zed has no headless prompt; open its Agent Panel")
+	case "warp":
+		return nil, fmt.Errorf("Warp has no documented one-shot prompt; use the Warp agent or the Oz CLI")
 	default:
-		return nil, fmt.Errorf("%s has no supported launch flags in this version; open its chat and ask it to use ctxforge-analyze", a.Name)
+		return nil, fmt.Errorf("%s has no documented CLI launch in this registry; open its chat and ask it to use ctxforge-analyze", a.Name)
 	}
 	return args, nil
 }
@@ -257,4 +326,18 @@ func oneOf(value string, choices ...string) bool {
 		}
 	}
 	return false
+}
+
+// InstallHint is the safeguard shown when a tool cannot be launched: it names
+// the CLI and points the user at the registry's official install URL. A tool
+// with no documented CLI is told to use its IDE chat instead.
+func InstallHint(id, name string) string {
+	t, ok := registry.Find(id)
+	if !ok || t.CLI == "" {
+		return name + " has no supported CLI launch; open it and ask it to use ctxforge-analyze."
+	}
+	if t.Install != "" {
+		return fmt.Sprintf("%s CLI (%s) is not installed. Install it, then retry: %s", name, t.CLI, t.Install)
+	}
+	return fmt.Sprintf("%s CLI (%s) is not installed.", name, t.CLI)
 }

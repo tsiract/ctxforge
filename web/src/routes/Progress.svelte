@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { api } from '../lib/api'
+  import { api, clearRequestCache } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import type { Progress } from '../lib/types'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
 
   let progress = $state<Progress | null>(null)
   let loading = $state(true)
@@ -27,11 +28,19 @@
 
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
-      <h1 class="text-2xl font-semibold">Progress & gaps</h1>
-      <p class="text-sm text-slate-400">Documented deliverables versus what is still missing.</p>
+    <div class="flex items-center gap-2">
+      <h1 class="text-2xl font-semibold">Progress &amp; gaps</h1>
+      <InfoTooltip text="Documented deliverables versus what is still missing." />
     </div>
-    <button class="btn btn-ghost" onclick={load}>Refresh</button>
+    <button
+      class="btn btn-ghost"
+      onclick={() => {
+        clearRequestCache()
+        void load()
+      }}
+    >
+      Refresh
+    </button>
   </header>
 
   {#if loading}
@@ -48,20 +57,42 @@
           style="width:{pct}%"
         ></div>
       </div>
-      <p class="mt-2 text-xs text-slate-500">Output directory: {progress?.outputDir ?? '.ai-context/reconstruction'}</p>
+      <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <span>Output directory: {progress?.outputDir ?? '.ai-context/reconstruction'}</span>
+        {#if (progress?.expanded ?? 0) > 0}
+          <span class="flex items-center gap-1">
+            <span class="chip">{progress?.expanded} sub-documents</span>
+            <InfoTooltip
+              text="A large document is expanded into a folder — for example product-overview.md becomes product-overview/ with numbered sub-documents. These are counted separately."
+            />
+          </span>
+        {/if}
+      </div>
     </section>
 
     <div class="grid gap-4 lg:grid-cols-2">
       <section class="card p-5">
-        <h2 class="mb-3 font-semibold text-emerald-400">Present</h2>
+        <h2 class="mb-3 font-semibold text-success">Present</h2>
         {#if done.length === 0}
           <p class="text-sm text-slate-400">No reconstruction documents found yet.</p>
         {:else}
           <ul class="space-y-2">
             {#each done as doc (doc.name)}
-              <li class="flex items-center gap-2 text-sm">
-                <span class="text-emerald-400">✔</span>
-                <span class="font-mono text-xs">{doc.name}</span>
+              <li class="text-sm">
+                <div class="flex items-center gap-2">
+                  <span class="text-success">✔</span>
+                  <span class="font-mono text-xs">{doc.name}</span>
+                  {#if doc.children?.length}
+                    <span class="chip text-[0.65rem]">expanded · {doc.children.length}</span>
+                  {/if}
+                </div>
+                {#if doc.children?.length}
+                  <ul class="mt-1 ml-6 space-y-0.5 border-l border-border pl-3">
+                    {#each doc.children as child (child)}
+                      <li class="font-mono text-xs text-slate-400">{child}</li>
+                    {/each}
+                  </ul>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -69,14 +100,14 @@
       </section>
 
       <section class="card p-5">
-        <h2 class="mb-3 font-semibold text-amber-400">Gaps</h2>
+        <h2 class="mb-3 font-semibold text-warn">Gaps</h2>
         {#if missing.length === 0}
           <p class="text-sm text-slate-400">Every expected document is present.</p>
         {:else}
           <ul class="space-y-2">
             {#each missing as doc (doc.name)}
               <li class="flex items-start gap-2 text-sm">
-                <span class="mt-0.5 text-amber-400">○</span>
+                <span class="mt-0.5 text-warn">○</span>
                 <div>
                   <div class="font-mono text-xs">{doc.name}</div>
                   {#if doc.why}<div class="text-xs text-slate-400">{doc.why}</div>{/if}

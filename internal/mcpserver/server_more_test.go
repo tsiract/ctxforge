@@ -42,7 +42,7 @@ func TestNewReadsOllamaURLFromStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	if got := srv.pipeline.Ollama.BaseURL; got != "http://seeded:1234" {
+	if got := srv.pipeline.LLM.BaseURL; got != "http://seeded:1234" {
 		t.Fatalf("ollama URL = %q, want the value read from the store", got)
 	}
 }
@@ -124,7 +124,7 @@ func TestToolSearchSuccessAndStoreError(t *testing.T) {
 	}))
 	defer ollama.Close()
 
-	srv, err := New(Config{StorePath: path, OllamaURL: ollama.URL})
+	srv, err := New(Config{StorePath: path, LLMURL: ollama.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

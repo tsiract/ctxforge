@@ -207,7 +207,7 @@ func TestJiraImportUpstreamError(t *testing.T) {
 // not be embedded.
 func TestJiraImportIndexError(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	configureJira(t, srv, jiraStub(t, jiraIssueJSON, http.StatusOK).URL, "tok")
 	rec := serve(srv, http.MethodPost, "/api/integrations/jira/import", `{"key":"PROJ-1"}`)
 	if rec.Code != http.StatusBadGateway {
@@ -277,7 +277,7 @@ func TestConfluenceImportUpstreamError(t *testing.T) {
 // TestConfluenceImportIndexError covers the 502 when embedding fails.
 func TestConfluenceImportIndexError(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	configureConfluence(t, srv, confluenceStub(t, confluencePageJSON, http.StatusOK).URL, "tok")
 	rec := serve(srv, http.MethodPost, "/api/integrations/confluence/import", `{"id":"12345"}`)
 	if rec.Code != http.StatusBadGateway {
@@ -305,13 +305,13 @@ func TestAugmentWithKnowledge(t *testing.T) {
 
 	// Both the query and the prompt are empty: nothing to do.
 	empty := ""
-	if err := srv.augmentWithKnowledge(ctx, &empty, analyzeRequest{}, emit); err != nil {
+	if err := srv.augmentWithKnowledge(ctx, &empty, aiActionSetting{}, "", emit); err != nil {
 		t.Fatalf("empty augment error: %v", err)
 	}
 
 	// A query with no matching knowledge emits a log and leaves the prompt.
 	noHits := "explain the project"
-	if err := srv.augmentWithKnowledge(ctx, &noHits, analyzeRequest{Query: "nothing here"}, emit); err != nil {
+	if err := srv.augmentWithKnowledge(ctx, &noHits, aiActionSetting{Query: "nothing here"}, "", emit); err != nil {
 		t.Fatalf("no-hits augment error: %v", err)
 	}
 	if strings.Contains(noHits, "Relevant context") {
@@ -324,7 +324,7 @@ func TestAugmentWithKnowledge(t *testing.T) {
 		t.Fatalf("seed status = %d: %s", rec.Code, rec.Body.String())
 	}
 	prompt := "fox facts"
-	if err := srv.augmentWithKnowledge(ctx, &prompt, analyzeRequest{Query: "fox"}, emit); err != nil {
+	if err := srv.augmentWithKnowledge(ctx, &prompt, aiActionSetting{Query: "fox"}, "", emit); err != nil {
 		t.Fatalf("hit augment error: %v", err)
 	}
 	if !strings.Contains(prompt, "Relevant context") {
@@ -333,9 +333,9 @@ func TestAugmentWithKnowledge(t *testing.T) {
 
 	// An unreachable embedding backend surfaces the error.
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	q := "hello"
-	if err := dead.augmentWithKnowledge(ctx, &q, analyzeRequest{Query: "hello"}, emit); err == nil {
+	if err := dead.augmentWithKnowledge(ctx, &q, aiActionSetting{Query: "hello"}, "", emit); err == nil {
 		t.Fatal("expected an embedding error from augmentWithKnowledge")
 	}
 }
@@ -348,14 +348,14 @@ func TestRunAgent(t *testing.T) {
 	emit := func(kind, data string) { kinds = append(kinds, kind) }
 
 	// No executable selected.
-	srv.runAgent(context.Background(), "   ", "hi", emit)
+	srv.runAgent(context.Background(), "   ", "", "hi", emit)
 	if !containsString(kinds, "error") {
 		t.Fatalf("empty executable should emit an error: %v", kinds)
 	}
 
 	// Executable not on PATH.
 	kinds = nil
-	srv.runAgent(context.Background(), "definitely-not-a-real-exe-xyz", "hi", emit)
+	srv.runAgent(context.Background(), "definitely-not-a-real-exe-xyz", "", "hi", emit)
 	if !containsString(kinds, "error") {
 		t.Fatalf("missing executable should emit an error: %v", kinds)
 	}
@@ -365,7 +365,7 @@ func TestRunAgent(t *testing.T) {
 		t.Skip("echo not available")
 	}
 	kinds = nil
-	srv.runAgent(context.Background(), "echo", "hello agent", emit)
+	srv.runAgent(context.Background(), "echo", "", "hello agent", emit)
 	if !containsString(kinds, "delta") || !containsString(kinds, "done") {
 		t.Fatalf("echo agent should stream delta then done: %v", kinds)
 	}
@@ -562,7 +562,7 @@ func TestProgressUnreadableDir(t *testing.T) {
 // cannot be reached.
 func TestModelsOllamaUnreachable(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec := serve(srv, http.MethodGet, "/api/models", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
@@ -588,7 +588,7 @@ func TestQueryDefaultLimit(t *testing.T) {
 	}
 
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec = serve(dead, http.MethodPost, "/api/knowledge/query", `{"text":"hello"}`)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("embed error status = %d, want 502: %s", rec.Code, rec.Body.String())
@@ -610,7 +610,7 @@ func TestAddTextGeneratedID(t *testing.T) {
 	}
 
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec = serve(dead, http.MethodPost, "/api/knowledge/text", `{"id":"x","content":"hello"}`)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("embed error status = %d, want 502: %s", rec.Code, rec.Body.String())
@@ -650,7 +650,7 @@ func TestUploadImageVision(t *testing.T) {
 // TestV1IndexEmbedError covers the 502 returned when indexing cannot embed.
 func TestV1IndexEmbedError(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	srv.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec := serve(srv, http.MethodPost, "/v1/index", `{"id":"a","type":"text","content":"hello"}`)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502: %s", rec.Code, rec.Body.String())
@@ -688,7 +688,7 @@ func TestAnalyzeVariants(t *testing.T) {
 
 	// The generation itself fails.
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	dead.pipeline.Ollama.BaseURL = deadOllamaURL(t)
+	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	errRec := serve(dead, http.MethodPost, "/api/analyze", `{"engine":"ollama","model":"m","prompt":"hi"}`)
 	if !strings.Contains(errRec.Body.String(), `"type":"error"`) {
 		t.Fatalf("expected an error frame: %s", errRec.Body.String())

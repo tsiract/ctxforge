@@ -11,6 +11,10 @@
 # air hot-reload working directory for `make dev`.
 /.air/
 
+# Local Qdrant persistent storage (docker-compose.yml). The vector index is a
+# rebuildable cache, so its on-disk data is never committed.
+/.qdrant/
+
 # Frontend dependencies and caches. The built UI in internal/webui/dist is
 # committed so `go build` and `go embed` work without a Node toolchain.
 web/node_modules/
@@ -27,7 +31,6 @@ web/playwright-report/
 /.claude/
 /.agents/
 /.cursor/
-/.trae/
 /.kiro/
 /.gemini/
 /.opencode/
@@ -41,3 +44,11 @@ web/playwright-report/
 /.devin/
 # Copilot shares .github with CI, so only its skills are ignored.
 /.github/skills/
+
+# TRAE's .trae/ directory normally holds contributor-local skills, but the
+# admin-ui-designer skill is part of this repository, so track exactly it and
+# keep everything else under .trae/ ignored.
+/.trae/*
+!/.trae/skills
+/.trae/skills/*
+!/.trae/skills/admin-ui-designer

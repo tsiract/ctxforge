@@ -14,6 +14,7 @@ import (
 
 	"github.com/tsiract/ctxforge/internal/extract"
 	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/retrieval"
 	"github.com/tsiract/ctxforge/internal/store"
 )
 
@@ -103,27 +104,73 @@ func (s *Server) setting(key, fallback string) string {
 	return v
 }
 
+// llmURL returns the configured local LLM base URL, falling back to the legacy
+// `ollamaUrl` key so an older install keeps working, then to the local default.
+func (s *Server) llmURL() string {
+	if v := s.setting("llmUrl", ""); v != "" {
+		return v
+	}
+	if v := s.setting("ollamaUrl", ""); v != "" {
+		return v
+	}
+	return "http://localhost:11434"
+}
+
+// cloudOCR returns the paid/cloud vision OCR provider the user configured.
+func (s *Server) cloudOCR() rag.CloudOCRConfig {
+	return rag.CloudOCRConfig{
+		BaseURL: s.setting("ocrCloudUrl", ""),
+		APIKey:  s.setting("ocrCloudKey", ""),
+		Model:   s.setting("ocrCloudModel", ""),
+	}
+}
+
+// n8nURL returns the shared n8n base URL every integration runs against. It is
+// set once in Settings, so the Integrations page never asks per integration.
+func (s *Server) n8nURL() string { return s.setting("n8nUrl", "http://localhost:5678") }
+
 func (s *Server) embeddingModel() string { return s.setting("embeddingModel", "nomic-embed-text") }
 func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava") }
 func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
 
 type settingsPayload struct {
-	OllamaURL      string `json:"ollamaUrl"`
-	EmbeddingModel string `json:"embeddingModel"`
-	ChatModel      string `json:"chatModel"`
-	OCRModel       string `json:"ocrModel"`
-	OCREngine      string `json:"ocrEngine"`
+	LLMURL         string                     `json:"llmUrl"`
+	LegacyLLMURL   string                     `json:"ollamaUrl"` // accepted alias for llmUrl
+	EmbeddingModel string                     `json:"embeddingModel"`
+	ChatModel      string                     `json:"chatModel"`
+	OCRModel       string                     `json:"ocrModel"`
+	OCREngine      string                     `json:"ocrEngine"`
+	OCRCloudURL    string                     `json:"ocrCloudUrl"`
+	OCRCloudKey    string                     `json:"ocrCloudKey"`
+	OCRCloudModel  string                     `json:"ocrCloudModel"`
+	N8nURL         string                     `json:"n8nUrl"`
+	AIWays         []aiWay                    `json:"aiWays"`
+	DefaultWay     string                     `json:"defaultWay"`
+	AIMapping      map[string]string          `json:"aiMapping"`
+	AIActions      map[string]aiActionSetting `json:"aiActions"`
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	cloud := s.cloudOCR()
+	ways := s.aiWays()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ollamaUrl":      s.setting("ollamaUrl", "http://localhost:11434"),
+		"llmUrl":         s.llmURL(),
 		"embeddingModel": s.embeddingModel(),
 		"chatModel":      s.setting("chatModel", ""),
 		"ocrModel":       s.ocrModel(),
 		"ocrEngine":      s.ocrEngine(),
+		"n8nUrl":         s.n8nURL(),
+		"aiWays":         ways.Ways,
+		"defaultWay":     ways.Default,
+		"aiMapping":      ways.Mapping,
+		"aiActions":      ways.Actions,
+		"agentTools":     promptTools(),
 		"plainOcrReady":  rag.OCRPlainAvailable(),
 		"plainOcrNote":   rag.PlainOCRWarning,
+		"cloudOcrReady":  cloud.Configured(),
+		"ocrCloudUrl":    cloud.BaseURL,
+		"ocrCloudModel":  cloud.Model,
+		"hasOcrCloudKey": cloud.APIKey != "",
 	})
 }
 
@@ -133,26 +180,55 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid settings"))
 		return
 	}
-	body.OllamaURL = strings.TrimSpace(body.OllamaURL)
-	if body.OllamaURL == "" {
-		body.OllamaURL = "http://localhost:11434"
+	// Accept the legacy `ollamaUrl` alias for the local LLM URL.
+	llmURL := strings.TrimSpace(body.LLMURL)
+	if llmURL == "" {
+		llmURL = strings.TrimSpace(body.LegacyLLMURL)
 	}
-	if body.OCREngine != "vision" {
+	if llmURL == "" {
+		llmURL = "http://localhost:11434"
+	}
+	switch body.OCREngine {
+	case "vision", "cloud":
+	default:
 		body.OCREngine = "plain"
 	}
+	n8nURL := strings.TrimSpace(body.N8nURL)
+	if n8nURL == "" {
+		n8nURL = "http://localhost:5678"
+	}
 	for k, v := range map[string]string{
-		"ollamaUrl":      body.OllamaURL,
+		"llmUrl":         llmURL,
 		"embeddingModel": strings.TrimSpace(body.EmbeddingModel),
 		"chatModel":      strings.TrimSpace(body.ChatModel),
 		"ocrModel":       strings.TrimSpace(body.OCRModel),
 		"ocrEngine":      body.OCREngine,
+		"ocrCloudUrl":    strings.TrimSpace(body.OCRCloudURL),
+		"ocrCloudModel":  strings.TrimSpace(body.OCRCloudModel),
+		"n8nUrl":         n8nURL,
 	} {
 		if err := s.store.SetKV(k, v); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 	}
-	s.pipeline.Ollama.BaseURL = strings.TrimRight(body.OllamaURL, "/")
+	// An empty cloud key keeps the stored one, so the UI never echoes the secret.
+	if k := strings.TrimSpace(body.OCRCloudKey); k != "" {
+		if err := s.store.SetKV("ocrCloudKey", k); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	// AI ways — the ways, the default, the mapping and the per-action settings —
+	// are one nested payload: a POST that omits them keeps the stored set, so a
+	// partial settings write never wipes them.
+	if body.AIWays != nil {
+		if err := s.saveAIWays(body.AIWays, body.DefaultWay, body.AIMapping, body.AIActions); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.pipeline.LLM.BaseURL = strings.TrimRight(llmURL, "/")
 	s.record("settings.save", "save settings", "done", "models", "chat="+body.ChatModel+" ocr="+body.OCREngine)
 	s.handleSettingsGet(w, r)
 }
@@ -181,12 +257,35 @@ func (s *Server) handleDocuments(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteDocument(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if err := s.searcher.DropDocument(r.Context(), id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	if err := s.store.DeleteDocument(id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.searcher.Invalidate()
 	s.record("knowledge.delete", "delete document", "done", id, "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// syncDocumentVectors pushes a freshly indexed document into the vector store
+// when it is enabled, so a new document is searchable without waiting for a
+// full migration. A failure is recorded, not fatal: the document stays
+// pending/error and a later `ctxforge rag sync` retries it.
+func (s *Server) syncDocumentVectors(ctx context.Context, docID string) {
+	if !s.searcher.VectorEnabled() {
+		return
+	}
+	coll, ok := s.searcher.Collection()
+	if !ok {
+		return
+	}
+	sy := rag.NewSync(s.store, s.searcher.Vector(), coll)
+	if _, err := sy.Document(ctx, docID, 0); err != nil {
+		s.record("vector.sync", "vector sync failed", "error", docID, err.Error())
+	}
 }
 
 // process builds chunks and persists a document using the configured OCR engine.
@@ -194,20 +293,32 @@ func (s *Server) process(ctx context.Context, doc *rag.Document) (store.Document
 	return s.processWith(ctx, doc, "")
 }
 
-// processWith is process with a per-request OCR engine override ("plain" for the
-// local image-to-text engine, "vision" for the configured vision model).
+// processWith is process with a per-request OCR engine override: "plain" for
+// the local image-to-text engine, "vision" for the local LLM vision model, or
+// "cloud" for the configured paid provider.
 func (s *Server) processWith(ctx context.Context, doc *rag.Document, ocrEngine string) (store.DocumentInfo, error) {
 	opts := rag.DefaultBuildOptions()
 	opts.EmbeddingModel = s.embeddingModel()
 	opts.OCRModel = s.ocrModel()
+	opts.CloudOCR = s.cloudOCR()
 	if ocrEngine == "" {
 		ocrEngine = s.ocrEngine()
 	}
-	if ocrEngine != "vision" {
+	switch ocrEngine {
+	case "vision", "cloud":
+	default:
 		ocrEngine = "plain"
 	}
 	opts.OCREngine = ocrEngine
-	return s.pipeline.Persist(ctx, s.store, doc, opts)
+	info, err := s.pipeline.Persist(ctx, s.store, doc, opts)
+	if err != nil {
+		return info, err
+	}
+	// Push the new chunks into the vector index so the document is searchable
+	// immediately; a failure is recorded and left pending for `rag sync`.
+	s.syncDocumentVectors(ctx, doc.ID)
+	s.searcher.Invalidate()
+	return info, nil
 }
 
 type addTextRequest struct {
@@ -323,16 +434,41 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 
 // engineLabel normalizes an OCR engine choice for audit detail.
 func engineLabel(engine string) string {
-	if engine == "vision" {
-		return "vision"
+	switch engine {
+	case "vision", "cloud":
+		return engine
+	default:
+		return "plain"
 	}
-	return "plain"
 }
 
 type queryRequest struct {
-	Text  string   `json:"text"`
-	Roles []string `json:"roles"`
-	Limit int      `json:"limit"`
+	Text    string   `json:"text"`
+	Roles   []string `json:"roles"`
+	ScopeID string   `json:"scopeId,omitempty"`
+	Limit   int      `json:"limit"`
+}
+
+// searchKnowledge runs the unified retrieval pipeline: the Qdrant-backed
+// hybrid index when it is enabled and reachable, and the SQLite brute-force
+// path otherwise. A degraded answer (the vector store was configured but
+// unreachable) is recorded as an event rather than being hidden, so retrieval
+// never silently pretends the vector index answered.
+func (s *Server) searchKnowledge(ctx context.Context, text string, vec []float32, roles []string, scopeID string, limit int) ([]store.Hit, error) {
+	hits, degraded, err := s.searcher.Search(ctx, retrieval.Request{
+		Vector:  vec,
+		Text:    text,
+		Roles:   roles,
+		ScopeID: scopeID,
+		Limit:   limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if degraded {
+		s.record("vector.unavailable", "vector search degraded to SQLite", "error", truncate(text, 80), "qdrant unreachable")
+	}
+	return hits, nil
 }
 
 func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
@@ -350,12 +486,12 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(ctx, s.embeddingModel(), body.Text)
+	vec, err := s.pipeline.LLM.Embed(ctx, s.embeddingModel(), body.Text)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, fmt.Errorf("embedding query: %w", err))
 		return
 	}
-	hits, err := s.store.Search(vec, body.Roles, body.Limit)
+	hits, err := s.searchKnowledge(ctx, body.Text, vec, body.Roles, body.ScopeID, body.Limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

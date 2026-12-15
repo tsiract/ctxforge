@@ -26,7 +26,7 @@ Use `ctxforge rag` to bridge the gap between source code and external knowledge 
 ### PDF and OCR
 When `ctxforge extract` reports PDF documents or images, use `rag upload` to make them searchable.
 - PDFs are processed via `pdftotext`.
-- Images are processed via Ollama's vision models (e.g., `llava`) for text extraction. Ensure `OLLAMA_URL` is configured.
+- Images are processed by a local LLM's vision model (e.g., `llava`), or by an opt-in paid cloud vision provider that speaks an OpenAI-compatible chat-completions API. Ensure the local LLM URL (`OLLAMA_URL`) is configured.
 
 ### External Connectors
 Trackers and wikis provide the critical "why" context that source alone cannot.

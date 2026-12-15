@@ -70,6 +70,10 @@ func prepUninstallWithProc(t *testing.T, link, name, hash string) (string, Adapt
 // UninstallManaged must surface an os.ReadFile error for a tracked path that is
 // a regular file by metadata yet unreadable in practice.
 func TestUninstallManagedReadFileFailure(t *testing.T) {
+	info, err := os.Lstat("/proc/self/mem")
+	if err != nil || !info.Mode().IsRegular() {
+		t.Skip("/proc/self/mem is not a regular file in this environment")
+	}
 	if _, err := os.ReadFile("/proc/self/mem"); err == nil {
 		t.Skip("/proc/self/mem is readable in this environment")
 	}

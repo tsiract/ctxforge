@@ -11,7 +11,7 @@
 //     it is absent the built-in defaults are used, so a clean checkout and CI
 //     behave exactly as before.
 //   - ctxforge.env — secrets and overrides for the services the user configures
-//     (tracker tokens, the Ollama URL). Real environment variables always win
+//     (tracker tokens, the local LLM URL). Real environment variables always win
 //     over the file.
 //
 // `ctxforge init` writes both from the bundled templates (Scaffold) so a project
@@ -28,6 +28,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/tsiract/ctxforge/internal/retrieval"
 )
 
 const (
@@ -41,10 +43,136 @@ const (
 // small: only the values that the Go server and the Svelte dev tooling must
 // agree on. Secrets never belong here; they live in ctxforge.env.
 type Config struct {
-	Host    string `json:"host"`
-	Port    int    `json:"port"`
-	WebPort int    `json:"webPort"`
-	E2EPort int    `json:"e2ePort"`
+	Host      string    `json:"host"`
+	Port      int       `json:"port"`
+	WebPort   int       `json:"webPort"`
+	E2EPort   int       `json:"e2ePort"`
+	Qdrant    Qdrant    `json:"qdrant"`
+	Retrieval Retrieval `json:"retrieval"`
+}
+
+// Retrieval carries the hybrid-retrieval knobs (candidate limits, fusion
+// weights, context budget). It mirrors retrieval.Config so the same values can
+// be tuned from ctxforge.config.json without a rebuild.
+type Retrieval struct {
+	TopK           int     `json:"topK"`
+	DenseLimit     int     `json:"denseLimit"`
+	LexicalLimit   int     `json:"lexicalLimit"`
+	DenseWeight    float64 `json:"denseWeight"`
+	LexicalWeight  float64 `json:"lexicalWeight"`
+	RRFK           float64 `json:"rrfK"`
+	Expand         bool    `json:"expand"`
+	NeighborRadius int     `json:"neighborRadius"`
+	ContextBudget  int     `json:"contextBudget"`
+}
+
+// UnmarshalJSON decodes a "retrieval" block over the values already present in
+// the receiver, so an omitted field keeps its default instead of collapsing to
+// the Go zero value. That matters most for "expand", which defaults to true but
+// must be turned off by an explicit false. Load fills the receiver from
+// Defaults first, so absence and an explicit value behave differently.
+func (r *Retrieval) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		TopK           *int     `json:"topK"`
+		DenseLimit     *int     `json:"denseLimit"`
+		LexicalLimit   *int     `json:"lexicalLimit"`
+		DenseWeight    *float64 `json:"denseWeight"`
+		LexicalWeight  *float64 `json:"lexicalWeight"`
+		RRFK           *float64 `json:"rrfK"`
+		Expand         *bool    `json:"expand"`
+		NeighborRadius *int     `json:"neighborRadius"`
+		ContextBudget  *int     `json:"contextBudget"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.TopK != nil {
+		r.TopK = *wire.TopK
+	}
+	if wire.DenseLimit != nil {
+		r.DenseLimit = *wire.DenseLimit
+	}
+	if wire.LexicalLimit != nil {
+		r.LexicalLimit = *wire.LexicalLimit
+	}
+	if wire.DenseWeight != nil {
+		r.DenseWeight = *wire.DenseWeight
+	}
+	if wire.LexicalWeight != nil {
+		r.LexicalWeight = *wire.LexicalWeight
+	}
+	if wire.RRFK != nil {
+		r.RRFK = *wire.RRFK
+	}
+	if wire.Expand != nil {
+		r.Expand = *wire.Expand
+	}
+	if wire.NeighborRadius != nil {
+		r.NeighborRadius = *wire.NeighborRadius
+	}
+	if wire.ContextBudget != nil {
+		r.ContextBudget = *wire.ContextBudget
+	}
+	return nil
+}
+
+// Pipeline converts the config section to the retrieval package's config,
+// applying its defaults for any zero field.
+func (r Retrieval) Pipeline() retrieval.Config {
+	c := retrieval.DefaultConfig()
+	if r.TopK > 0 {
+		c.TopK = r.TopK
+	}
+	if r.DenseLimit > 0 {
+		c.DenseLimit = r.DenseLimit
+	}
+	if r.LexicalLimit > 0 {
+		c.LexicalLimit = r.LexicalLimit
+	}
+	if r.DenseWeight > 0 {
+		c.DenseWeight = r.DenseWeight
+	}
+	if r.LexicalWeight > 0 {
+		c.LexicalWeight = r.LexicalWeight
+	}
+	if r.RRFK > 0 {
+		c.RRFK = r.RRFK
+	}
+	c.Expand = r.Expand
+	if r.NeighborRadius > 0 {
+		c.NeighborRadius = r.NeighborRadius
+	}
+	if r.ContextBudget > 0 {
+		c.ContextBudget = r.ContextBudget
+	}
+	return c
+}
+
+// Qdrant is the local vector-database configuration. When Enabled is false the
+// server keeps the built-in SQLite brute-force search, so a clean checkout and
+// CI behave exactly as before. The API key never belongs here; it is a secret
+// and lives in ctxforge.env as CTXFORGE_QDRANT_API_KEY.
+type Qdrant struct {
+	// Enabled turns on the Qdrant-backed vector index.
+	Enabled bool `json:"enabled"`
+	// Host and Port address the local Qdrant gRPC endpoint (default 6334).
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	// TLS enables a TLS gRPC connection.
+	TLS bool `json:"tls"`
+}
+
+// Addr is the host:port a gRPC client dials.
+func (q Qdrant) Addr() string {
+	host := q.Host
+	if strings.TrimSpace(host) == "" {
+		host = Defaults().Qdrant.Host
+	}
+	port := q.Port
+	if !validPort(port) {
+		port = Defaults().Qdrant.Port
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // Defaults are the values used when ctxforge.config.json is absent or omits a
@@ -55,6 +183,22 @@ func Defaults() Config {
 		Port:    7717,
 		WebPort: 5173,
 		E2EPort: 7718,
+		Qdrant: Qdrant{
+			Enabled: false,
+			Host:    "127.0.0.1",
+			Port:    6334,
+		},
+		Retrieval: Retrieval{
+			TopK:           8,
+			DenseLimit:     50,
+			LexicalLimit:   50,
+			DenseWeight:    1,
+			LexicalWeight:  1,
+			RRFK:           60,
+			Expand:         true,
+			NeighborRadius: 1,
+			ContextBudget:  8000,
+		},
 	}
 }
 
@@ -90,6 +234,12 @@ func (c Config) normalized() Config {
 	}
 	if !validPort(c.E2EPort) {
 		c.E2EPort = d.E2EPort
+	}
+	if strings.TrimSpace(c.Qdrant.Host) == "" {
+		c.Qdrant.Host = d.Qdrant.Host
+	}
+	if !validPort(c.Qdrant.Port) {
+		c.Qdrant.Port = d.Qdrant.Port
 	}
 	return c
 }

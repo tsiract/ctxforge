@@ -40,7 +40,8 @@ These are non-negotiable. If a task seems to conflict with one, stop and ask.
 
 1. **Local only, no third-party cloud.** The UI, database, embeddings and
    analysis run on the user's machine. Data leaves the machine only to services
-   the user explicitly configures (e.g. Ollama, or a tracker they signed into).
+   the user explicitly configures (e.g. a local LLM server, or a tracker they
+   signed into).
 2. **Flat database, no joins.** Every SQLite table is flattened for performance;
    provenance is denormalized onto each row. Every query touches a **single
    table**. No `JOIN`, no foreign keys. See §5.
@@ -60,8 +61,8 @@ These are non-negotiable. If a task seems to conflict with one, stop and ask.
 8. **Prompts are tool-aware.** The prompt studio adapts its template and toggles
    to the selected CLI/IDE and has a **prompt history**. See §9.
 9. **Defaults must be safe and honest.** Plain image→text OCR is the default;
-   vision models are opt-in and clearly warn what they do. Unknowns are labeled
-   unknown, never invented.
+   the local vision and paid cloud OCR engines are opt-in and clearly warn what
+   they do. Unknowns are labeled unknown, never invented.
 10. **No cgo.** `CGO_ENABLED=0`, pure-Go SQLite (`modernc.org/sqlite`). Binaries
     must build and cross-compile without a C toolchain.
 
@@ -80,16 +81,19 @@ internal/
   freshness/             staleness checks for generated context
   githistory/            read-only Git history via go-git (when/where files changed)
   gostructure/           Go-specific structure analysis
-  integrations/          embedded n8n automation templates (ctxforge integrations)
+  integrations/          embedded n8n automation templates + the add-driven n8n integration catalog/registry (ctxforge integrations)
+  inventory/             the project's third-party service inventory (a project file; user decisions feed "re-write to")
   mcpserver/             MCP server: stdio (`ctxforge mcp`) and HTTP (`/mcp` under serve)
   pack/                  bounded context document builder
   prompt/                tool-aware analysis prompt generation
-  rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors
+  rag/                   extract -> chunk -> embed -> store -> search; OCR; connectors; SQLite->Qdrant sync; Go symbol indexing
   registry/              documented AI tool targets and their capabilities
   repository/            inventory
+  retrieval/             query side of RAG: hybrid dense+lexical (RRF) retrieval, scope revalidation, context expansion
   rewrite/               upgrade-only migration planner (curated catalog + Kanban board)
   server/                the one server: web UI + /api and machine Context API /v1 (ctxforge serve)
   similar/               lexical similarity search + concept lexicon
+  vector/                the vector-store abstraction, the Qdrant adapter and the in-memory store
   skillbundle/           skill packaging/export
   store/                 SQLite persistence (flat schema + sqlc)
     sql/                 schema.sql and queries.sql (source of truth)
@@ -130,8 +134,9 @@ rebuilds `web/` first, so the binary works without a Node toolchain.
   reports facts (languages, frameworks, manifests) that the skill cites.
 - **Skill is data.** The reverse-engineering procedure is Markdown in
   `skills/ctxforge-analyze/`, embedded into the binary and installed per tool.
-- **Embedding & chat are external but local.** Ollama at a configurable URL is
-  the default provider; nothing is hard-coded to a cloud.
+- **Embedding & chat are external but local.** A local LLM at a configurable URL
+  is the default provider (Ollama and any project that speaks its HTTP API);
+  nothing is hard-coded to a cloud.
 - **Prefer stdlib.** `net/http` `ServeMux` method+path patterns, `embed.FS`,
   `os/exec` for PDF/OCR tools. Avoid adding dependencies; justify each one.
 
@@ -198,19 +203,55 @@ tool directory (see §9 and §11).
 
 ---
 
-## 7. RAG & OCR rules
+## 7. RAG, the vector index & OCR rules
 
-- The vector system is **RAG**: extract → chunk → embed (Ollama) → store → cosine
-  search. Retrieval is always **role-scoped**.
-- **Authorization scoping** is enforced at the **chunk** level. An empty scope
-  role list means public. The same scope model is used by the API and MCP.
-- **OCR has two engines:**
+- The vector system is **RAG**: extract → chunk → embed (local LLM) → store →
+  hybrid search. Retrieval is always **role-scoped**.
+- **Two stores, clear responsibilities.** SQLite is authoritative: documents,
+  chunks and their source text, metadata, scope/role permissions, source
+  provenance and index-synchronization state. **Qdrant** (optional, self-hosted,
+  official Go client over gRPC, **no cgo**) holds only the dense vectors and the
+  payload needed to filter — never a copy of the application database. A
+  retrieved point is resolved back to its authoritative chunk in SQLite.
+- **Retrieval is hybrid and deterministic.** Dense (Qdrant HNSW, cosine) and
+  lexical (chunk-level Okapi BM25, reusing `internal/similar` tokenization) are
+  fused with **Reciprocal Rank Fusion**, then filtered by scope, deduplicated and
+  expanded with neighbouring chunks under a context budget. No LLM call runs
+  during retrieval. The knobs live in the `retrieval` config block.
+- **Authorization scoping** is enforced at the **chunk** level, with an empty
+  scope role list meaning public. Qdrant payload filters cut candidates but are
+  **never** the security boundary: every hit is revalidated against the
+  authoritative SQLite scope, and neighbour expansion may not cross document,
+  repository or scope boundaries. The same scope model is used by the API and MCP.
+- **Embeddings are versioned.** A collection is keyed by embedding model,
+  dimension and index version (`ctxforge_<model>_<dim>_v<version>`); vectors from
+  incompatible models or dimensions are never mixed. Point IDs are a deterministic
+  function of the chunk id, so re-indexing a chunk updates its point in place. An
+  embedding change therefore lands in a separate collection — never a silent
+  overwrite.
+- **SQLite and Qdrant must not drift.** Each document carries a vector status;
+  pending/errored documents are retried (`ctxforge rag sync`, resumable and
+  idempotent) and SQLite embeddings are kept during the migration window. An
+  unavailable Qdrant degrades to SQLite and records a `vector.unavailable`
+  event — it never pretends retrieval succeeded.
+- **Code intelligence is Go-only for now.** Go AST indexing (no tree-sitter, no
+  cgo) records functions, methods, types, interfaces, constants and variables
+  with their package, receiver, symbol name, file path and line range, and
+  attaches the file's imports; `internal/githistory` supplies recency. A file
+  that does not parse falls back to text chunking rather than inventing
+  structure. Languages without a real parser keep conventional text chunking
+  until their support is implemented and tested.
+- **OCR has three engines:**
   - `plain` (default) — a local **image → text** engine (Tesseract via
     `internal/rag/ocr.go`). It extracts visible characters only.
-  - `vision` — an Ollama vision model (e.g. `llava`), opt-in.
+  - `vision` — a local LLM vision model (e.g. `llava`), opt-in.
+  - `cloud` — an opt-in **paid** cloud vision OCR provider that speaks an
+    OpenAI-compatible chat-completions vision API (e.g. OpenAI, Azure OpenAI,
+    OpenRouter, and other providers). It sends the image to a service the user
+    explicitly configures.
   - The UI **must warn** that plain OCR cannot describe layout, colors, controls
     or intent and is not suitable for "explaining how a UI looks"; use the
-    vision model for that. The warning text lives in `rag.PlainOCRWarning`.
+    vision or cloud model for that. The warning text lives in `rag.PlainOCRWarning`.
 - **PDF** extraction uses `pdftotext -layout` when available.
 - Every indexed product keeps its provenance so a retrieved chunk can be cited.
 
@@ -229,6 +270,15 @@ tool directory (see §9 and §11).
 - Generated reconstruction documents land under `.ai-context/reconstruction/`
   and follow the catalog in `06-clarification-and-deviations.md` /
   `09-document-catalog.md`.
+- **A catalog entry may expand.** The catalog fixes the top-level entry points,
+  not the ceiling. A topic that outgrows one readable document keeps its
+  top-level file as the stable entry point and index and splits into a sibling
+  folder of numbered sub-documents — `product-overview.md` →
+  `product-overview/{N}-{title}.md` (zero-padded, stable, lowercase kebab-case).
+  Nothing in the catalog is renamed, moved or dropped, and no empty sub-document
+  is created. `ctxforge progress` / `/api/progress` count and list each
+  expansion (`children` per document, a total `expanded`), so a large project is
+  never capped at the top-level count.
 
 ---
 
@@ -335,6 +385,7 @@ The UI is a 1:1 mirror of the CLI: both faces drive the same files and the same
 ## 12. Build, test, lint, release
 
 ```sh
+make install        # detect and install the missing toolchain (Go, Node via nvm, Tesseract, optional Docker)
 make tools          # install pinned gate tools (golangci-lint, deadcode, govulncheck)
 make check          # golangci-lint + go test ./... + frontend unit tests
 make gate           # lint + deadcode + govulncheck + tests (full quality gate)
@@ -382,7 +433,7 @@ make release        # cross-compile release binaries
 - Do **not** introduce SvelteKit, a hash router, or drop browser history.
 - Do **not** keep filter state out of the URL.
 - Do **not** let a UI process run without writing an audit event.
-- Do **not** default to a vision OCR model, or hide its limitations.
+- Do **not** default to a vision or cloud OCR engine, or hide its limitations.
 - Do **not** commit generated AI-tool skill directories.
 - Do **not** send data to a cloud the user did not configure.
 - Do **not** require cgo.

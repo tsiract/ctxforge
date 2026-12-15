@@ -11,7 +11,7 @@ Context Forge has two parts.
 
 The skill works for any language and platform. It has one entry file, nineteen references and twenty-seven workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
-Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, or inspecting a running Unity, Unreal, Godot or Qt app, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
+Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, inspecting a running Unity, Unreal, Godot or Qt app, finding duplicated and dead code, or building a legible admin or dashboard UI, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
 ## Install
 
@@ -24,6 +24,24 @@ The binary is a single file. It needs no runtime.
 | macOS | `make release` | `cp build/ctxforge /usr/local/bin/` |
 
 `make release` cross-compiles Windows, Linux and macOS binaries for amd64 and arm64. It does not sign or publish them.
+
+### Prepare a machine to build from source
+
+`make install` prepares a fresh machine (or a clean checkout) for building and running Context Forge. It detects what is already installed and installs only what is missing, then finishes the last mile so the workflow runs immediately:
+
+| Tool | Why | Installed how |
+| --- | --- | --- |
+| `git`, `make`, `curl` | the build workflow itself | the system package manager (on macOS, the Xcode command line tools) |
+| Go | builds `ctxforge` and the pinned `make tools` tools | Homebrew on macOS; the official tarball on Linux (a distro Go can be older than the pinned toolchain) |
+| Node.js + npm | builds the Svelte UI | `nvm`, installing the LTS release |
+| Tesseract | the default `plain` image → text OCR | the system package manager |
+| Docker + Compose | optional; only needed for a local Qdrant | the official installer on Linux, Docker Desktop on macOS |
+
+```sh
+make install
+```
+
+It is idempotent: anything already on `PATH` is left untouched, and a tool it did not install is never upgraded or removed. Docker is the only optional step — if it cannot be installed the script carries on, because the default retrieval path uses SQLite. When Go and npm are present it also runs `make tools` and `npm ci`, so `make check`, `make build` and `make dev` work right away. The Makefile resolves the Go tools by absolute path from `GOBIN` and adds `GOBIN` and, for an `nvm` Node, `~/.nvm` to `PATH`, so the gates run even before you reopen the terminal. It never runs the project's code; it only prepares the toolchain.
 
 Then, in the project folder:
 
@@ -53,7 +71,7 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | `ctxforge symbols` | Go declarations only; a location hint, never a behavior claim |
 | `ctxforge agents detect` | Offline evidence of installed AI clients |
 | `ctxforge skill export --output ctxforge-analyze.zip` | The skill as a ZIP with a checksum |
-| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub, Unity, Unreal, Godot, Qt) as JSON |
+| `ctxforge skills list` | The external skills and MCP servers Context Forge recommends (REA, Rust Anything, Figma, Atlassian, GitHub, Unity, Unreal, Godot, Qt, Fallow, jscpd, Dashboard Design, Build Admin Panel) as JSON |
 | `ctxforge skills inspect rea` | One option's purpose, install step, endpoint, documentation and limitations |
 | `ctxforge skills suggest` | Which external option fits this project, with the evidence that recommended it |
 
@@ -77,11 +95,50 @@ trackers — into a local knowledge store and serves it back with citations.
 ctxforge rag upload --file design.pdf --scope "internal:admin"
 ctxforge rag upload --file diagram.png --type image --ollama http://127.0.0.1:11434
 ctxforge rag query --text "how to deploy" --roles "admin,ops"
+ctxforge rag sync                                              # migrate existing SQLite embeddings into Qdrant
 ```
 
 Retrieval is always role-scoped: an empty scope role list means public. Each hit
 returns `DocumentID`, `source`, `type`, `metadata` and `Score` so it can be
-cited. Plain image→text OCR is the default; the vision model is opt-in.
+cited. Plain image→text OCR is the default; the local vision model and the
+paid cloud provider are opt-in.
+
+Retrieval is **hybrid**: a dense vector ranking and a chunk-level lexical BM25
+ranking are fused with Reciprocal Rank Fusion, then filtered by scope,
+deduplicated and expanded with neighbouring chunks (bounded by a context
+budget). Exact identifier matches get a deterministic nudge so a symbol lookup
+such as `DeleteDocument` beats a fuzzy one. No LLM runs during retrieval.
+
+### Vector index: Qdrant (optional)
+
+Dense vectors live in a local **Qdrant** instance when it is enabled; the
+authoritative documents, chunks, metadata, scope and provenance always stay in
+SQLite, and Qdrant payloads hold only the identifiers and the fields needed to
+filter. Enable it in `ctxforge.config.json`:
+
+```json
+{
+  "qdrant": { "enabled": true, "host": "127.0.0.1", "port": 6334, "tls": false }
+}
+```
+
+```sh
+make qdrant-up     # start Qdrant via docker-compose (persistent storage under .qdrant/, gitignored)
+make qdrant-down   # stop it
+ctxforge rag sync  # migrate existing SQLite embeddings into Qdrant without regenerating them
+```
+
+`rag sync` is resumable and idempotent: it reads the existing embedding BLOBs,
+validates their dimension against the collection, keeps the same chunk
+identities (deterministic point IDs), and upserts without re-embedding. It never
+silently skips a record — failures are reported and retried on the next run.
+SQLite embeddings are kept during the migration and rollback period.
+
+Every collection is keyed by embedding model, dimension and index version
+(`ctxforge_<model>_<dim>_v<version>`), so changing the model or dimension opens a
+separate collection instead of mixing incompatible vectors. When Qdrant is not
+reachable, `serve` answers from SQLite and records a `vector.unavailable`
+degraded event rather than pretending retrieval succeeded.
 
 ### Tracker connectors
 
@@ -152,11 +209,23 @@ CTXFORGE_API_PORT=8080 make dev           # use another backend port for one run
 make ctxforge ARGS="serve --port 8080"    # run the CLI from source, like the binary
 ```
 
+If a run was interrupted and left a port busy, `make kill` reclaims it: it stops
+whatever listens on the served project's API, Vite and e2e ports. It is
+deliberately narrow — it never stops Docker and never touches the Qdrant
+container, so Docker's port forwarders and the vector database keep running
+(stopping Qdrant is `make qdrant-down`, its own command). `make dev` runs
+`make kill` first, so a fresh `make dev` always starts clean.
+
+```sh
+make kill                                 # reclaim ctxforge's own dev ports
+make kill PROJECT=/path/to/app            # reclaim another project's dev ports
+```
+
 ### One local config: `ctxforge.config.json` and `ctxforge.env`
 
 The host and the ports live in one gitignored file, `ctxforge.config.json`,
 read by both the Go server and the Svelte tooling (Vite and Playwright) so they
-cannot drift apart. Secrets and per-machine overrides — the Ollama URL and
+cannot drift apart. Secrets and per-machine overrides — the local LLM URL and
 tracker tokens — live in a gitignored `ctxforge.env`. The `ctxforge.` prefix
 keeps both from colliding with a project's own `config.json` or `.env`. Both
 files belong to the **project you serve**: the directory you pass to `ctxforge
@@ -167,17 +236,26 @@ a file that already exists is left untouched. A **real environment variable
 always wins** over a line in `ctxforge.env`.
 
 `ctxforge.config.json` holds the shared shape — `{"host","port","webPort","e2ePort"}`
-(host `127.0.0.1`, port `7717`, web `5173`, e2e `7718`). `ctxforge.env` starts as
-a commented template — `OLLAMA_URL` and the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_
-tokens, plus a commented `CTXFORGE_PIN` and `CTXFORGE_API_KEY` you can uncomment
-to bypass the serve prompt.
+(host `127.0.0.1`, port `7717`, web `5173`, e2e `7718`), plus two optional
+blocks a fresh scaffold leaves at their off/neutral defaults:
+
+- `"qdrant"` — `{"enabled":false,"host":"127.0.0.1","port":6334,"tls":false}`.
+  Turn it on to index vectors in a local Qdrant; leave it off to stay on SQLite.
+- `"retrieval"` — the hybrid knobs (`topK`, `denseLimit`, `lexicalLimit`,
+  `denseWeight`, `lexicalWeight`, `rrfK`, `expand`, `neighborRadius`,
+  `contextBudget`). Omitted fields keep their built-in defaults.
+
+`ctxforge.env` starts as a commented template — `OLLAMA_URL` (the local LLM
+URL), the JIRA_/CONFLUENCE_/GITHUB_/GITLAB_/TRELLO_ tokens, a `QDRANT_API_KEY`
+for an authenticated Qdrant, plus a commented `CTXFORGE_PIN` and
+`CTXFORGE_API_KEY` you can uncomment to bypass the serve prompt.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `--host` | `ctxforge.config.json` `host` (`127.0.0.1`) | Bind address. Non-loopback requires a UI PIN and `--key`. |
 | `--port` | `ctxforge.config.json` `port` (`7717`) | HTTP port. |
 | `--key` | `$CTXFORGE_API_KEY` | Machine API bearer key for `/v1` and `/mcp`. Required for network binds. |
-| `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Ollama endpoint for embeddings, chat and OCR. |
+| `--ollama` | `$OLLAMA_URL` or `http://localhost:11434` | Local LLM endpoint (an Ollama-compatible HTTP API) for embeddings, chat and OCR. |
 | `--store` | `<root>/.ai-context/ctxforge.db` | SQLite knowledge store path. |
 
 The non-loopback UI PIN is deliberately **not** a flag: a flag would leak through
@@ -187,10 +265,11 @@ hidden).
 
 The UI covers a dashboard/progress view, a knowledge view (text, PDF and image
 upload plus Jira/Confluence import), integrations sign-in, model selection (chat,
-embedding, vision/OCR) and the tool-aware prompt studio. It is unauthenticated on
-loopback only; bound to a network address, the UI requires a session unlocked
-with the PIN, and `/v1` and `/mcp` require `--key`. URLs use the History API, so
-every page is bookmarkable and browser back/forward works.
+embedding, vision/OCR), a **service inventory**, the tool-aware prompt studio and
+the analyze chat. It is unauthenticated on loopback only; bound to a network
+address, the UI requires a session unlocked with the PIN, and `/v1` and `/mcp`
+require `--key`. URLs use the History API, so every page is bookmarkable and
+browser back/forward works.
 
 ## Subagents, automation, history and prompts
 
@@ -234,6 +313,19 @@ This is the migration case. The work starts with orientation, not documents.
 3. `ctxforge pack --budget 200000 --output .ai-context/evidence/context-pack.md` for a bounded first read.
 4. Read the fixed order in `workflows/unfamiliar-codebase-orientation.md`: boundary, entrances, one full path, state, rules, time and failure, operations.
 5. Write `product-overview.md` first, then the rest of the catalogue.
+
+The catalogue fixes the top-level entry points, not the ceiling. A topic that
+outgrows one readable document keeps its top-level file as the stable entry point
+and splits into a sibling folder of numbered sub-documents —
+`product-overview.md` → `product-overview/{N}-{title}.md` — so no knowledge is
+crammed into a fixed set of files. `ctxforge progress` lists each expansion (a
+document's `children`) and counts the total.
+
+When the analysis finds a third-party service it is recorded in the project's
+service inventory (`.ai-context/inventory/services.json`, the `/inventory` view).
+Add a note or a replacement there and it becomes part of the system: it is
+injected into the rewrite hand-off, so a decision such as "we found Mailgun, but
+use AWS SES here" is honoured when a target is planned.
 
 `pack` puts the files that match `--query` first, then fills the budget with manifests, entry points and shallow files. Every selected file shows its reason, and every file left out is listed.
 
@@ -388,17 +480,18 @@ These tools are **not** repository folders. The tool has no way to read them, an
 
 **What it gives you.** The skill does not *find* a Figma file by itself. It tells the AI where to look, what each source can prove, and how to record it so another team can use it. A tracker and a wiki give intent and wording. Only the code gives observed behavior.
 
-## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub, engines)
+## What it does: external skills (REA, Rust Anything, Figma, Atlassian, GitHub, engines, duplicate detection, dashboard UI)
 
 Context Forge ships **one** skill. For a capability that is not context creation
 — reading a source-less artifact, porting an app to Rust, a Figma design, a
-live Jira, Confluence or GitHub project, or inspecting a running Unity, Unreal,
-Godot or Qt app — it points the AI at a **third-party skill or MCP server** you
-install and authorize, instead of adding another Context Forge command. That
-keeps Context Forge small and lets you swap an option without waiting for it to
-catch up.
+live Jira, Confluence or GitHub project, inspecting a running Unity, Unreal,
+Godot or Qt app, finding duplicated and dead code, or building a legible admin
+or dashboard UI — it points the AI at a
+**third-party skill or MCP server** you install and authorize, instead of adding
+another Context Forge command. That keeps Context Forge small and lets you swap
+an option without waiting for it to catch up.
 
-**The catalog.** `ctxforge skills list` prints nine recommended options:
+**The catalog.** `ctxforge skills list` prints thirteen recommended options:
 
 | Id | Option | Kind | Recommended when |
 | --- | --- | --- | --- |
@@ -411,6 +504,10 @@ catch up.
 | `unreal` | Unreal MCP (Epic Games) | MCP | an **Unreal Engine** project must be inspected or driven in the editor |
 | `godot` | Godot MCP | MCP | a **Godot** project must be run or inspected |
 | `qt` | Sonde (Qt application MCP) | skill + MCP | a running **Qt** application must be inspected |
+| `fallow` | Fallow | skill + MCP | a **TypeScript or JavaScript** project must be read for duplicated or dead code, import cycles, complexity or weak tests |
+| `jscpd` | jscpd | skill + MCP | duplicated or near-duplicate code must be found in a project of any of **224 languages** (the general fallback when Fallow's JS/TS scope does not fit) |
+| `dashboard-design` | Dashboard Design | skill | a **front-end** admin, analytics or ops screen must be designed or critiqued so it reads at a glance; respects the project's own design system |
+| `build-admin-panel` | Build Admin Panel | skill | a back-office admin panel, dashboard, backoffice or CMS must be built or scoped for an existing app, researched against its real backend and verified in a browser |
 
 **AI steps.**
 1. Run `ctxforge skills suggest`. It runs `extract`, matches the facts against

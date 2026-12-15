@@ -18,20 +18,65 @@ export interface SessionInfo {
   authenticated: boolean
 }
 
+/** GET /api/setup (and POST echo) — whether the project is initialized. */
+export interface SetupStatus {
+  initialized: boolean
+  agent?: string
+  skillPath?: string
+  updated?: string
+}
+
+/** One AI way: a Local LLM (a URL and its models) or an agent/IDE-CLI (a tool). */
+export interface AiWay {
+  id: string
+  name: string
+  kind: 'llm' | 'agent'
+  url?: string
+  chatModel?: string
+  embeddingModel?: string
+  tool?: string
+}
+
+/**
+ * One action's configuration under "Map actions to ways": the reasoning effort
+ * its agent runs with and, for the analyze action only, whether the run augments
+ * its prompt with the local knowledge base (RAG) and the scope it retrieves with.
+ */
+export interface AiActionSetting {
+  effort?: string
+  rag?: boolean
+  query?: string
+  roles?: string[]
+}
+
 /** GET /api/settings (and POST echo). */
 export interface Settings {
-  ollamaUrl: string
+  llmUrl: string
   embeddingModel: string
   chatModel: string
   ocrModel: string
   ocrEngine: string
+  /** The shared n8n base URL every integration runs against. */
+  n8nUrl: string
+  /** The named AI ways, the default way and the action -> way mapping. */
+  aiWays: AiWay[]
+  defaultWay: string
+  aiMapping: Record<string, string>
+  /** Per-action settings under "Map actions to ways" (effort, and RAG for analyze). */
+  aiActions: Record<string, AiActionSetting>
+  /** The AI tools an agent way can point at. */
+  agentTools?: PromptTool[]
   plainOcrReady: boolean
   plainOcrNote: string
+  cloudOcrReady: boolean
+  ocrCloudUrl: string
+  ocrCloudModel: string
+  hasOcrCloudKey: boolean
 }
 
 /** The subset the shared app store keeps in memory. */
 export interface AppSettings {
-  ollamaUrl: string
+  llmUrl: string
   embeddingModel: string
   chatModel: string
 }
@@ -166,10 +211,16 @@ export interface IntegrationView {
   scopeRoles: string
 }
 
-/** GET /api/integrations */
+/** Every tracker connector ctxforge supports. */
+export type TrackerKind = 'jira' | 'confluence' | 'github' | 'gitlab' | 'trello'
+
+/** GET /api/integrations — every tracker connector ctxforge supports. */
 export interface Integrations {
   jira: IntegrationView
   confluence: IntegrationView
+  github: IntegrationView
+  gitlab: IntegrationView
+  trello: IntegrationView
 }
 
 /** The body of a tracker import. */
@@ -177,6 +228,89 @@ export interface ImportRequest {
   key?: string
   id?: string
   scope?: Scope
+}
+
+/** One typed field an n8n catalog node needs. */
+export interface N8nParam {
+  key: string
+  label: string
+  type: string
+  required?: boolean
+  secret?: boolean
+  placeholder?: string
+  options?: string[]
+  help?: string
+}
+
+/** One n8n marketplace integration in the catalog. */
+export interface N8nNode {
+  id: string
+  name: string
+  category: string
+  docs: string
+  params: N8nParam[]
+}
+
+/**
+ * One configured n8n integration: a catalog node, whether it is enabled, and the
+ * parameters its node needs. The workflow id and the shared n8n base URL are
+ * managed by ctxforge, so neither is part of the request.
+ */
+export interface N8nInstance {
+  id: string
+  node: string
+  workflowId: string
+  enabled: boolean
+  params?: Record<string, string>
+  note?: string
+  addedAt?: string
+}
+
+/** GET /api/integrations/n8n — the catalog, the project's instances, the URL. */
+export interface N8nView {
+  catalog: N8nNode[]
+  instances: N8nInstance[]
+  directory: string
+  n8nUrl: string
+}
+
+/** The body of POST /api/integrations/n8n (one configuration per node). */
+export interface N8nAddRequest {
+  node: string
+  enabled: boolean
+  params?: Record<string, string>
+  note?: string
+}
+
+/**
+ * One third-party service the analysis found, with the user's note and the
+ * replacement they want for it. The note and replacement are the user's and are
+ * never invented; the rewrite hand-off (`BRIEF.md`) honours them.
+ */
+export interface InventoryEntry {
+  id: string
+  service: string
+  responsibility?: string
+  source?: string
+  note?: string
+  replacement?: string
+  updatedAt?: string
+}
+
+/** GET /api/inventory — the recorded services plus the file's directory. */
+export interface InventoryView {
+  entries: InventoryEntry[]
+  directory: string
+}
+
+/** The body of POST /api/inventory (add when id is blank, else edit in place). */
+export interface InventoryUpsert {
+  id?: string
+  service: string
+  responsibility?: string
+  source?: string
+  note?: string
+  replacement?: string
 }
 
 /** The body of POST /api/knowledge/text (index a free-form note). */
@@ -215,6 +349,8 @@ export interface ProgressDoc {
   status: string
   why?: string
   bytes?: number
+  /** Sub-documents when a catalog entry is expanded into a folder. */
+  children?: string[]
 }
 
 /** GET /api/progress */
@@ -223,6 +359,8 @@ export interface Progress {
   documents: ProgressDoc[]
   present: number
   total: number
+  /** Total sub-documents produced across every expanded catalog entry. */
+  expanded?: number
 }
 
 /** One selectable AI tool in the prompt studio. */
@@ -231,6 +369,8 @@ export interface PromptTool {
   label: string
   hint: string
   cli: string
+  /** Official install/docs URL for the tool's CLI, shown as the safeguard. */
+  install?: string
 }
 
 /** One togglable capability of the selected tool. */
@@ -242,6 +382,13 @@ export interface PromptFeature {
   supported: boolean
 }
 
+/** One selectable analysis pre-text (a short, focused investigation brief). */
+export interface PromptBrief {
+  id: string
+  label: string
+  text: string
+}
+
 /** GET /api/prompt */
 export interface PromptView {
   tool: string
@@ -250,6 +397,7 @@ export interface PromptView {
   template: string
   tools: PromptTool[]
   features: PromptFeature[]
+  briefs: PromptBrief[]
 }
 
 /** The body of POST /api/prompt. */
@@ -260,16 +408,14 @@ export interface PromptSubmit {
   delaySeconds?: number
 }
 
-/** The body of POST /api/analyze. */
+/** The body of POST /api/analyze. The reasoning effort and the RAG augmentation
+ * for this run come from the "analyze" action's setting under "Map actions to
+ * ways", not from the request. */
 export interface AnalyzeRequest {
   engine: string
   model: string
   embeddingModel?: string
-  effort?: string
   prompt?: string
-  useRag?: boolean
-  query?: string
-  roles?: string[]
 }
 
 /** One comment recorded against a card (a reopen reason, with optional images). */
@@ -342,11 +488,31 @@ export interface RewriteBlocked {
   reason: string
 }
 
-/** The whole offer set for a project. */
+/** One optional, non-rewrite gain offered under an improvement verdict. */
+export interface RewriteImprovement {
+  title: string
+  area: string
+  detail: string
+  target?: RewriteTarget
+}
+
+/** The curated brain's single verdict for the project, derived from the facts. */
+export interface RewriteRecommendation {
+  verdict: 'rewrite' | 'improvement' | 'unknown'
+  area?: string
+  from?: string
+  target?: RewriteTarget
+  rationale: string
+  alternatives: RewriteOffer[]
+  improvements: RewriteImprovement[]
+}
+
+/** The whole offer set for a project, plus the recommendation the UI leads with. */
 export interface RewriteSuggestion {
   source: RewriteSource[]
   offers: RewriteOffer[]
   blocked: RewriteBlocked[]
+  recommendation: RewriteRecommendation
 }
 
 /** One entry in the plan of record. */
@@ -383,6 +549,8 @@ export interface RewriteView {
   /** True when creating a ticket would alter an unfinished plan. */
   ticketWarning: boolean
   columns: string[]
+  /** Recorded third-party services and the replacement the user chose for each. */
+  inventory?: InventoryEntry[]
 }
 
 /** The board + plan returned by every rewrite mutation. */

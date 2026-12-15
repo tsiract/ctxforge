@@ -197,10 +197,10 @@ func TestPersistSaveError(t *testing.T) {
 	}
 }
 
-// ---- Ollama client error branches ------------------------------------------
+// ---- LLM client error branches --------------------------------------------
 
-func TestOllamaRequestConstructionErrors(t *testing.T) {
-	bad := &OllamaClient{BaseURL: "http://\x00bad"}
+func TestLLMRequestConstructionErrors(t *testing.T) {
+	bad := &LLMClient{BaseURL: "http://\x00bad"}
 	if _, err := bad.Embed(context.Background(), "m", "p"); err == nil {
 		t.Error("Embed should reject an invalid URL")
 	}
@@ -215,8 +215,8 @@ func TestOllamaRequestConstructionErrors(t *testing.T) {
 	}
 }
 
-func TestOllamaTransportErrors(t *testing.T) {
-	dead := &OllamaClient{BaseURL: "http://127.0.0.1:0"}
+func TestLLMTransportErrors(t *testing.T) {
+	dead := &LLMClient{BaseURL: "http://127.0.0.1:0"}
 	if _, err := dead.Embed(context.Background(), "m", "p"); err == nil {
 		t.Error("Embed should fail when the server is unreachable")
 	}
@@ -231,12 +231,12 @@ func TestOllamaTransportErrors(t *testing.T) {
 	}
 }
 
-func TestOllamaDecodeErrors(t *testing.T) {
+func TestLLMDecodeErrors(t *testing.T) {
 	notJSON := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("not json"))
 	}))
 	defer notJSON.Close()
-	c := NewOllamaClient(notJSON.URL)
+	c := NewLLMClient(notJSON.URL)
 	if _, err := c.OCR(context.Background(), "m", "img"); err == nil {
 		t.Error("OCR should fail on malformed JSON")
 	}
@@ -251,7 +251,7 @@ func TestGenerateStreamStatusCodeAndDelta(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srvErr.Close()
-	if err := NewOllamaClient(srvErr.URL).GenerateStream(context.Background(), "m", "x", func(string) error { return nil }); err == nil {
+	if err := NewLLMClient(srvErr.URL).GenerateStream(context.Background(), "m", "x", func(string) error { return nil }); err == nil {
 		t.Fatal("expected an error on a non-200 stream response")
 	}
 
@@ -261,7 +261,7 @@ func TestGenerateStreamStatusCodeAndDelta(t *testing.T) {
 	}))
 	defer srv.Close()
 	sentinel := context.Canceled
-	err := NewOllamaClient(srv.URL).GenerateStream(context.Background(), "m", "x", func(string) error { return sentinel })
+	err := NewLLMClient(srv.URL).GenerateStream(context.Background(), "m", "x", func(string) error { return sentinel })
 	if err != sentinel {
 		t.Fatalf("onDelta error not propagated: %v", err)
 	}

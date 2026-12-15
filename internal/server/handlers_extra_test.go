@@ -139,7 +139,7 @@ func modelStubServer(t *testing.T) *httptest.Server {
 // into chat.
 func TestModelsClassifyVision(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = modelStubServer(t).URL
+	srv.pipeline.LLM.BaseURL = modelStubServer(t).URL
 	rec := serve(srv, http.MethodGet, "/api/models", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())

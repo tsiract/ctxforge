@@ -49,22 +49,25 @@ func TestFindUnknown(t *testing.T) {
 }
 
 func TestArgsUnsupportedAndErrors(t *testing.T) {
-	// A target with no CLI cannot be launched.
-	noCLI, ok := Find("cursor")
-	if !ok || noCLI.Executable != "" {
-		t.Fatalf("expected cursor to have no CLI: %+v", noCLI)
-	}
+	// An adapter with no executable cannot be launched.
+	noCLI := Adapter{Name: "claude", Executable: ""}
 	if _, err := Args(noCLI, "", ""); err == nil {
-		t.Fatal("a CLI-less target must not produce args")
+		t.Fatal("an adapter with no executable must not produce args")
 	}
 
-	// A CLI that is not one of the documented launchers hits the default branch.
-	def, ok := Find("gemini")
-	if !ok || def.Executable == "" {
-		t.Fatalf("expected gemini to have a CLI: %+v", def)
+	// A name that is not in the registry hits the default branch.
+	unknown := Adapter{Name: "definitely-not-a-tool", Executable: "x"}
+	if _, err := Args(unknown, "", ""); err == nil {
+		t.Fatal("an unknown launcher must produce an error")
 	}
-	if _, err := Args(def, "", ""); err == nil {
-		t.Fatal("an unsupported launcher must produce an error")
+
+	// A tool with no documented headless prompt is rejected with a clear reason.
+	zed, ok := Find("zed")
+	if !ok {
+		t.Fatal("expected zed in the registry")
+	}
+	if _, err := Args(zed, "", ""); err == nil {
+		t.Fatal("zed must report that it has no headless prompt")
 	}
 
 	// Effort validation for each supported launcher.
