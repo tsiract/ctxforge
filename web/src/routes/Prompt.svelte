@@ -2,31 +2,28 @@
   // Analyze & Prompt. One surface that both builds the reverse-engineering
   // prompt for the tool the user actually uses and runs the investigation. The
   // generated prompt fills an editable box; picking an analysis focus rewrites
-  // it; the send icon runs it now and the analysis streams above. Every knob —
-  // the engine (IDE/CLI or Local LLM), model, effort, RAG and the tool-adapted
-  // template — lives in a sliding sheet so the surface stays as quiet as a chat
-  // box.
+  // it; the send icon runs it now and the analysis streams above. Which AI way
+  // the run and the prompt idiom use is configured once in Settings, so the
+  // surface shows the way it will run with instead of asking every time. The
+  // remaining knobs — effort, RAG, variables, features and template — live in a
+  // sliding sheet so the surface stays as quiet as a chat box.
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import { router, navigate } from '../lib/router.svelte'
-  import { SvelteURLSearchParams } from 'svelte/reactivity'
   import SearchSelect from '../lib/components/SearchSelect.svelte'
-  import * as Tabs from '$lib/components/ui/tabs'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import ChatThread from '../components/chat/ChatThread.svelte'
   import ConfigSheet from '../components/ConfigSheet.svelte'
+  import Link from '../components/Link.svelte'
   import { nextId, type ChatMessage } from '../components/chat/types'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import Clock from '@lucide/svelte/icons/clock'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Send from '@lucide/svelte/icons/send'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
-  import type { Event, Models, PromptBrief, PromptFeature, PromptTool, PromptView } from '../lib/types'
+  import type { AiWay, Event, PromptBrief, PromptFeature, PromptView } from '../lib/types'
 
-  let tools = $state<PromptTool[]>([])
   let tool = $state('')
   let label = $state('')
-  let cli = $state('')
   let template = $state('')
   let features = $state<PromptFeature[]>([])
   let briefs = $state<PromptBrief[]>([])
@@ -43,23 +40,35 @@
   // per-turn actions. The prompt lives in the box beside the send icon.
   let messages = $state<ChatMessage[]>([])
 
-  // The chosen tool lives in the URL (?tool=) so the studio is linkable and
-  // survives a hard refresh; the engine shares the query (?engine=).
-  let requestedTool = $derived(new SvelteURLSearchParams(router.search).get('tool') ?? '')
+  // The AI ways are configured once in Settings. The run maps to the "analyze"
+  // way (its engine and model) and the prompt idiom maps to the "prompt" way
+  // (its tool), so this page never re-asks which AI to use — it shows the way
+  // it runs with and links to Settings to change it.
+  let ways = $state<AiWay[]>([])
+  let defaultWay = $state('')
+  let mapping = $state<Record<string, string>>({})
 
-  const ENGINES = ['agent', 'llm']
-  let engine = $derived.by(() => {
-    const e = new SvelteURLSearchParams(router.search).get('engine') ?? 'agent'
-    return ENGINES.includes(e) ? e : 'agent'
+  // pickWay mirrors the server's resolution: the action's mapping, else the
+  // default way. A pure function so load() can resolve the freshly fetched
+  // settings before the derived values recompute.
+  function pickWay(ws: AiWay[], map: Record<string, string>, def: string, action: string): AiWay | undefined {
+    const id = map[action] || def
+    return ws.find((w) => w.id === id)
+  }
+
+  let analyzeWay = $derived(pickWay(ways, mapping, defaultWay, 'analyze'))
+
+  // "analyze" runs on any way: an agent way runs its CLI, a Local LLM way runs
+  // its chat model. The prompt idiom needs an agent, so a Local LLM way names
+  // no tool and the server falls back to its documented default.
+  let engine = $derived(analyzeWay?.kind === 'llm' ? 'llm' : 'agent')
+  let runModel = $derived.by(() => {
+    if (!analyzeWay) return ''
+    return analyzeWay.kind === 'llm' ? (analyzeWay.chatModel ?? '') : (analyzeWay.tool ?? '')
   })
-  let engineLabel = $derived(engine === 'agent' ? 'IDE/CLI' : 'Local LLM')
+  let runEmbedding = $derived(analyzeWay?.kind === 'llm' ? (analyzeWay.embeddingModel ?? '') : '')
+  let wayName = $derived(analyzeWay?.name ?? (engine === 'llm' ? 'Local LLM' : 'IDE/CLI'))
 
-  // The run's settings. A local model is the default provider; IDE/CLI is the
-  // default engine because the skill is what does the work.
-  let models = $state<Pick<Models, 'embedding' | 'chat'>>({ embedding: [], chat: [] })
-  let loadingModels = $state(true)
-  let chatModel = $state('')
-  let embeddingModel = $state('')
   let effort = $state('medium')
   let useRag = $state(true)
   let ragQuery = $state('')
@@ -72,7 +81,6 @@
   function applyTool(p: PromptView) {
     tool = p.tool
     label = p.label
-    cli = p.cli
     template = p.template
     features = p.features ?? []
     briefs = p.briefs ?? []
@@ -87,9 +95,12 @@
   async function load() {
     loading = true
     try {
-      const p = await api.prompt(requestedTool || undefined)
-      tools = p.tools ?? []
-      applyTool(p)
+      const s = await api.settings()
+      ways = s.aiWays ?? []
+      defaultWay = s.defaultWay ?? ''
+      mapping = { ...(s.aiMapping ?? {}) }
+      const idiom = pickWay(ways, mapping, defaultWay, 'prompt')
+      await applyToolById(idiom?.kind === 'agent' ? (idiom.tool ?? '') : '')
       const facts = await api.facts().catch(() => null)
       if (facts) {
         vars.project = facts.root ?? ''
@@ -104,27 +115,8 @@
   }
   void load()
 
-  async function loadModels() {
-    loadingModels = true
-    try {
-      models = await api.models()
-      chatModel = models.chat[0] ?? ''
-      embeddingModel = models.embedding[0] ?? ''
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    } finally {
-      loadingModels = false
-    }
-  }
-  void loadModels()
-
-  // Re-apply whenever the tool in the URL changes (including back/forward).
-  $effect(() => {
-    const id = requestedTool
-    if (id === tool) return
-    void applyToolById(id)
-  })
-
+  // Re-apply the prompt idiom for the mapped tool, which the server resolves
+  // into that tool's template, its selectable pre-texts and its capabilities.
   async function applyToolById(id: string) {
     try {
       applyTool(await api.prompt(id || undefined))
@@ -133,32 +125,14 @@
     }
   }
 
-  let toolOptions = $derived(tools.map((t) => ({ value: t.id, label: t.label, hint: t.hint })))
-
   // The pre-text the user picked is the one whose text matches the focus field,
   // so editing the focus by hand reads as a custom (unselected) brief.
   let briefId = $derived(briefs.find((b) => b.text === vars.scope)?.id ?? '')
   let briefOptions = $derived(briefs.map((b) => ({ value: b.id, label: b.label, hint: b.text })))
 
-  function setTool(id: string) {
-    const p = new SvelteURLSearchParams(router.search)
-    if (id) p.set('tool', id)
-    else p.delete('tool')
-    const qs = p.toString()
-    navigate('/prompt' + (qs ? `?${qs}` : ''))
-  }
-
   function setBrief(id: string) {
     const b = briefs.find((x) => x.id === id)
     if (b) vars.scope = b.text
-  }
-
-  function setEngine(value: string) {
-    const p = new SvelteURLSearchParams(router.search)
-    if (value === 'agent') p.delete('engine')
-    else p.set('engine', value)
-    const qs = p.toString()
-    navigate('/prompt' + (qs ? `?${qs}` : ''))
   }
 
   // The {{tools}} block is built from the features the user kept switched on
@@ -203,7 +177,7 @@
       id: liveId,
       role: 'assistant',
       text: '',
-      meta: `${engineLabel}${chatModel ? ` · ${chatModel}` : ''}`,
+      meta: runModel ? `${wayName} · ${runModel}` : wayName,
       markdown: true,
       pending: true
     })
@@ -216,8 +190,8 @@
         credentials: 'same-origin',
         body: JSON.stringify({
           engine,
-          model: chatModel,
-          embeddingModel,
+          model: runModel,
+          embeddingModel: runEmbedding,
           effort,
           prompt: brief,
           useRag,
@@ -351,7 +325,7 @@
     <div class="flex items-center gap-2">
       <h1 class="text-xl font-semibold">Analyze &amp; Prompt</h1>
       <InfoTooltip
-        text="Build the reverse-engineering prompt for the tool you actually use, edit it, then send it to run the investigation. Pick a focus to fill the prompt, and open Configure for the engine, model, features and template."
+        text="Build the reverse-engineering prompt for the tool you use, edit it, then send it to run the investigation. Pick a focus to fill the prompt; the AI way the run and the prompt use is configured once in Settings."
       />
     </div>
     <div class="flex items-center gap-2">
@@ -398,7 +372,13 @@
           aria-label="Analysis prompt"
           placeholder="Describe the investigation you want…"></textarea>
         <div class="chat-composer-bar">
-          <span class="text-xs text-slate-500">{engineLabel}{label ? ` · ${label}` : ''}</span>
+          <Link
+            href="/settings"
+            class="text-xs text-slate-500 underline-offset-2 hover:text-slate-300 hover:underline"
+            title="Change the AI way in Settings"
+          >
+            Runs with <strong class="font-medium text-slate-400">{wayName}</strong>
+          </Link>
           <button
             type="button"
             class="chat-send"
@@ -415,70 +395,14 @@
   {/if}
 </div>
 
-<!-- Everything that shapes the prompt and the run. The engine is a tab: the
-     IDE/CLI tab carries the AI-tool picker (no separate CLI field — the tool is
-     the CLI), the Local LLM tab carries the model selects. -->
+<!-- Everything that shapes the prompt and the run, minus which AI to use:
+     that is the AI way configured in Settings, and the composer bar shows it. -->
 <ConfigSheet
   bind:open={sheetOpen}
   title="Analyze &amp; prompt configuration"
-  description={engine === 'llm'
-    ? 'Run the analysis on a local model.'
-    : cli
-      ? `Run locally, or paste the prompt into ${label} (launch with \`${cli}\`).`
-      : `Run locally, or paste the prompt into ${label}'s chat.`}
+  description="The way the analysis and the prompt use is set once in Settings; change it there."
 >
   {#snippet icon()}<SlidersHorizontal class="size-4" />{/snippet}
-
-  <section>
-    <span class="sheet-label">Engine</span>
-    <Tabs.Root value={engine} onValueChange={setEngine}>
-      <Tabs.List class="w-full">
-        <Tabs.Trigger value="agent" class="flex-1 justify-center">IDE/CLI</Tabs.Trigger>
-        <Tabs.Trigger value="llm" class="flex-1 justify-center">Local LLM</Tabs.Trigger>
-      </Tabs.List>
-    </Tabs.Root>
-  </section>
-
-  {#if engine === 'llm'}
-    <section class="space-y-3">
-      <span class="sheet-label">Local LLM</span>
-      {#if loadingModels}
-        <p class="text-sm text-slate-400">Querying the local LLM…</p>
-      {:else if models.chat.length === 0}
-        <p class="text-sm text-amber-400">No models found. Is the local LLM running? Set its URL in Settings.</p>
-      {:else}
-        <label class="block">
-          <span class="mb-1 block text-xs text-slate-400">Chat model</span>
-          <select class="field" bind:value={chatModel}>
-            {#each models.chat as m (m)}<option value={m}>{m}</option>{/each}
-          </select>
-        </label>
-        <label class="block">
-          <span class="mb-1 block text-xs text-slate-400">Embedding model</span>
-          <select class="field" bind:value={embeddingModel}>
-            {#each models.embedding as m (m)}<option value={m}>{m}</option>{/each}
-          </select>
-        </label>
-      {/if}
-    </section>
-  {:else}
-    <section class="space-y-3">
-      <SearchSelect
-        label="AI tool"
-        options={toolOptions}
-        bind:value={tool}
-        onchange={setTool}
-        placeholder="Choose a tool…"
-      />
-      <p class="text-xs text-slate-400">
-        {#if cli}
-          Runs the installed <span class="font-mono text-slate-300">{cli}</span> CLI.
-        {:else}
-          Paste the prompt into {label}’s chat.
-        {/if}
-      </p>
-    </section>
-  {/if}
 
   <section class="space-y-3">
     <span class="sheet-label">Reasoning effort</span>

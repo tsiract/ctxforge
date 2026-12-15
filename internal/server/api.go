@@ -134,20 +134,24 @@ func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava")
 func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
 
 type settingsPayload struct {
-	LLMURL         string `json:"llmUrl"`
-	LegacyLLMURL   string `json:"ollamaUrl"` // accepted alias for llmUrl
-	EmbeddingModel string `json:"embeddingModel"`
-	ChatModel      string `json:"chatModel"`
-	OCRModel       string `json:"ocrModel"`
-	OCREngine      string `json:"ocrEngine"`
-	OCRCloudURL    string `json:"ocrCloudUrl"`
-	OCRCloudKey    string `json:"ocrCloudKey"`
-	OCRCloudModel  string `json:"ocrCloudModel"`
-	N8nURL         string `json:"n8nUrl"`
+	LLMURL         string            `json:"llmUrl"`
+	LegacyLLMURL   string            `json:"ollamaUrl"` // accepted alias for llmUrl
+	EmbeddingModel string            `json:"embeddingModel"`
+	ChatModel      string            `json:"chatModel"`
+	OCRModel       string            `json:"ocrModel"`
+	OCREngine      string            `json:"ocrEngine"`
+	OCRCloudURL    string            `json:"ocrCloudUrl"`
+	OCRCloudKey    string            `json:"ocrCloudKey"`
+	OCRCloudModel  string            `json:"ocrCloudModel"`
+	N8nURL         string            `json:"n8nUrl"`
+	AIWays         []aiWay           `json:"aiWays"`
+	DefaultWay     string            `json:"defaultWay"`
+	AIMapping      map[string]string `json:"aiMapping"`
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	cloud := s.cloudOCR()
+	ways := s.aiWays()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"llmUrl":         s.llmURL(),
 		"embeddingModel": s.embeddingModel(),
@@ -155,6 +159,10 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 		"ocrModel":       s.ocrModel(),
 		"ocrEngine":      s.ocrEngine(),
 		"n8nUrl":         s.n8nURL(),
+		"aiWays":         ways.Ways,
+		"defaultWay":     ways.Default,
+		"aiMapping":      ways.Mapping,
+		"agentTools":     promptTools(),
 		"plainOcrReady":  rag.OCRPlainAvailable(),
 		"plainOcrNote":   rag.PlainOCRWarning,
 		"cloudOcrReady":  cloud.Configured(),
@@ -205,6 +213,14 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
 	// An empty cloud key keeps the stored one, so the UI never echoes the secret.
 	if k := strings.TrimSpace(body.OCRCloudKey); k != "" {
 		if err := s.store.SetKV("ocrCloudKey", k); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	// AI ways are one nested payload: a POST that omits them keeps the stored
+	// set, so a partial settings write never wipes them.
+	if body.AIWays != nil {
+		if err := s.saveAIWays(body.AIWays, body.DefaultWay, body.AIMapping); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}

@@ -1,14 +1,24 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import type { Settings } from '../lib/types'
+  import type { AiWay, PromptTool, Settings } from '../lib/types'
   import InfoTooltip from '../components/InfoTooltip.svelte'
+  import SearchSelect from '../lib/components/SearchSelect.svelte'
 
   type SettingsForm = Pick<
     Settings,
     'llmUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel' | 'ocrCloudUrl' | 'ocrCloudModel' | 'n8nUrl'
   >
   type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote' | 'cloudOcrReady' | 'hasOcrCloudKey'>
+
+  // The actions a way can be mapped to. "analyze" runs on any way; the prompt
+  // idiom and the re-write agent need an agent way, because a Local LLM has no
+  // tool idiom and cannot drive the rewrite scheduler.
+  const ACTIONS: { id: string; label: string; agentOnly: boolean }[] = [
+    { id: 'analyze', label: 'Analyze & Prompt — run', agentOnly: false },
+    { id: 'prompt', label: 'Analyze & Prompt — prompt idiom', agentOnly: true },
+    { id: 'rewrite', label: 'Re-write to — agent', agentOnly: true }
+  ]
 
   let form = $state<SettingsForm>({
     llmUrl: '',
@@ -29,6 +39,14 @@
   // The cloud API key is a write-only secret: it is never read back from the
   // server, and an empty value keeps the stored one.
   let cloudKey = $state('')
+
+  // The centralized AI-way configuration. The pages read the same payload, so
+  // what is set here is exactly what Analyze & Prompt and Re-write to run with.
+  let ways = $state<AiWay[]>([])
+  let defaultWay = $state('')
+  let mapping = $state<Record<string, string>>({})
+  let agentTools = $state<PromptTool[]>([])
+
   let loading = $state(true)
   let saving = $state(false)
 
@@ -40,6 +58,8 @@
       hasOcrCloudKey: s.hasOcrCloudKey
     }
   }
+
+  let toolOptions = $derived(agentTools.map((t) => ({ value: t.id, label: t.label, hint: t.hint })))
 
   async function load() {
     loading = true
@@ -56,6 +76,10 @@
         n8nUrl: s.n8nUrl ?? ''
       }
       meta = metaOf(s)
+      ways = s.aiWays ?? []
+      defaultWay = s.defaultWay ?? ''
+      mapping = { ...(s.aiMapping ?? {}) }
+      agentTools = s.agentTools ?? []
       app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -68,8 +92,17 @@
   async function save() {
     saving = true
     try {
-      const s = await api.saveSettings({ ...form, ocrCloudKey: cloudKey })
+      const s = await api.saveSettings({
+        ...form,
+        ocrCloudKey: cloudKey,
+        aiWays: ways,
+        defaultWay,
+        aiMapping: mapping
+      })
       meta = metaOf(s)
+      ways = s.aiWays ?? ways
+      defaultWay = s.defaultWay ?? ''
+      mapping = { ...(s.aiMapping ?? {}) }
       cloudKey = ''
       app.settings = { llmUrl: form.llmUrl, embeddingModel: form.embeddingModel, chatModel: form.chatModel }
       app.toast('Settings saved', 'success')
@@ -78,6 +111,63 @@
     } finally {
       saving = false
     }
+  }
+
+  // ---- AI ways ----
+
+  function patch(i: number, p: Partial<AiWay>) {
+    ways[i] = { ...ways[i], ...p }
+  }
+
+  function uniqueWayId(): string {
+    let n = ways.length + 1
+    let id = `way-${n}`
+    while (ways.some((w) => w.id === id)) id = `way-${++n}`
+    return id
+  }
+
+  function addWay() {
+    const id = uniqueWayId()
+    ways = [
+      ...ways,
+      {
+        id,
+        name: 'Local LLM',
+        kind: 'llm',
+        url: form.llmUrl,
+        chatModel: form.chatModel,
+        embeddingModel: form.embeddingModel
+      }
+    ]
+    if (!defaultWay) defaultWay = id
+  }
+
+  function removeWay(id: string) {
+    ways = ways.filter((w) => w.id !== id)
+    const next: Record<string, string> = {}
+    for (const [action, way] of Object.entries(mapping)) if (way !== id) next[action] = way
+    mapping = next
+    if (defaultWay === id) defaultWay = ways[0]?.id ?? ''
+  }
+
+  function setKind(i: number, kind: AiWay['kind']) {
+    patch(i, { kind })
+  }
+
+  function setWayTool(i: number, tool: string) {
+    patch(i, { tool })
+  }
+
+  function setMapping(action: string, id: string) {
+    const next = { ...mapping }
+    if (id) next[action] = id
+    else delete next[action]
+    mapping = next
+  }
+
+  // A prompt-idiom or re-write mapping only offers agent ways.
+  function optionsFor(agentOnly: boolean): AiWay[] {
+    return agentOnly ? ways.filter((w) => w.kind === 'agent') : ways
   }
 </script>
 
@@ -90,6 +180,116 @@
   {#if loading}
     <div class="card p-6 text-slate-400">Loading…</div>
   {:else}
+    <section class="card max-w-2xl space-y-4 p-5">
+      <div class="flex items-center gap-2">
+        <h2 class="font-semibold">AI ways</h2>
+        <InfoTooltip
+          text="Define how Context Forge runs AI work once here. Analyze & Prompt and Re-write to each map to a way, so those pages show what they run with instead of asking every time."
+        />
+      </div>
+      <p class="text-xs text-slate-400">
+        A <strong>Local LLM</strong> is any server that speaks the Ollama HTTP API (Ollama, llama.cpp, LM Studio,
+        LocalAI). An <strong>agent / IDE-CLI</strong> is a tool from the registry (Claude Code, Codex, Cursor, …).
+      </p>
+
+      <ul class="space-y-3">
+        {#each ways as w, i (w.id)}
+          <li class="space-y-2 rounded-xl border border-border p-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                class="field flex-1"
+                value={w.name}
+                oninput={(e) => patch(i, { name: e.currentTarget.value })}
+                placeholder="Way name"
+                aria-label="Way name"
+              />
+              <select
+                class="field w-40"
+                value={w.kind}
+                onchange={(e) => setKind(i, e.currentTarget.value as AiWay['kind'])}
+                aria-label="Way kind"
+              >
+                <option value="llm">Local LLM</option>
+                <option value="agent">Agent / IDE-CLI</option>
+              </select>
+              <label class="flex items-center gap-1 text-xs text-slate-400">
+                <input
+                  type="radio"
+                  name="defaultWay"
+                  checked={defaultWay === w.id}
+                  onchange={() => (defaultWay = w.id)}
+                />
+                default
+              </label>
+              <button class="btn btn-ghost text-xs" onclick={() => removeWay(w.id)} aria-label="Remove way">✕</button>
+            </div>
+
+            {#if w.kind === 'llm'}
+              <input
+                class="field"
+                value={w.url ?? ''}
+                oninput={(e) => patch(i, { url: e.currentTarget.value })}
+                placeholder="http://localhost:11434"
+                aria-label="Local LLM URL"
+              />
+              <div class="grid gap-2 sm:grid-cols-2">
+                <input
+                  class="field"
+                  value={w.chatModel ?? ''}
+                  oninput={(e) => patch(i, { chatModel: e.currentTarget.value })}
+                  placeholder="chat model (llama3.1)"
+                  aria-label="Chat model"
+                />
+                <input
+                  class="field"
+                  value={w.embeddingModel ?? ''}
+                  oninput={(e) => patch(i, { embeddingModel: e.currentTarget.value })}
+                  placeholder="embedding model (nomic-embed-text)"
+                  aria-label="Embedding model"
+                />
+              </div>
+            {:else}
+              <SearchSelect
+                label="AI tool"
+                options={toolOptions}
+                value={w.tool ?? ''}
+                onchange={(id: string) => setWayTool(i, id)}
+                placeholder="Choose a tool…"
+              />
+            {/if}
+          </li>
+        {/each}
+      </ul>
+
+      <button class="btn btn-ghost text-xs" onclick={addWay}>+ Add AI way</button>
+
+      <div class="space-y-3 border-t border-border pt-4">
+        <span class="sheet-label">Map actions to ways</span>
+        {#each ACTIONS as a (a.id)}
+          <label class="flex items-center justify-between gap-3">
+            <span class="text-sm">
+              {a.label}
+              {#if a.agentOnly}<span class="text-xs text-slate-500">agent only</span>{/if}
+            </span>
+            <select
+              class="field w-56"
+              value={mapping[a.id] ?? ''}
+              onchange={(e) => setMapping(a.id, e.currentTarget.value)}
+            >
+              <option value="">use the default way</option>
+              {#each optionsFor(a.agentOnly) as w (w.id)}
+                <option value={w.id}>{w.name}</option>
+              {/each}
+            </select>
+          </label>
+        {/each}
+        <p class="text-xs text-slate-500">
+          Knowledge indexing uses the <strong>Default embedding model</strong> below. Questions and Skills take no AI way
+          — you answer the questions and edit the skills in your tool's own folder.
+        </p>
+      </div>
+    </section>
+
     <section class="card max-w-2xl space-y-4 p-5">
       <h2 class="font-semibold">AI models</h2>
       <label class="block space-y-1">

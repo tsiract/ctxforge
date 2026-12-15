@@ -89,6 +89,10 @@
     rec.verdict === 'rewrite' ? 'default' : rec.verdict === 'improvement' ? 'success' : 'outline'
   )
 
+  // The agent the scheduler runs tickets with, resolved from the AI way mapped
+  // to "rewrite" in Settings (the API returns it as defaultAgent).
+  let agentLabel = $derived(data.agents.find((a) => a.id === data.defaultAgent)?.label ?? data.defaultAgent)
+
   function targetInfo(id: string) {
     return data.catalog.find((t) => t.id === id) ?? { id, label: id, area: '', level: 0 }
   }
@@ -256,6 +260,15 @@
       <InfoTooltip
         text="Context Forge reads the facts it already extracted and gives one verdict: rewrite the best-fit area into a more optimized stack, or improve in place when the project is already optimized. It plans and executes no code, and recreates the project into a new folder — the source is never edited."
       />
+      {#if data.defaultAgent}
+        <Link
+          href="/settings"
+          class="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          title="Change the AI way in Settings"
+        >
+          Scheduler runs with <strong class="font-medium">{agentLabel}</strong>
+        </Link>
+      {/if}
     </div>
     <Button
       variant="ghost"

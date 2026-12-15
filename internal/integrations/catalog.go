@@ -184,15 +184,6 @@ var catalog = []Node{
 		{Key: "apiKey", Label: "Secret key", Type: ParamPassword, Required: true, Secret: true, Placeholder: "sk_…"},
 	}},
 
-	{ID: "anthropic", Name: "Anthropic", Category: "AI", Docs: "https://n8n.io/integrations/anthropic/", Params: []Param{
-		{Key: "apiKey", Label: "API key", Type: ParamPassword, Required: true, Secret: true},
-		{Key: "model", Label: "Model", Type: ParamText, Placeholder: "claude-3-5-sonnet-latest"},
-	}},
-	{ID: "openai", Name: "OpenAI", Category: "AI", Docs: "https://n8n.io/integrations/openai/", Params: []Param{
-		{Key: "apiKey", Label: "API key", Type: ParamPassword, Required: true, Secret: true, Placeholder: "sk-…"},
-		{Key: "model", Label: "Model", Type: ParamText, Placeholder: "gpt-4o-mini"},
-	}},
-
 	{ID: "aws-s3", Name: "AWS S3", Category: "Cloud & Storage", Docs: "https://n8n.io/integrations/aws-s3/", Params: []Param{
 		{Key: "accessKeyId", Label: "Access key id", Type: ParamText, Required: true},
 		{Key: "secretAccessKey", Label: "Secret access key", Type: ParamPassword, Required: true, Secret: true},

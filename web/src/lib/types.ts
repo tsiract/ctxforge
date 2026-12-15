@@ -26,6 +26,17 @@ export interface SetupStatus {
   updated?: string
 }
 
+/** One AI way: a Local LLM (a URL and its models) or an agent/IDE-CLI (a tool). */
+export interface AiWay {
+  id: string
+  name: string
+  kind: 'llm' | 'agent'
+  url?: string
+  chatModel?: string
+  embeddingModel?: string
+  tool?: string
+}
+
 /** GET /api/settings (and POST echo). */
 export interface Settings {
   llmUrl: string
@@ -35,6 +46,12 @@ export interface Settings {
   ocrEngine: string
   /** The shared n8n base URL every integration runs against. */
   n8nUrl: string
+  /** The named AI ways, the default way and the action -> way mapping. */
+  aiWays: AiWay[]
+  defaultWay: string
+  aiMapping: Record<string, string>
+  /** The AI tools an agent way can point at. */
+  agentTools?: PromptTool[]
   plainOcrReady: boolean
   plainOcrNote: string
   cloudOcrReady: boolean

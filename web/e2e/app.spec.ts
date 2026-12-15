@@ -265,6 +265,15 @@ test.describe('Rewrite route', () => {
     await expect(page.getByLabel('Ticket area')).toBeVisible()
   })
 
+  test('the scheduler agent is shown and links to Settings', async ({ page }) => {
+    await page.goto('/rewrite')
+    // The page makes the agent the scheduler runs tickets with visible, and the
+    // way to change it is Settings — not a picker on this page.
+    const chip = page.getByRole('link', { name: /Scheduler runs with/ })
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    await expect(chip).toHaveAttribute('href', '/settings')
+  })
+
   test('refresh button exists', async ({ page }) => {
     await page.goto('/rewrite')
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible()
@@ -377,19 +386,27 @@ test.describe('Analyze & Prompt route', () => {
     await expect(page.getByRole('textbox', { name: 'Analysis prompt' })).toBeVisible()
   })
 
-  test('configuration lives in a sliding sheet', async ({ page }) => {
+  test('the AI way is shown read-only and links to Settings', async ({ page }) => {
     await page.goto('/prompt')
-    // One sheet holds everything that shapes the prompt and the run: the
-    // engine (IDE/CLI or Local LLM), the tool, the RAG knobs, the variables,
-    // the features and the template — all behind one Configure affordance.
+    // The page never asks which AI to use — that is configured once in Settings.
+    // It shows the way it will run with and links there to change it.
+    const chip = page.getByRole('link', { name: /Runs with/ })
+    await expect(chip).toBeVisible()
+    await expect(chip).toHaveAttribute('href', '/settings')
+  })
+
+  test('configuration lives in a sliding sheet without an AI selector', async ({ page }) => {
+    await page.goto('/prompt')
+    // The sheet holds only the knobs that shape the prompt and the run — effort,
+    // RAG, variables, features and template. Which AI to use is not here.
     await page.getByRole('button', { name: 'Configure', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Analyze & prompt configuration' })).toBeVisible()
-    await expect(page.getByText('Engine', { exact: true })).toBeVisible()
-    // The AI tool picker lives inside the IDE/CLI tab, not on the page.
-    await expect(page.getByText('AI tool', { exact: true })).toBeVisible()
+    await expect(page.getByText('Reasoning effort', { exact: true })).toBeVisible()
     await expect(page.getByText('Variables', { exact: true })).toBeVisible()
     await expect(page.getByPlaceholder('my-service')).toBeVisible()
+    await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('AI tool', { exact: true })).toHaveCount(0)
   })
 
   test('prompt history opens in its own sheet', async ({ page }) => {
@@ -404,37 +421,6 @@ test.describe('Analyze & Prompt route', () => {
     await expect(page.getByRole('button', { name: 'Send prompt now' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Queue (2h)' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Submit now' })).toHaveCount(0)
-  })
-
-  test('tool is recorded in the query param', async ({ page }) => {
-    await page.goto('/prompt?tool=copilot')
-    await expect(page.getByRole('heading', { name: 'Analyze & Prompt' })).toBeVisible()
-    await expect(page).toHaveURL(/tool=copilot/)
-  })
-
-  test('engine and model live in the configuration sheet', async ({ page }) => {
-    await page.goto('/prompt')
-    await page.getByRole('button', { name: 'Configure', exact: true }).click()
-    await expect(page.getByRole('tab', { name: 'IDE/CLI' })).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Local LLM' })).toBeVisible()
-    // The model selects belong to the Local LLM tab.
-    await page.getByRole('tab', { name: 'Local LLM' }).click()
-    await expect(page.getByText('Chat model', { exact: true })).toBeVisible()
-  })
-
-  test('engine defaults to IDE/CLI and Local LLM is recorded in the query param', async ({ page }) => {
-    await page.goto('/prompt')
-    await page.getByRole('button', { name: 'Configure', exact: true }).click()
-    // IDE/CLI is the default engine, so no engine param is written to the URL.
-    await expect(page.getByRole('tab', { name: 'IDE/CLI' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page).not.toHaveURL(/engine=/)
-    await page.getByRole('tab', { name: 'Local LLM' }).click()
-    await expect(page).toHaveURL(/engine=llm/)
-    await expect(page.getByRole('tab', { name: 'Local LLM' })).toHaveAttribute('aria-selected', 'true')
-    await page.reload()
-    // After a reload the engine is read back from the URL.
-    await page.getByRole('button', { name: 'Configure', exact: true }).click()
-    await expect(page.getByRole('tab', { name: 'Local LLM' })).toHaveAttribute('aria-selected', 'true')
   })
 })
 
