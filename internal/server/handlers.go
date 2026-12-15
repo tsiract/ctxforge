@@ -529,12 +529,13 @@ func (s *Server) runAgent(ctx context.Context, model, effort, prompt string, emi
 	}
 	exe := model
 	args := []string{prompt}
-	if a, ok := agent.Find(model); ok {
-		if a.Executable == "" {
-			emit("error", fmt.Sprintf("%s has no supported CLI launch; use the skill in its IDE", a.Name))
-			emit("done", "")
-			return
-		}
+	a, known := agent.Find(model)
+	if known && a.Executable == "" {
+		emit("error", agent.InstallHint(model, a.Name))
+		emit("done", "")
+		return
+	}
+	if known {
 		built, err := agent.LaunchArgs(a, effort, prompt)
 		if err != nil {
 			emit("error", err.Error())
@@ -546,7 +547,11 @@ func (s *Server) runAgent(ctx context.Context, model, effort, prompt string, emi
 	}
 	path, err := exec.LookPath(exe)
 	if err != nil {
-		emit("error", fmt.Sprintf("agent %q not found on PATH", exe))
+		if known {
+			emit("error", agent.InstallHint(model, a.Name))
+		} else {
+			emit("error", fmt.Sprintf("agent %q not found on PATH", exe))
+		}
 		emit("done", "")
 		return
 	}

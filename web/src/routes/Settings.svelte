@@ -151,6 +151,9 @@
   }
 
   let toolOptions = $derived(agentTools.map((t) => ({ value: t.id, label: t.label, hint: t.hint })))
+  // The tool selected while editing an agent way, so the sheet can show which
+  // CLI it runs and, when that CLI is missing, the official install page.
+  let selectedTool = $derived(agentTools.find((t) => t.id === wayForm.tool))
 
   async function load() {
     loading = true
@@ -604,6 +607,24 @@
           onchange={(id: string) => (wayForm.tool = id)}
           placeholder="Choose a tool…"
         />
+        {#if selectedTool}
+          <p class="pt-1 text-xs leading-relaxed text-slate-500">
+            {#if selectedTool.cli}
+              Runs the <code class="rounded bg-[var(--surface-2)] px-1 py-0.5 text-slate-400">{selectedTool.cli}</code>
+              CLI.
+            {:else}
+              No CLI — this runs inside {selectedTool.label}'s own chat.
+            {/if}
+            {#if selectedTool.install}
+              <a
+                class="ml-1 text-brand-400 hover:underline"
+                href={selectedTool.install}
+                target="_blank"
+                rel="noreferrer">Install ↗</a
+              >
+            {/if}
+          </p>
+        {/if}
       </div>
     {/if}
   </div>

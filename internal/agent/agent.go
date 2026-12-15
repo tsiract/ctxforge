@@ -214,6 +214,9 @@ func LaunchArgs(a Adapter, effort, prompt string) ([]string, error) {
 		return argsFor(a, "", effort, prompt)
 	case "copilot", "kiro":
 		return argsFor(a, "", "", prompt)
+	case "trae":
+		// Trae Agent (trae-cli) is a subcommand CLI: the task follows `run`.
+		return argsFor(a, "", "", prompt)
 	default:
 		return []string{prompt}, nil
 	}
@@ -267,6 +270,15 @@ func argsFor(a Adapter, model, effort, prompt string) ([]string, error) {
 			args = append(args, "--model", model)
 		}
 		args = append(args, prompt)
+	case "trae":
+		// Trae Agent is a subcommand CLI: `trae-cli run "<task>"`. It takes the
+		// model as `--model` and has no documented reasoning-effort flag, which
+		// is configured inside the tool itself.
+		args = append(args, "run")
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
 	default:
 		return nil, fmt.Errorf("%s has no supported launch flags in this version; open its chat and ask it to use ctxforge-analyze", a.Name)
 	}
@@ -280,4 +292,18 @@ func oneOf(value string, choices ...string) bool {
 		}
 	}
 	return false
+}
+
+// InstallHint is the safeguard shown when a tool cannot be launched: it names
+// the CLI and points the user at the registry's official install URL. A tool
+// with no documented CLI is told to use its IDE chat instead.
+func InstallHint(id, name string) string {
+	t, ok := registry.Find(id)
+	if !ok || t.CLI == "" {
+		return name + " has no supported CLI launch; open it and ask it to use ctxforge-analyze."
+	}
+	if t.Install != "" {
+		return fmt.Sprintf("%s CLI (%s) is not installed. Install it, then retry: %s", name, t.CLI, t.Install)
+	}
+	return fmt.Sprintf("%s CLI (%s) is not installed.", name, t.CLI)
 }

@@ -1183,12 +1183,12 @@ func launch(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	if a.Executable == "" {
-		fmt.Fprintln(errOut, "Selected target has no supported CLI launch here; open its IDE chat and ask it to use ctxforge-analyze")
+		fmt.Fprintln(errOut, agent.InstallHint(a.Name, a.Name))
 		return 1
 	}
 	exe, err := exec.LookPath(a.Executable)
 	if err != nil {
-		fmt.Fprintf(errOut, "agent CLI %s not found on PATH\n", a.Executable)
+		fmt.Fprintln(errOut, agent.InstallHint(a.Name, a.Name))
 		return 1
 	}
 	root := "."

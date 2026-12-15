@@ -20,10 +20,11 @@ import (
 
 // promptTool is one selectable AI tool in the prompt studio.
 type promptTool struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Hint  string `json:"hint"`
-	CLI   string `json:"cli"`
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Hint    string `json:"hint"`
+	CLI     string `json:"cli"`
+	Install string `json:"install"`
 }
 
 // promptFeature is one togglable capability of the selected tool. Supported is
@@ -48,7 +49,7 @@ var featureLabels = []struct{ id, label string }{
 func promptTools() []promptTool {
 	out := []promptTool{}
 	for _, t := range registry.All() {
-		out = append(out, promptTool{ID: t.ID, Label: t.DisplayName, Hint: toolHint(t), CLI: t.CLI})
+		out = append(out, promptTool{ID: t.ID, Label: t.DisplayName, Hint: toolHint(t), CLI: t.CLI, Install: t.Install})
 	}
 	return out
 }

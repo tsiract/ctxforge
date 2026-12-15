@@ -357,6 +357,8 @@ export interface PromptTool {
   label: string
   hint: string
   cli: string
+  /** Official install/docs URL for the tool's CLI, shown as the safeguard. */
+  install?: string
 }
 
 /** One togglable capability of the selected tool. */
