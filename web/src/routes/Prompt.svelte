@@ -21,7 +21,7 @@
   import Send from '@lucide/svelte/icons/send'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import Trash2 from '@lucide/svelte/icons/trash-2'
-  import type { AiWay, Event, PromptBrief, PromptFeature, PromptView } from '../lib/types'
+  import type { AiWay, Event, PromptBrief, PromptFeature, PromptTool, PromptView } from '../lib/types'
 
   let tool = $state('')
   let label = $state('')
@@ -92,12 +92,20 @@
   let runEmbedding = $derived(analyzeWay?.kind === 'llm' ? (analyzeWay.embeddingModel ?? '') : '')
   let wayName = $derived(analyzeWay?.name ?? (engine === 'llm' ? 'Local LLM' : 'IDE/CLI'))
 
+  let supportsRun = $derived.by(() => {
+    if (engine === 'llm') return true
+    const t = agentTools.find(x => x.id === runModel)
+    return !!t?.cli
+  })
+
   // The reasoning effort is configured once in Settings and read at load; the
   // run sends it so an agent CLI that documents an effort flag honors it.
   let effort = $state('medium')
   let useRag = $state(true)
   let ragQuery = $state('')
   let ragRoles = $state('')
+
+  let agentTools = $state<PromptTool[]>([])
 
   // applyTool swaps the studio to a tool's idiom: its template, its selectable
   // pre-texts and the capabilities it actually documents. Unsupported features
@@ -109,6 +117,7 @@
     template = p.template
     features = p.features ?? []
     briefs = p.briefs ?? []
+    agentTools = p.tools ?? []
     const next: Record<string, boolean> = {}
     for (const f of features) if (f.supported) next[f.id] = true
     enabled = next
@@ -380,7 +389,14 @@
     <ChatThread {messages}>
       {#snippet empty()}
         <div class="chat-empty">
-          <p>The prompt below is ready. Send it to run the analysis, or edit it first.</p>
+          {#if supportsRun}
+            <p>The prompt below is ready. Send it to run the analysis, or edit it first.</p>
+          {:else}
+            <p>The prompt below is ready.</p>
+            <p class="text-amber-500 mt-2">
+              <strong>{label}</strong> does not support background CLI execution. Copy the prompt and paste it directly into your IDE.
+            </p>
+          {/if}
         </div>
       {/snippet}
     </ChatThread>
@@ -403,16 +419,27 @@
                 · {effort} effort
               </span>{/if}
           </Link>
-          <button
-            type="button"
-            class="chat-send"
-            onclick={() => run(promptText)}
-            disabled={running || !promptText.trim()}
-            aria-label="Send prompt now"
-            title="Send prompt now"
-          >
-            {#if running}<LoaderCircle class="size-4 animate-spin" />{:else}<Send class="size-4" />{/if}
-          </button>
+          {#if supportsRun}
+            <button
+              type="button"
+              class="chat-send"
+              onclick={() => run(promptText)}
+              disabled={running || !promptText.trim()}
+              aria-label="Send prompt now"
+              title="Send prompt now"
+            >
+              {#if running}<LoaderCircle class="size-4 animate-spin" />{:else}<Send class="size-4" />{/if}
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick={() => copy(promptText)}
+              disabled={!promptText.trim()}
+            >
+              Copy to clipboard
+            </button>
+          {/if}
         </div>
       </div>
     </div>
