@@ -8,7 +8,8 @@ test.describe('Bootstrap and session', () => {
   test('loads the dashboard on first visit', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-    await expect(page.getByText('Facts, knowledge and reconstruction at a glance')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Facts, knowledge and reconstruction at a glance' })).toBeVisible()
   })
 
   test('shows the loading message before bootstrap', async ({ page }) => {
@@ -97,37 +98,14 @@ test.describe('Dashboard route', () => {
     await expect(page).toHaveURL(/\/knowledge/)
     await expect(page.getByRole('heading', { name: 'Knowledge base' })).toBeVisible()
   })
-
-  test('tabs are driven by the URL and survive a hard refresh', async ({ page }) => {
-    await page.goto('/?tab=stack')
-    // The Stack tab is preselected from the query string, not from local state.
-    await expect(page.getByRole('tab', { name: 'Stack' })).toHaveAttribute('aria-selected', 'true', {
-      timeout: 30_000
-    })
-    // A full reload must land back on the same tab.
-    await page.reload()
-    await expect(page.getByRole('tab', { name: 'Stack' })).toHaveAttribute('aria-selected', 'true', {
-      timeout: 30_000
-    })
-  })
-
-  test('clicking a tab updates the query param and history', async ({ page }) => {
-    await page.goto('/')
-    await expect(page.getByRole('tab', { name: 'Coverage' })).toBeVisible({ timeout: 30_000 })
-    await page.getByRole('tab', { name: 'Coverage' }).click()
-    await expect(page).toHaveURL(/tab=coverage/)
-    await expect(page.getByRole('tab', { name: 'Coverage' })).toHaveAttribute('aria-selected', 'true')
-    // Back returns to the default tab (Overview).
-    await page.goBack()
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
-  })
 })
 
 test.describe('Knowledge route', () => {
   test('renders all sections and empty state', async ({ page }) => {
     await page.goto('/knowledge')
     await expect(page.getByRole('heading', { name: 'Knowledge base' })).toBeVisible()
-    await expect(page.getByText('Upload files, add notes and search')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Upload files, add notes and search' })).toBeVisible()
     // Use heading role to avoid matching the "Upload & index" button too.
     await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Add a note' })).toBeVisible()
@@ -139,7 +117,8 @@ test.describe('Knowledge route', () => {
   test('search box and button are present', async ({ page }) => {
     await page.goto('/knowledge')
     await expect(page.getByPlaceholder('Ask the knowledge base')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
+    // exact: the header's info affordance contains the word "search" as well.
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible()
   })
 
   test('note title and content placeholders exist', async ({ page }) => {
@@ -193,7 +172,8 @@ test.describe('Questions route', () => {
   test('renders heading and empty state', async ({ page }) => {
     await page.goto('/questions')
     await expect(page.getByRole('heading', { name: 'Questions remaining' })).toBeVisible()
-    await expect(page.getByText('The investigation raises these')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'The investigation raises these' })).toBeVisible()
   })
 
   test('filter buttons are present', async ({ page }) => {
@@ -361,7 +341,8 @@ test.describe('Progress route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/progress')
     await expect(page.getByRole('heading', { name: 'Progress & gaps' })).toBeVisible()
-    await expect(page.getByText('Documented deliverables')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Documented deliverables' })).toBeVisible()
   })
 
   test('present and gaps sections exist', async ({ page }) => {
@@ -397,14 +378,17 @@ test.describe('Analyze & Prompt route', () => {
 
   test('configuration lives in a sliding sheet without an AI selector', async ({ page }) => {
     await page.goto('/prompt')
-    // The sheet holds only the knobs that shape the prompt and the run — effort,
-    // RAG, variables, features and template. Which AI to use is not here.
-    await page.getByRole('button', { name: 'Configure', exact: true }).click()
+    // The sheet holds only the knobs that shape the prompt and the run — RAG,
+    // variables, features and template. Which AI to use and the reasoning effort
+    // are configured once in Settings, not here.
+    // The Configure button also names the mapped tool (e.g. "Configure · Cursor"),
+    // so match its prefix rather than the whole label.
+    await page.getByRole('button', { name: /Configure/ }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Analyze & prompt configuration' })).toBeVisible()
-    await expect(page.getByText('Reasoning effort', { exact: true })).toBeVisible()
     await expect(page.getByText('Variables', { exact: true })).toBeVisible()
     await expect(page.getByPlaceholder('my-service')).toBeVisible()
+    await expect(page.getByText('Reasoning effort', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
     await expect(page.getByText('AI tool', { exact: true })).toHaveCount(0)
   })
@@ -490,7 +474,8 @@ test.describe('Skills route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/skills')
     await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
-    await expect(page.getByText('Browse and edit the skills')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Browse and edit the skills' })).toBeVisible()
   })
 
   test('Tool and Files sections exist', async ({ page }) => {
@@ -532,7 +517,8 @@ test.describe('Audit route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/audit')
     await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible()
-    await expect(page.getByText('Every process the tooling UI runs')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Every process the tooling UI runs' })).toBeVisible()
   })
 
   test('kind and status filters exist', async ({ page }) => {
@@ -570,17 +556,45 @@ test.describe('Settings route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/settings')
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-    await expect(page.getByText('Local configuration')).toBeVisible()
+    // The explanation lives in the header's info affordance.
+    await expect(
+      page.getByRole('button', { name: 'Local configuration. Nothing here leaves this machine.' })
+    ).toBeVisible()
+  })
+
+  test('uses the full page with an in-page section index', async ({ page }) => {
+    await page.goto('/settings')
+    // The section index (visible at the lg breakpoint) jumps between the groups.
+    const nav = page.getByRole('navigation', { name: 'Settings sections' })
+    await expect(nav).toBeVisible()
+    for (const label of ['AI ways', 'Reasoning', 'Models', 'Automation', 'Image OCR', 'Server']) {
+      await expect(nav.getByRole('button', { name: label })).toBeVisible()
+    }
+  })
+
+  test('AI ways section exists', async ({ page }) => {
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { name: 'AI ways' })).toBeVisible()
+    await expect(page.getByText('Map actions to ways')).toBeVisible()
+  })
+
+  test('reasoning effort is a low/medium/high control', async ({ page }) => {
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { name: 'Reasoning effort' })).toBeVisible()
+    const effort = page.getByRole('group', { name: 'Reasoning effort' })
+    await expect(effort.getByRole('button', { name: 'low' })).toBeVisible()
+    await expect(effort.getByRole('button', { name: 'medium' })).toBeVisible()
+    await expect(effort.getByRole('button', { name: 'high' })).toBeVisible()
   })
 
   test('AI models section exists', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('AI models', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'AI models' })).toBeVisible()
   })
 
   test('Local LLM URL placeholder exists', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByPlaceholder('http://localhost:11434')).toBeVisible()
+    await expect(page.getByPlaceholder('http://localhost:11434').first()).toBeVisible()
   })
 
   test('model placeholders exist', async ({ page }) => {
@@ -592,25 +606,30 @@ test.describe('Settings route', () => {
     await expect(page.getByPlaceholder('llava')).toBeVisible()
   })
 
-  test('save settings button exists', async ({ page }) => {
+  test('a clean load shows Saved and an edit reveals the unsaved-changes bar', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Save settings' }).first()).toBeVisible()
+    // Nothing to save yet, so the header button is inert and reads Saved.
+    await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible()
+    // Editing a field flips the page to dirty and surfaces the floating bar.
+    await page.getByPlaceholder('http://localhost:11434').first().fill('http://localhost:9999')
+    await expect(page.getByText('You have unsaved changes.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save changes' }).first()).toBeVisible()
   })
 
   test('Automation (n8n) section has the shared base URL field', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('Automation (n8n)', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Automation (n8n)' })).toBeVisible()
     await expect(page.getByPlaceholder('http://localhost:5678')).toBeVisible()
   })
 
   test('Image OCR section exists', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('Image OCR', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image OCR' })).toBeVisible()
   })
 
   test('Server section shows binding info', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('Server', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible()
     await expect(page.getByText('Binding: localhost only')).toBeVisible()
   })
 

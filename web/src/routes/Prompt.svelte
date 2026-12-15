@@ -69,6 +69,8 @@
   let runEmbedding = $derived(analyzeWay?.kind === 'llm' ? (analyzeWay.embeddingModel ?? '') : '')
   let wayName = $derived(analyzeWay?.name ?? (engine === 'llm' ? 'Local LLM' : 'IDE/CLI'))
 
+  // The reasoning effort is configured once in Settings and read at load; the
+  // run sends it so an agent CLI that documents an effort flag honors it.
   let effort = $state('medium')
   let useRag = $state(true)
   let ragQuery = $state('')
@@ -99,6 +101,8 @@
       ways = s.aiWays ?? []
       defaultWay = s.defaultWay ?? ''
       mapping = { ...(s.aiMapping ?? {}) }
+      // The reasoning effort is configured once in Settings; the run uses it.
+      effort = s.reasoningEffort || 'medium'
       const idiom = pickWay(ways, mapping, defaultWay, 'prompt')
       await applyToolById(idiom?.kind === 'agent' ? (idiom.tool ?? '') : '')
       const facts = await api.facts().catch(() => null)
@@ -375,9 +379,11 @@
           <Link
             href="/settings"
             class="text-xs text-slate-500 underline-offset-2 hover:text-slate-300 hover:underline"
-            title="Change the AI way in Settings"
+            title="Change the AI way and reasoning effort in Settings"
           >
-            Runs with <strong class="font-medium text-slate-400">{wayName}</strong>
+            Runs with <strong class="font-medium text-slate-400">{wayName}</strong>{#if engine === 'agent'}<span>
+                · {effort} effort
+              </span>{/if}
           </Link>
           <button
             type="button"
@@ -400,19 +406,9 @@
 <ConfigSheet
   bind:open={sheetOpen}
   title="Analyze &amp; prompt configuration"
-  description="The way the analysis and the prompt use is set once in Settings; change it there."
+  description="The way the analysis runs and the reasoning effort are set once in Settings; change them there."
 >
   {#snippet icon()}<SlidersHorizontal class="size-4" />{/snippet}
-
-  <section class="space-y-3">
-    <span class="sheet-label">Reasoning effort</span>
-    <select class="field" bind:value={effort}>
-      <option value="low">low</option>
-      <option value="medium">medium</option>
-      <option value="high">high</option>
-      <option value="max">max</option>
-    </select>
-  </section>
 
   <section class="space-y-3">
     <span class="sheet-label">Knowledge base</span>

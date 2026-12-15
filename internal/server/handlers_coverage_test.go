@@ -348,14 +348,14 @@ func TestRunAgent(t *testing.T) {
 	emit := func(kind, data string) { kinds = append(kinds, kind) }
 
 	// No executable selected.
-	srv.runAgent(context.Background(), "   ", "hi", emit)
+	srv.runAgent(context.Background(), "   ", "", "hi", emit)
 	if !containsString(kinds, "error") {
 		t.Fatalf("empty executable should emit an error: %v", kinds)
 	}
 
 	// Executable not on PATH.
 	kinds = nil
-	srv.runAgent(context.Background(), "definitely-not-a-real-exe-xyz", "hi", emit)
+	srv.runAgent(context.Background(), "definitely-not-a-real-exe-xyz", "", "hi", emit)
 	if !containsString(kinds, "error") {
 		t.Fatalf("missing executable should emit an error: %v", kinds)
 	}
@@ -365,7 +365,7 @@ func TestRunAgent(t *testing.T) {
 		t.Skip("echo not available")
 	}
 	kinds = nil
-	srv.runAgent(context.Background(), "echo", "hello agent", emit)
+	srv.runAgent(context.Background(), "echo", "", "hello agent", emit)
 	if !containsString(kinds, "delta") || !containsString(kinds, "done") {
 		t.Fatalf("echo agent should stream delta then done: %v", kinds)
 	}

@@ -194,8 +194,32 @@ func validBundlePath(name string) bool {
 	return true
 }
 
+// defaultAgentPrompt launches the analysis from the command line.
+const defaultAgentPrompt = "Use the ctxforge-analyze skill to investigate this project. Follow its safety requirements and ask for clarification where needed."
+
 // Args uses documented agent-specific CLI flags; no shell or permission bypass.
 func Args(a Adapter, model, effort string) ([]string, error) {
+	return argsFor(a, model, effort, defaultAgentPrompt)
+}
+
+// LaunchArgs builds the argv to launch an adapter from the studio, where the
+// prompt is the user's own text rather than the fixed analysis prompt. Only
+// Claude Code and Codex accept a reasoning effort on the command line; Copilot
+// and Kiro pick theirs in an interactive /model menu, so none is passed to them.
+// A CLI with no documented launch flag is given the prompt as a plain
+// positional argument, so an unrecognised tool still starts.
+func LaunchArgs(a Adapter, effort, prompt string) ([]string, error) {
+	switch a.Name {
+	case "claude", "codex":
+		return argsFor(a, "", effort, prompt)
+	case "copilot", "kiro":
+		return argsFor(a, "", "", prompt)
+	default:
+		return []string{prompt}, nil
+	}
+}
+
+func argsFor(a Adapter, model, effort, prompt string) ([]string, error) {
 	if strings.HasPrefix(model, "-") || strings.ContainsAny(model, "\r\n\x00") {
 		return nil, fmt.Errorf("invalid model")
 	}
@@ -203,7 +227,6 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 		return nil, fmt.Errorf("%s has no supported CLI launch; use the skill in its IDE", a.Name)
 	}
 	args := []string{}
-	prompt := "Use the ctxforge-analyze skill to investigate this project. Follow its safety requirements and ask for clarification where needed."
 	switch a.Name {
 	case "claude":
 		if model != "" {

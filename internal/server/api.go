@@ -134,41 +134,57 @@ func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava")
 func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
 
 type settingsPayload struct {
-	LLMURL         string            `json:"llmUrl"`
-	LegacyLLMURL   string            `json:"ollamaUrl"` // accepted alias for llmUrl
-	EmbeddingModel string            `json:"embeddingModel"`
-	ChatModel      string            `json:"chatModel"`
-	OCRModel       string            `json:"ocrModel"`
-	OCREngine      string            `json:"ocrEngine"`
-	OCRCloudURL    string            `json:"ocrCloudUrl"`
-	OCRCloudKey    string            `json:"ocrCloudKey"`
-	OCRCloudModel  string            `json:"ocrCloudModel"`
-	N8nURL         string            `json:"n8nUrl"`
-	AIWays         []aiWay           `json:"aiWays"`
-	DefaultWay     string            `json:"defaultWay"`
-	AIMapping      map[string]string `json:"aiMapping"`
+	LLMURL          string            `json:"llmUrl"`
+	LegacyLLMURL    string            `json:"ollamaUrl"` // accepted alias for llmUrl
+	EmbeddingModel  string            `json:"embeddingModel"`
+	ChatModel       string            `json:"chatModel"`
+	OCRModel        string            `json:"ocrModel"`
+	OCREngine       string            `json:"ocrEngine"`
+	OCRCloudURL     string            `json:"ocrCloudUrl"`
+	OCRCloudKey     string            `json:"ocrCloudKey"`
+	OCRCloudModel   string            `json:"ocrCloudModel"`
+	N8nURL          string            `json:"n8nUrl"`
+	ReasoningEffort string            `json:"reasoningEffort"`
+	AIWays          []aiWay           `json:"aiWays"`
+	DefaultWay      string            `json:"defaultWay"`
+	AIMapping       map[string]string `json:"aiMapping"`
+}
+
+// reasoningEffort returns the default reasoning effort ctxforge passes to an
+// agent CLI. Only low/medium/high are offered: they are the values both Claude
+// Code and Codex document, so a configured default can never be rejected by a
+// tool at launch. Copilot and Kiro choose theirs inside an interactive /model
+// menu, so the value does not apply to them.
+func (s *Server) reasoningEffort() string {
+	switch v := s.setting("reasoningEffort", "medium"); v {
+	case "low", "medium", "high":
+		return v
+	default:
+		return "medium"
+	}
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	cloud := s.cloudOCR()
 	ways := s.aiWays()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"llmUrl":         s.llmURL(),
-		"embeddingModel": s.embeddingModel(),
-		"chatModel":      s.setting("chatModel", ""),
-		"ocrModel":       s.ocrModel(),
-		"ocrEngine":      s.ocrEngine(),
-		"n8nUrl":         s.n8nURL(),
-		"aiWays":         ways.Ways,
-		"defaultWay":     ways.Default,
-		"aiMapping":      ways.Mapping,
-		"agentTools":     promptTools(),
-		"plainOcrReady":  rag.OCRPlainAvailable(),
-		"plainOcrNote":   rag.PlainOCRWarning,
-		"cloudOcrReady":  cloud.Configured(),
-		"ocrCloudUrl":    cloud.BaseURL,
-		"ocrCloudModel":  cloud.Model,
-		"hasOcrCloudKey": cloud.APIKey != "",
+		"llmUrl":          s.llmURL(),
+		"embeddingModel":  s.embeddingModel(),
+		"chatModel":       s.setting("chatModel", ""),
+		"ocrModel":        s.ocrModel(),
+		"ocrEngine":       s.ocrEngine(),
+		"n8nUrl":          s.n8nURL(),
+		"reasoningEffort": s.reasoningEffort(),
+		"aiWays":          ways.Ways,
+		"defaultWay":      ways.Default,
+		"aiMapping":       ways.Mapping,
+		"agentTools":      promptTools(),
+		"plainOcrReady":   rag.OCRPlainAvailable(),
+		"plainOcrNote":    rag.PlainOCRWarning,
+		"cloudOcrReady":   cloud.Configured(),
+		"ocrCloudUrl":     cloud.BaseURL,
+		"ocrCloudModel":   cloud.Model,
+		"hasOcrCloudKey":  cloud.APIKey != "",
 	})
 }
 
@@ -195,15 +211,24 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request) {
 	if n8nURL == "" {
 		n8nURL = "http://localhost:5678"
 	}
+	// Only the values both Claude Code and Codex accept are stored; anything
+	// else falls back to the safe default.
+	effort := strings.TrimSpace(body.ReasoningEffort)
+	switch effort {
+	case "low", "medium", "high":
+	default:
+		effort = "medium"
+	}
 	for k, v := range map[string]string{
-		"llmUrl":         llmURL,
-		"embeddingModel": strings.TrimSpace(body.EmbeddingModel),
-		"chatModel":      strings.TrimSpace(body.ChatModel),
-		"ocrModel":       strings.TrimSpace(body.OCRModel),
-		"ocrEngine":      body.OCREngine,
-		"ocrCloudUrl":    strings.TrimSpace(body.OCRCloudURL),
-		"ocrCloudModel":  strings.TrimSpace(body.OCRCloudModel),
-		"n8nUrl":         n8nURL,
+		"llmUrl":          llmURL,
+		"embeddingModel":  strings.TrimSpace(body.EmbeddingModel),
+		"chatModel":       strings.TrimSpace(body.ChatModel),
+		"ocrModel":        strings.TrimSpace(body.OCRModel),
+		"ocrEngine":       body.OCREngine,
+		"ocrCloudUrl":     strings.TrimSpace(body.OCRCloudURL),
+		"ocrCloudModel":   strings.TrimSpace(body.OCRCloudModel),
+		"n8nUrl":          n8nURL,
+		"reasoningEffort": effort,
 	} {
 		if err := s.store.SetKV(k, v); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)

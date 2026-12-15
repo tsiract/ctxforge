@@ -46,6 +46,8 @@ export interface Settings {
   ocrEngine: string
   /** The shared n8n base URL every integration runs against. */
   n8nUrl: string
+  /** The default reasoning effort passed to an agent CLI on a run. */
+  reasoningEffort: string
   /** The named AI ways, the default way and the action -> way mapping. */
   aiWays: AiWay[]
   defaultWay: string

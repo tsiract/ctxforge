@@ -174,6 +174,10 @@
     return 'Dashboard'
   })
 
+  // Settings is a sectioned config page with its own in-page index, so it uses
+  // the full content width instead of the readable prose width other pages use.
+  let wide = $derived(router.path === '/settings')
+
   async function bootstrap() {
     try {
       const session = await api.session()
@@ -340,7 +344,7 @@
           </div>
         {/if}
       </header>
-      <main class="mx-auto w-full max-w-[1100px] flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <main class="mx-auto w-full flex-1 px-4 py-6 lg:px-8 lg:py-8 {wide ? 'max-w-[1500px]' : 'max-w-[1100px]'}">
         <Page />
       </main>
     </div>

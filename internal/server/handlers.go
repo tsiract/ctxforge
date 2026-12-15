@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tsiract/ctxforge/internal/agent"
 	"github.com/tsiract/ctxforge/internal/rag"
 	"github.com/tsiract/ctxforge/internal/store"
 )
@@ -437,8 +438,15 @@ func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Engine == "agent" {
-		s.record("analyze", "analyze with agent", "done", body.Model, "rag="+boolLabel(body.UseRAG))
-		s.runAgent(ctx, body.Model, prompt, emit)
+		// The reasoning effort comes from the request, else the default set once
+		// in Settings. It only reaches a tool that documents an effort flag; the
+		// rest pick theirs interactively.
+		effort := strings.TrimSpace(body.Effort)
+		if effort == "" {
+			effort = s.reasoningEffort()
+		}
+		s.record("analyze", "analyze with agent", "done", body.Model, "rag="+boolLabel(body.UseRAG)+" effort="+effort)
+		s.runAgent(ctx, body.Model, effort, prompt, emit)
 		return
 	}
 
@@ -507,13 +515,34 @@ func (s *Server) augmentWithKnowledge(ctx context.Context, prompt *string, body 
 	return nil
 }
 
-// runAgent streams the output of a local agent CLI given a prompt argument.
-func (s *Server) runAgent(ctx context.Context, exe, prompt string, emit func(string, string)) {
-	exe = strings.TrimSpace(exe)
-	if exe == "" {
+// runAgent streams the output of a local agent CLI. When the model names a
+// documented registry target it launches that tool with a tool-aware argv —
+// including the reasoning effort where the tool documents one — and otherwise
+// launches the named executable with the prompt as a plain argument, so a
+// custom or test command still runs.
+func (s *Server) runAgent(ctx context.Context, model, effort, prompt string, emit func(string, string)) {
+	model = strings.TrimSpace(model)
+	if model == "" {
 		emit("error", "no agent executable selected")
 		emit("done", "")
 		return
+	}
+	exe := model
+	args := []string{prompt}
+	if a, ok := agent.Find(model); ok {
+		if a.Executable == "" {
+			emit("error", fmt.Sprintf("%s has no supported CLI launch; use the skill in its IDE", a.Name))
+			emit("done", "")
+			return
+		}
+		built, err := agent.LaunchArgs(a, effort, prompt)
+		if err != nil {
+			emit("error", err.Error())
+			emit("done", "")
+			return
+		}
+		exe = a.Executable
+		args = built
 	}
 	path, err := exec.LookPath(exe)
 	if err != nil {
@@ -521,7 +550,7 @@ func (s *Server) runAgent(ctx context.Context, exe, prompt string, emit func(str
 		emit("done", "")
 		return
 	}
-	cmd := exec.CommandContext(ctx, path, prompt)
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = s.root
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
