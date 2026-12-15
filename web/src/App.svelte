@@ -69,9 +69,23 @@
     return Dashboard
   })
 
+  // The dev backend is rebuilt and restarted by air, so the very first request
+  // (and any request during a rebuild) can briefly fail while it rebinds. Retry
+  // a few times before surfacing an error instead of showing a spurious toast.
+  async function sessionWithRetry(attempts = 6) {
+    for (let i = 0; ; i++) {
+      try {
+        return await api.session()
+      } catch (e) {
+        if (i >= attempts - 1) throw e
+        await new Promise((r) => setTimeout(r, 500))
+      }
+    }
+  }
+
   async function bootstrap() {
     try {
-      const session = await api.session()
+      const session = await sessionWithRetry()
       app.local = session.local
       app.host = session.host
       app.needsPin = session.needsPin

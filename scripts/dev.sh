@@ -53,6 +53,24 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Wait until the backend accepts connections before starting the UI. air builds
+# and runs the server on its first pass (and again on every rebuild), so starting
+# Vite first leaves a window where the proxy dials a port nothing is listening on
+# yet — the "http proxy error: /api/session ECONNREFUSED" seen on first load.
+printf 'Waiting for the backend on port %s ' "$port"
+i=0
+while ! CTXFORGE_WAIT_PORT="$port" node -e 'const net=require("net");const s=net.connect(Number(process.env.CTXFORGE_WAIT_PORT),"127.0.0.1");s.on("connect",()=>{s.end();process.exit(0)});s.on("error",()=>process.exit(1))' 2>/dev/null; do
+	i=$((i + 1))
+	if [ "$i" -ge 240 ]; then
+		printf '\n'
+		echo "Backend did not become ready on port $port; starting the UI anyway." >&2
+		break
+	fi
+	printf '.'
+	sleep 0.5
+done
+echo 'ready.'
+
 # UI: Vite with live reload, pointed at the backend port.
 cd web
 CTXFORGE_API_PORT="$port" npm run dev

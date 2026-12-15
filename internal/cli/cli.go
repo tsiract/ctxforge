@@ -2625,6 +2625,16 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	defer srv.Close()
 
+	// Bind before announcing: the "running" banner must not print unless the
+	// listener is actually up, and a bind failure is reported instead of a
+	// success line. This also removes the window where a client (the Vite dev
+	// proxy) could dial the port before the server is accepting connections.
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+
 	displayHost := *host
 	if *host == "0.0.0.0" || *host == "::" {
 		displayHost = "localhost"
@@ -2657,7 +2667,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	if err := httpSrv.ListenAndServe(); err != nil {
+	if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
