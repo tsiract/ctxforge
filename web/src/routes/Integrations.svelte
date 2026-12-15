@@ -13,6 +13,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import { SvelteMap } from 'svelte/reactivity'
   import type { N8nInstance, N8nNode, N8nView } from '../lib/types'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
 
   // Integrations are a catalog of n8n marketplace services shown as toggle
   // cards, disabled by default. ctxforge implements no connector of its own:
@@ -233,94 +234,86 @@
   {/if}
 </div>
 
-<Dialog.Root bind:open={sheetOpen}>
-  <Dialog.Content class="sheet">
+<ConfigSheet
+  bind:open={sheetOpen}
+  title={editing?.name ?? ''}
+  description={editing ? `${editing.category}${editing.params.length ? ` · ${paramSummary(editing)}` : ''}` : ''}
+>
+  {#snippet icon()}<Plug class="size-4" />{/snippet}
+  
+  {#snippet headerActions()}
     {#if editing}
-      <div class="sheet-head">
-        <div class="sheet-icon"><Plug class="size-4" /></div>
-        <div class="min-w-0 flex-1">
-          <div class="sheet-title truncate">{editing.name}</div>
-          <div class="sheet-sub truncate">
-            {editing.category}{editing.params.length ? ` · ${paramSummary(editing)}` : ''}
-          </div>
-        </div>
-        <a class="sheet-x" href={editing.docs} target="_blank" rel="noreferrer" aria-label={`${editing.name} docs`}>
-          <ExternalLink class="size-4" />
-        </a>
-        <Dialog.Close>
-          {#snippet child({ props })}<button {...props} class="sheet-x" aria-label="Close">
-              <X class="size-4" />
-            </button>{/snippet}
-        </Dialog.Close>
-      </div>
+      <a class="sheet-x" href={editing.docs} target="_blank" rel="noreferrer" aria-label={`${editing.name} docs`}>
+        <ExternalLink class="size-4" />
+      </a>
+    {/if}
+  {/snippet}
 
-      <div class="sheet-body space-y-4">
-        {#each editing.params as p (p.key)}
-          <label class="block space-y-1.5">
-            <span class="sheet-label mb-0">
-              {p.label}{#if p.required}<span class="text-brand-500"> *</span>{/if}
-            </span>
-            {#if p.type === 'select'}
-              <select class="field" bind:value={form[p.key]}>
-                <option value="">—</option>
-                {#each p.options ?? [] as opt (opt)}
-                  <option value={opt}>{opt}</option>
-                {/each}
-              </select>
-            {:else if p.secret}
-              <div class="relative">
-                <input
-                  class="field pr-10 font-mono"
-                  type={revealed[p.key] ? 'text' : 'password'}
-                  autocomplete="off"
-                  placeholder={p.placeholder ?? ''}
-                  bind:value={form[p.key]}
-                />
-                <button
-                  type="button"
-                  class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:text-slate-200"
-                  aria-label={revealed[p.key] ? 'Hide value' : 'Show value'}
-                  onclick={() => (revealed[p.key] = !revealed[p.key])}
-                >
-                  {#if revealed[p.key]}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
-                </button>
-              </div>
-            {:else}
+  {#if editing}
+    <div class="space-y-4">
+      {#each editing.params as p (p.key)}
+        <label class="block space-y-1.5">
+          <span class="sheet-label mb-0">
+            {p.label}{#if p.required}<span class="text-brand-500"> *</span>{/if}
+          </span>
+          {#if p.type === 'select'}
+            <select class="field" bind:value={form[p.key]}>
+              <option value="">—</option>
+              {#each p.options ?? [] as opt (opt)}
+                <option value={opt}>{opt}</option>
+              {/each}
+            </select>
+          {:else if p.secret}
+            <div class="relative">
               <input
-                class="field"
-                type={p.type === 'number' ? 'number' : p.type === 'url' ? 'url' : 'text'}
+                class="field pr-10 font-mono"
+                type={revealed[p.key] ? 'text' : 'password'}
+                autocomplete="off"
                 placeholder={p.placeholder ?? ''}
                 bind:value={form[p.key]}
               />
-            {/if}
-            {#if p.help}<p class="mt-1 text-xs text-slate-500">{p.help}</p>{/if}
-          </label>
-        {/each}
-
-        {#if editing.params.length === 0}
-          <p class="text-sm text-slate-400">No fields to fill — just enable it.</p>
-        {/if}
-
-        <label class="block space-y-1.5">
-          <span class="sheet-label mb-0">Note (optional)</span>
-          <textarea class="field" rows="2" bind:value={note}></textarea>
+              <button
+                type="button"
+                class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:text-slate-200"
+                aria-label={revealed[p.key] ? 'Hide value' : 'Show value'}
+                onclick={() => (revealed[p.key] = !revealed[p.key])}
+              >
+                {#if revealed[p.key]}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
+              </button>
+            </div>
+          {:else}
+            <input
+              class="field"
+              type={p.type === 'number' ? 'number' : p.type === 'url' ? 'url' : 'text'}
+              placeholder={p.placeholder ?? ''}
+              bind:value={form[p.key]}
+            />
+          {/if}
+          {#if p.help}<p class="mt-1 text-xs text-slate-500">{p.help}</p>{/if}
         </label>
-      </div>
+      {/each}
 
-      <div class="sheet-foot">
-        {#if editingInst}
-          <button class="btn btn-danger" onclick={removeCurrent} disabled={saving}>
-            <Trash2 class="size-4" /> Remove
-          </button>
-        {/if}
-        <span class="flex-1"></span>
-        <Dialog.Close>
-          {#snippet child({ props })}<button {...props} class="btn btn-ghost">Cancel</button>{/snippet}
-        </Dialog.Close>
-        <button class="btn btn-primary" onclick={save} disabled={saving || missingRequired.length > 0}>
-          {saving ? 'Saving…' : enableOnSave ? 'Enable' : 'Save'}
-        </button>
-      </div>
+      {#if editing.params.length === 0}
+        <p class="text-sm text-slate-400">No fields to fill — just enable it.</p>
+      {/if}
+
+      <label class="block space-y-1.5">
+        <span class="sheet-label mb-0">Note (optional)</span>
+        <textarea class="field" rows="2" bind:value={note}></textarea>
+      </label>
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    {#if editingInst}
+      <button class="btn btn-danger" onclick={removeCurrent} disabled={saving}>
+        <Trash2 class="size-4" /> Remove
+      </button>
     {/if}
-  </Dialog.Content>
-</Dialog.Root>
+    <span class="flex-1"></span>
+    <button class="btn btn-ghost" onclick={() => (sheetOpen = false)}>Cancel</button>
+    <button class="btn btn-primary" onclick={save} disabled={saving || missingRequired.length > 0}>
+      {saving ? 'Saving…' : enableOnSave ? 'Enable' : 'Save'}
+    </button>
+  {/snippet}
+</ConfigSheet>

@@ -7,6 +7,8 @@
   import { SvelteURLSearchParams } from 'svelte/reactivity'
   import FilterChips from '../lib/components/FilterChips.svelte'
   import InfoTooltip from '../components/InfoTooltip.svelte'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import type { SkillNode, SkillsView } from '../lib/types'
 
   // The skills editor is a window onto the project's real AI-tool directory,
@@ -19,6 +21,7 @@
   let editable = $state(false)
   let loading = $state(true)
   let busy = $state(false)
+  let deleteSkillOpen = $state(false)
   let expanded = $state<Record<string, boolean>>({})
   let newFile = $state('')
   let showNew = $state(false)
@@ -156,7 +159,7 @@
     }
   }
 
-  async function remove() {
+  async function executeRemove() {
     if (!selected) return
     busy = true
     try {
@@ -168,7 +171,12 @@
       app.toast((e as Error).message, 'error')
     } finally {
       busy = false
+      deleteSkillOpen = false
     }
+  }
+
+  async function remove() {
+    deleteSkillOpen = true
   }
 
   async function createFile() {
@@ -363,3 +371,20 @@
     </section>
   </div>
 </div>
+
+<ConfigSheet
+  bind:open={deleteSkillOpen}
+  title="Delete Skill"
+  description={`Are you sure you want to delete ${selected}?`}
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>This will permanently delete the file from the disk. This action cannot be undone.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteSkillOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemove}>Delete</button>
+  {/snippet}
+</ConfigSheet>

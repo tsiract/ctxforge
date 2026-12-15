@@ -4,6 +4,8 @@
   import type { AiWay, PromptTool, Settings } from '../lib/types'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import SearchSelect from '../lib/components/SearchSelect.svelte'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
 
   type SettingsForm = Pick<
     Settings,
@@ -72,6 +74,28 @@
 
   let loading = $state(true)
   let saving = $state(false)
+
+  // Confirmation state for deleting an AI way
+  let deleteWayId = $state<string | null>(null)
+  let deleteWayOpen = $state(false)
+
+  function confirmRemoveWay(id: string) {
+    deleteWayId = id
+    deleteWayOpen = true
+  }
+
+  function executeRemoveWay() {
+    if (!deleteWayId) return
+    const id = deleteWayId
+    ways = ways.filter((w) => w.id !== id)
+    const next: Record<string, string> = {}
+    for (const [action, way] of Object.entries(mapping)) if (way !== id) next[action] = way
+    mapping = next
+    if (defaultWay === id) defaultWay = ways[0]?.id ?? ''
+    
+    deleteWayId = null
+    deleteWayOpen = false
+  }
 
   // Unsaved-changes awareness: a snapshot of the last saved/loaded state is
   // compared against the live form, so the save affordances can react.
@@ -186,11 +210,7 @@
   }
 
   function removeWay(id: string) {
-    ways = ways.filter((w) => w.id !== id)
-    const next: Record<string, string> = {}
-    for (const [action, way] of Object.entries(mapping)) if (way !== id) next[action] = way
-    mapping = next
-    if (defaultWay === id) defaultWay = ways[0]?.id ?? ''
+    confirmRemoveWay(id)
   }
 
   function setKind(i: number, kind: AiWay['kind']) {
@@ -296,7 +316,7 @@
                     />
                     default
                   </label>
-                  <button class="btn btn-ghost text-xs" onclick={() => removeWay(w.id)} aria-label="Remove way">
+                  <button class="btn btn-ghost text-xs" onclick={() => confirmRemoveWay(w.id)} aria-label="Remove way">
                     ✕
                   </button>
                 </div>
@@ -575,3 +595,20 @@
     </div>
   </div>
 {/if}
+
+<ConfigSheet
+  bind:open={deleteWayOpen}
+  title="Remove AI Way"
+  description="Are you sure you want to remove this AI Way? This action cannot be undone."
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>If this way is mapped to any actions, those actions will fall back to the default way.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteWayOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemoveWay}>Remove</button>
+  {/snippet}
+</ConfigSheet>

@@ -13,7 +13,8 @@
     description,
     icon,
     children,
-    footer
+    footer,
+    headerActions
   }: {
     open?: boolean
     title: string
@@ -21,6 +22,7 @@
     icon?: Snippet
     children: Snippet
     footer?: Snippet
+    headerActions?: Snippet
   } = $props()
 </script>
 
@@ -32,7 +34,8 @@
         <Dialog.Title class="sheet-title">{title}</Dialog.Title>
         {#if description}<Dialog.Description class="sheet-sub">{description}</Dialog.Description>{/if}
       </div>
-      <Dialog.Close class="sheet-x" aria-label="Close settings">
+      {#if headerActions}{@render headerActions()}{/if}
+      <Dialog.Close class="sheet-x" aria-label="Close">
         <X class="size-4" />
       </Dialog.Close>
     </header>

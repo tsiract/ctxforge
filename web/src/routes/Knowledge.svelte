@@ -4,6 +4,8 @@
   import { navigate } from '../lib/router.svelte'
   import type { DocumentInfo, Hit } from '../lib/types'
   import InfoTooltip from '../components/InfoTooltip.svelte'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
 
   // The server may return either a flat hit or one nesting the chunk; the
   // markup reads both, so the local type mirrors that defensively.
@@ -49,6 +51,30 @@
   let queryRoles = $state('')
   let hits = $state<SearchHit[] | null>(null)
   let querying = $state(false)
+
+  // Document deletion confirmation
+  let deleteDocId = $state<string | null>(null)
+  let deleteDocOpen = $state(false)
+
+  function confirmRemove(id: string) {
+    deleteDocId = id
+    deleteDocOpen = true
+  }
+
+  async function executeRemove() {
+    if (!deleteDocId) return
+    const id = deleteDocId
+    try {
+      await api.deleteDocument(id)
+      docs = docs.filter((d) => d.id !== id)
+      app.toast('Removed', 'success')
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      deleteDocId = null
+      deleteDocOpen = false
+    }
+  }
 
   let settings = $state<KnowledgeSettings>({
     ocrEngine: 'plain',
@@ -162,13 +188,7 @@
   }
 
   async function remove(id: string) {
-    try {
-      await api.deleteDocument(id)
-      docs = docs.filter((d) => d.id !== id)
-      app.toast('Removed', 'success')
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    }
+    confirmRemove(id)
   }
 
   async function runQuery() {
@@ -445,7 +465,7 @@
                   · roles: {doc.scope.roles.join(', ')}{/if}
               </div>
             </div>
-            <button class="btn btn-ghost text-xs" onclick={() => remove(doc.id)}>Delete</button>
+            <button class="btn btn-ghost text-xs" onclick={() => confirmRemove(doc.id)}>Delete</button>
           </li>
         {/each}
       </ul>
@@ -485,3 +505,20 @@
     {/if}
   </section>
 </div>
+
+<ConfigSheet
+  bind:open={deleteDocOpen}
+  title="Delete Document"
+  description="Are you sure you want to remove this document from the knowledge base?"
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>This will permanently delete the document and its chunks from the vector store. This action cannot be undone.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteDocOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemove}>Delete</button>
+  {/snippet}
+</ConfigSheet>

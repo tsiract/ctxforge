@@ -20,6 +20,31 @@
   let loading = $state(true)
   let busy = $state(false)
 
+  // Document deletion confirmation
+  let deleteEntryId = $state<string | null>(null)
+  let deleteEntryOpen = $state(false)
+
+  function confirmRemove(entry: InventoryEntry) {
+    deleteEntryId = entry.id
+    deleteEntryOpen = true
+  }
+
+  async function executeRemove() {
+    if (!deleteEntryId) return
+    busy = true
+    try {
+      await api.removeInventory(deleteEntryId)
+      app.toast('Service removed', 'success')
+      await load()
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      busy = false
+      deleteEntryId = null
+      deleteEntryOpen = false
+    }
+  }
+
   // Add/edit sheet state. A blank editingId adds; a set id edits in place.
   let sheetOpen = $state(false)
   let editingId = $state('')
@@ -90,16 +115,7 @@
   }
 
   async function remove(entry: InventoryEntry) {
-    busy = true
-    try {
-      await api.removeInventory(entry.id)
-      app.toast('Service removed', 'success')
-      await load()
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    } finally {
-      busy = false
-    }
+    confirmRemove(entry)
   }
 </script>
 
@@ -160,7 +176,7 @@
             <button class="btn btn-ghost text-xs" onclick={() => openEdit(entry)} disabled={busy}>
               <Pencil class="size-3" /> Edit
             </button>
-            <button class="btn btn-danger text-xs" onclick={() => remove(entry)} disabled={busy}>
+            <button class="btn btn-danger text-xs" onclick={() => confirmRemove(entry)} disabled={busy}>
               <Trash2 class="size-3" /> Remove
             </button>
           </div>
@@ -213,5 +229,22 @@
     <button class="btn btn-primary flex-1 justify-center" onclick={submit} disabled={busy || !service.trim()}>
       {busy ? 'Saving…' : editingId ? 'Save' : 'Add service'}
     </button>
+  {/snippet}
+</ConfigSheet>
+
+<ConfigSheet
+  bind:open={deleteEntryOpen}
+  title="Remove Service"
+  description="Are you sure you want to remove this service from the inventory?"
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>This will permanently remove this service record. This action cannot be undone.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteEntryOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemove}>Remove</button>
   {/snippet}
 </ConfigSheet>

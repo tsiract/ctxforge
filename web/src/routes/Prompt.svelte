@@ -20,6 +20,7 @@
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Send from '@lucide/svelte/icons/send'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import type { AiWay, Event, PromptBrief, PromptFeature, PromptView } from '../lib/types'
 
   let tool = $state('')
@@ -33,6 +34,28 @@
   let running = $state(false)
   let sheetOpen = $state(false)
   let historyOpen = $state(false)
+
+  // History deletion confirmation
+  let deleteHistoryId = $state<string | null>(null)
+  let deleteHistoryOpen = $state(false)
+
+  function confirmRemoveVersion(id: string) {
+    deleteHistoryId = id
+    deleteHistoryOpen = true
+  }
+
+  async function executeRemoveVersion() {
+    if (!deleteHistoryId) return
+    try {
+      await api.deletePromptHistory(deleteHistoryId)
+      await loadHistory()
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      deleteHistoryId = null
+      deleteHistoryOpen = false
+    }
+  }
 
   let vars = $state({ project: '', purpose: '', scope: '', extra: '' })
 
@@ -309,12 +332,7 @@
   }
 
   async function removeVersion(id: string) {
-    try {
-      await api.deletePromptHistory(id)
-      await loadHistory()
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    }
+    confirmRemoveVersion(id)
   }
 
   function stamp(iso: string) {
@@ -527,10 +545,27 @@
           <p class="mt-1 line-clamp-2 text-xs text-slate-400">{recInfo(rec).resolved}</p>
           <div class="mt-2 flex gap-2">
             <button class="btn btn-ghost text-xs" onclick={() => copyVersion(rec)}>Copy</button>
-            <button class="btn btn-danger text-xs" onclick={() => removeVersion(rec.id)}>Delete</button>
+            <button class="btn btn-danger text-xs" onclick={() => confirmRemoveVersion(rec.id)}>Delete</button>
           </div>
         </li>
       {/each}
     </ul>
   {/if}
+</ConfigSheet>
+
+<ConfigSheet
+  bind:open={deleteHistoryOpen}
+  title="Delete Prompt History"
+  description="Are you sure you want to delete this prompt from the history?"
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>This will permanently remove this record from the audit log. This action cannot be undone.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteHistoryOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemoveVersion}>Delete</button>
+  {/snippet}
 </ConfigSheet>
