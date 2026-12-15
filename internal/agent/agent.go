@@ -204,22 +204,14 @@ func Args(a Adapter, model, effort string) ([]string, error) {
 
 // LaunchArgs builds the argv to launch an adapter from the studio, where the
 // prompt is the user's own text rather than the fixed analysis prompt. Only
-// Claude Code and Codex accept a reasoning effort on the command line; Copilot
-// and Kiro pick theirs in an interactive /model menu, so none is passed to them.
-// A CLI with no documented launch flag is given the prompt as a plain
-// positional argument, so an unrecognised tool still starts.
+// Claude Code and Codex accept a reasoning effort on the command line; every
+// other CLI picks its effort in its own settings, so none is passed to them.
+// All tools are launched through their documented non-interactive prompt mode.
 func LaunchArgs(a Adapter, effort, prompt string) ([]string, error) {
-	switch a.Name {
-	case "claude", "codex":
+	if a.Name == "claude" || a.Name == "codex" {
 		return argsFor(a, "", effort, prompt)
-	case "copilot", "kiro":
-		return argsFor(a, "", "", prompt)
-	case "trae":
-		// Trae Agent (trae-cli) is a subcommand CLI: the task follows `run`.
-		return argsFor(a, "", "", prompt)
-	default:
-		return []string{prompt}, nil
 	}
+	return argsFor(a, "", "", prompt)
 }
 
 func argsFor(a Adapter, model, effort, prompt string) ([]string, error) {
@@ -279,8 +271,50 @@ func argsFor(a Adapter, model, effort, prompt string) ([]string, error) {
 			args = append(args, "--model", model)
 		}
 		args = append(args, prompt)
+	case "cursor":
+		// Cursor Agent print mode: `cursor-agent -p "<prompt>"`.
+		args = append(args, "-p", prompt)
+	case "gemini":
+		// `gemini -p "<prompt>"` forces non-interactive (headless) mode.
+		if effort != "" {
+			return nil, fmt.Errorf("select the Gemini/Antigravity effort in its own settings")
+		}
+		args = append(args, "-p", prompt)
+	case "qwen":
+		args = append(args, "-p", prompt)
+	case "amp":
+		// Sourcegraph Amp execute mode: `amp -x "<prompt>"`.
+		args = append(args, "-x", prompt)
+	case "antigravity":
+		// Antigravity CLI print mode: `agy -p "<prompt>"`.
+		args = append(args, "-p", prompt)
+	case "augment":
+		// Auggie print mode: `auggie --print "<prompt>"`.
+		args = append(args, "--print", prompt)
+	case "devin":
+		// Devin single-turn print mode: `devin -p "<prompt>"`.
+		args = append(args, "-p", prompt)
+	case "opencode":
+		// `opencode run "<prompt>"` submits one prompt without the TUI.
+		args = append(args, "run", prompt)
+	case "crush":
+		// `crush run "<prompt>"` runs a single non-interactive prompt.
+		args = append(args, "run", prompt)
+	case "kilo":
+		// `kilo run "<prompt>"` is the scriptable one-shot form.
+		args = append(args, "run", prompt)
+	case "factory":
+		// `droid exec "<prompt>"` is the headless execution mode.
+		args = append(args, "exec", prompt)
+	case "cline":
+		// `cline "<prompt>"` runs a single one-shot turn in yolo mode.
+		args = append(args, prompt)
+	case "zed":
+		return nil, fmt.Errorf("Zed has no headless prompt; open its Agent Panel")
+	case "warp":
+		return nil, fmt.Errorf("Warp has no documented one-shot prompt; use the Warp agent or the Oz CLI")
 	default:
-		return nil, fmt.Errorf("%s has no supported launch flags in this version; open its chat and ask it to use ctxforge-analyze", a.Name)
+		return nil, fmt.Errorf("%s has no documented CLI launch in this registry; open its chat and ask it to use ctxforge-analyze", a.Name)
 	}
 	return args, nil
 }

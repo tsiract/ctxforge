@@ -354,7 +354,7 @@ func TestLaunchBranches(t *testing.T) {
 	root := t.TempDir()
 	var out, errout bytes.Buffer
 
-	// A target with no CLI launch is refused.
+	// A target whose CLI is not installed is refused with an install hint.
 	if code := Run([]string{"analyze", "--agent", "cursor", root}, &out, &errout); code != 1 {
 		t.Fatalf("analyze cursor should be 1, got %d %s", code, errout.String())
 	}
