@@ -13,7 +13,7 @@
 <div class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4">
   {#each app.toasts as toast (toast.id)}
     <button
-      class="pointer-events-auto w-full max-w-md rounded-xl border px-4 py-3 text-left text-sm shadow-lg backdrop-blur {tone[
+      class="pointer-events-auto w-full max-w-md rounded-lg border px-4 py-3 text-left text-sm shadow-lg {tone[
         toast.kind
       ] ?? tone.info}"
       onclick={() => app.dismiss(toast.id)}

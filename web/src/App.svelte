@@ -323,7 +323,7 @@
     <!-- Content column: its own scroll, a sticky breadcrumb and a readable width. -->
     <div class="flex min-w-0 flex-1 flex-col">
       <header
-        class="relative sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-[var(--surface-2)]/80 px-4 py-3 backdrop-blur lg:px-8"
+        class="relative sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-[var(--background)] px-4 py-3 lg:px-8"
       >
         <span class="lg:hidden">
           <Button variant="ghost" size="icon" aria-label="Open menu" onclick={() => (menuOpen = true)}>
