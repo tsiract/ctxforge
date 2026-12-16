@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/tsiract/ctxforge/internal/store/sqlcgen"
 	_ "modernc.org/sqlite"
@@ -73,6 +74,17 @@ type Integration struct {
 	Email   string `json:"email"`
 	Token   string `json:"token"`
 	Scope   Scope  `json:"scope"`
+}
+
+// Model is one managed AI model. Kind is embedding, chat or vision; at most one
+// row per kind is the default, and that default backs the matching setting
+// (embeddingModel / chatModel / ocrModel).
+type Model struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	IsDefault bool   `json:"is_default"`
+	CreatedAt string `json:"created_at"`
 }
 
 // Store wraps the SQLite handle and the sqlc-generated queries.
@@ -406,6 +418,117 @@ func (s *Store) SaveIntegration(id string, it Integration) error {
 		ScopeID:    it.Scope.ID,
 		ScopeRoles: encodeRoles(it.Scope.Roles),
 	})
+}
+
+// ---- models (managed AI model catalogue) ----
+
+func modelFrom(r sqlcgen.Model) Model {
+	return Model{ID: r.ID, Kind: r.Kind, Name: r.Name, IsDefault: r.IsDefault != 0, CreatedAt: r.CreatedAt}
+}
+
+// ListModels returns every managed model, grouped by kind then name.
+func (s *Store) ListModels() ([]Model, error) {
+	rows, err := s.q.ListModels(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Model, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, modelFrom(r))
+	}
+	return out, nil
+}
+
+// CountModels reports how many models are stored.
+func (s *Store) CountModels() (int, error) {
+	n, err := s.q.CountModels(context.Background())
+	return int(n), err
+}
+
+// GetModel returns one model by id.
+func (s *Store) GetModel(id string) (Model, error) {
+	r, err := s.q.GetModel(context.Background(), id)
+	if err != nil {
+		return Model{}, err
+	}
+	return modelFrom(r), nil
+}
+
+// SaveModel upserts a model. A model saved as default first clears any other
+// default of the same kind, so each kind keeps exactly one.
+func (s *Store) SaveModel(m Model) error {
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := s.q.WithTx(tx)
+	if m.IsDefault {
+		if err := qtx.ClearDefaultModelsByKind(ctx, m.Kind); err != nil {
+			return err
+		}
+	}
+	created := m.CreatedAt
+	if created == "" {
+		created = time.Now().UTC().Format(time.RFC3339)
+	}
+	if err := qtx.UpsertModel(ctx, sqlcgen.UpsertModelParams{
+		ID:        m.ID,
+		Kind:      m.Kind,
+		Name:      m.Name,
+		IsDefault: int64(boolToInt(m.IsDefault)),
+		CreatedAt: created,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetModelDefault marks one model as its kind's default.
+func (s *Store) SetModelDefault(id string) error {
+	ctx := context.Background()
+	m, err := s.GetModel(id)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := s.q.WithTx(tx)
+	if err := qtx.ClearDefaultModelsByKind(ctx, m.Kind); err != nil {
+		return err
+	}
+	if err := qtx.SetModelDefault(ctx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteModel removes one model.
+func (s *Store) DeleteModel(id string) error {
+	return s.q.DeleteModel(context.Background(), id)
+}
+
+// DefaultModel returns the default model of a kind; ok is false when none is set.
+func (s *Store) DefaultModel(kind string) (Model, bool, error) {
+	r, err := s.q.DefaultModelByKind(context.Background(), kind)
+	if err == sql.ErrNoRows {
+		return Model{}, false, nil
+	}
+	if err != nil {
+		return Model{}, false, err
+	}
+	return modelFrom(r), true, nil
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // ---- events (audit log + deferred job queue) ----

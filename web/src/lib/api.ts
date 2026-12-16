@@ -12,6 +12,7 @@ import type {
   Hit,
   ImportRequest,
   Integrations,
+  ModelCatalogue,
   Models,
   OkResponse,
   Progress,
@@ -104,6 +105,16 @@ export const api = {
     }),
 
   models: () => request<Models>('/api/models'),
+
+  // Managed AI model catalogue (the admin CRUD table). Distinct from models(),
+  // which lists the models actually installed in Ollama.
+  aiModels: () => request<ModelCatalogue>('/api/ai/models'),
+  saveAiModel: (m: { id?: string; kind: string; name: string; is_default: boolean }) =>
+    request<ModelCatalogue>('/api/ai/models', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(m) }),
+  deleteAiModel: (id: string) =>
+    request<OkResponse>(`/api/ai/models/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setAiModelDefault: (id: string) =>
+    request<ModelCatalogue>(`/api/ai/models/${encodeURIComponent(id)}/default`, { method: 'POST' }),
   progress: () => request<Progress>('/api/progress'),
   prompt: (tool?: string) => request<PromptView>('/api/prompt' + (tool ? `?tool=${encodeURIComponent(tool)}` : '')),
   savePrompt: (p: PromptSubmit) =>

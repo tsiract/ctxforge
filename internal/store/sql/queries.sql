@@ -56,6 +56,44 @@ ON CONFLICT(id) DO UPDATE SET
   scope_id = excluded.scope_id,
   scope_roles = excluded.scope_roles;
 
+-- ---- models (managed AI model catalogue; one table, no joins) ----
+
+-- name: ListModels :many
+SELECT id, kind, name, is_default, created_at
+FROM models
+ORDER BY kind ASC, name ASC;
+
+-- name: GetModel :one
+SELECT id, kind, name, is_default, created_at
+FROM models WHERE id = ?;
+
+-- name: CountModels :one
+SELECT COUNT(*) FROM models;
+
+-- name: UpsertModel :exec
+INSERT INTO models (id, kind, name, is_default, created_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+  kind = excluded.kind,
+  name = excluded.name,
+  is_default = excluded.is_default;
+
+-- name: DeleteModel :exec
+DELETE FROM models WHERE id = ?;
+
+-- name: ClearDefaultModelsByKind :exec
+UPDATE models SET is_default = 0 WHERE kind = ?;
+
+-- name: SetModelDefault :exec
+UPDATE models SET is_default = 1 WHERE id = ?;
+
+-- name: DefaultModelByKind :one
+SELECT id, kind, name, is_default, created_at
+FROM models
+WHERE kind = ? AND is_default = 1
+ORDER BY created_at DESC
+LIMIT 1;
+
 -- ---- events (audit log + deferred job queue) ----
 
 -- name: InsertEvent :exec

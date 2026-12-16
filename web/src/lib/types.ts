@@ -36,6 +36,20 @@ export interface AppSettings {
   chatModel: string
 }
 
+/** One managed AI model row (the flat `models` table). */
+export interface ModelEntry {
+  id: string
+  kind: string
+  name: string
+  is_default: boolean
+  created_at: string
+}
+
+/** GET /api/ai/models — the managed-model catalogue. */
+export interface ModelCatalogue {
+  models: ModelEntry[]
+}
+
 /** One language count from deterministic extraction. */
 export interface Count {
   name: string

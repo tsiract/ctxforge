@@ -28,6 +28,18 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id);
 
+-- models is the managed catalogue of AI models the UI presents as an admin CRUD
+-- table. Each row is one (kind, name) pair; exactly one row per kind may carry
+-- is_default = 1, and the default drives the embedding/chat/vision setting. It
+-- is flat like every other table here (no foreign keys, no joins).
+CREATE TABLE IF NOT EXISTS models (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL DEFAULT 'chat',
+  name       TEXT NOT NULL DEFAULT '',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS kv (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

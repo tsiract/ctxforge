@@ -277,6 +277,142 @@ func isVisionModel(lower string) bool {
 	return false
 }
 
+// ---- models (managed AI model catalogue, an admin CRUD table) ----
+
+// modelDefaultKeys maps each accepted kind to the setting key that its default
+// model backs, so the embedding/chat/OCR pipeline keeps reading one place.
+var modelDefaultKeys = map[string]string{
+	"embedding": "embeddingModel",
+	"chat":      "chatModel",
+	"vision":    "ocrModel",
+}
+
+// modelView is one row of the models table.
+type modelView struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	IsDefault bool   `json:"is_default"`
+	CreatedAt string `json:"created_at"`
+}
+
+func (s *Server) handleModelsList(w http.ResponseWriter, r *http.Request) {
+	models, err := s.store.ListModels()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]modelView, 0, len(models))
+	for _, m := range models {
+		out = append(out, modelView{ID: m.ID, Kind: m.Kind, Name: m.Name, IsDefault: m.IsDefault, CreatedAt: m.CreatedAt})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": out})
+}
+
+type modelPayload struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	IsDefault bool   `json:"is_default"`
+}
+
+// handleModelSave creates or updates a model row. A missing id is derived from
+// the kind and name so the UI can POST the same shape for create and edit.
+func (s *Server) handleModelSave(w http.ResponseWriter, r *http.Request) {
+	var body modelPayload
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid model"))
+		return
+	}
+	body.Kind = strings.ToLower(strings.TrimSpace(body.Kind))
+	body.Name = strings.TrimSpace(body.Name)
+	if _, ok := modelDefaultKeys[body.Kind]; !ok {
+		writeErr(w, http.StatusBadRequest, errors.New("kind must be embedding, chat or vision"))
+		return
+	}
+	if body.Name == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("model name is required"))
+		return
+	}
+	id := sanitizeID(body.ID)
+	if id == "" {
+		id = sanitizeID(body.Kind + "-" + body.Name)
+	}
+	if err := s.store.SaveModel(store.Model{ID: id, Kind: body.Kind, Name: body.Name, IsDefault: body.IsDefault}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.syncModelDefaults()
+	s.record("models.save", "save model", "done", body.Kind+":"+body.Name, "")
+	s.handleModelsList(w, r)
+}
+
+func (s *Server) handleModelDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	m, err := s.store.GetModel(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, errors.New("model not found"))
+		return
+	}
+	if err := s.store.DeleteModel(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.syncModelDefaults()
+	s.record("models.delete", "delete model", "done", m.Kind+":"+m.Name, "")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleModelDefault(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.store.SetModelDefault(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.syncModelDefaults()
+	s.record("models.default", "set default model", "done", id, "")
+	s.handleModelsList(w, r)
+}
+
+// syncModelDefaults copies each kind's default model name onto its setting key,
+// so the pipeline keeps reading the scalar settings as before.
+func (s *Server) syncModelDefaults() {
+	for kind, key := range modelDefaultKeys {
+		name := ""
+		if m, ok, err := s.store.DefaultModel(kind); err == nil && ok {
+			name = m.Name
+		}
+		_ = s.store.SetKV(key, name)
+	}
+}
+
+// seedModels seeds the catalogue from the effective settings once, the first run
+// after this feature existed, so the admin table reflects the current setup.
+func (s *Server) seedModels() {
+	if v, _ := s.store.GetKV("modelsSeeded", ""); v == "1" {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	seed := map[string]string{
+		"embedding": s.embeddingModel(),
+		"chat":      s.setting("chatModel", ""),
+		"vision":    s.ocrModel(),
+	}
+	for kind, name := range seed {
+		if name == "" {
+			continue
+		}
+		_ = s.store.SaveModel(store.Model{
+			ID:        sanitizeID(kind + "-" + name),
+			Kind:      kind,
+			Name:      name,
+			IsDefault: true,
+			CreatedAt: now,
+		})
+	}
+	_ = s.store.SetKV("modelsSeeded", "1")
+}
+
 // ---- analyze ----
 
 type analyzeRequest struct {

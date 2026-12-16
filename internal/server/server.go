@@ -117,6 +117,9 @@ func New(cfg Config) (*Server, error) {
 		dist:     dist,
 		sessions: map[string]time.Time{},
 	}
+	// Seed the managed-model table from the effective settings once, so the
+	// admin CRUD table reflects the current setup on first sight.
+	s.seedModels()
 	// The process-ledger runner drains queued UI jobs (prompt submissions)
 	// whose due time has elapsed; the rewrite scheduler drives the tickets a
 	// user moved to Todo. Both share the server context.
@@ -166,6 +169,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/integrations/confluence/import", s.protected(s.handleConfluenceImport))
 
 	mux.HandleFunc("GET /api/models", s.protected(s.handleModels))
+	mux.HandleFunc("GET /api/ai/models", s.protected(s.handleModelsList))
+	mux.HandleFunc("POST /api/ai/models", s.protected(s.handleModelSave))
+	mux.HandleFunc("DELETE /api/ai/models/{id}", s.protected(s.handleModelDelete))
+	mux.HandleFunc("POST /api/ai/models/{id}/default", s.protected(s.handleModelDefault))
 	mux.HandleFunc("GET /api/progress", s.protected(s.handleProgress))
 	mux.HandleFunc("GET /api/prompt", s.protected(s.handlePromptGet))
 	mux.HandleFunc("POST /api/prompt", s.protected(s.handlePromptPost))
