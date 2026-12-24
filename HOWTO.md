@@ -9,7 +9,7 @@ Context Forge has two parts.
 1. **The `ctxforge` command.** It installs a skill, launches an AI client, and extracts facts from a project.
 2. **The `ctxforge-analyze` skill.** It tells the AI client how to investigate a project and write documents that let another team rebuild the system without the source code.
 
-The skill works for any language and platform. It has one entry file, twenty-one references and thirty workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
+The skill works for any language and platform. It has one entry file, twenty-two references and thirty-one workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
 Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, inspecting a running Unity, Unreal, Godot or Qt app, finding duplicated and dead code, or building a legible admin or dashboard UI, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
@@ -57,7 +57,7 @@ The skill tells the AI to start with facts from the tool. This is what the AI ru
 | Command | Result |
 | --- | --- |
 | `ctxforge version` | Version string, for citation |
-| `ctxforge extract --output .ai-context/evidence/facts.json` | JSON facts: platforms, languages, manifests, dependency groups, topics, documents, config files |
+| `ctxforge extract --output .ai-context/evidence/facts.json` | JSON facts: platforms, languages, manifests, dependency groups, declared routes and tables, topics, documents, config files |
 | `ctxforge extract --tag laravel` | Same facts; exit code 1 and `No evidence for tag "laravel"` when absent |
 | `ctxforge extract --max-files 5000` | Bounded scan for very large trees; `totals.truncated` says the result is partial |
 | `ctxforge extract --format text` | A short human summary of the same facts: purpose, languages, platforms, counts |
@@ -585,7 +585,7 @@ The tool gives the same facts on all three systems. Detection of installed AI cl
 ## Example: TRAE on Windows, Laravel project
 
 1. Open the Laravel folder in TRAE.
-2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all forty-seven files.
+2. In a terminal, run `ctxforge init --agent trae`. This writes `.trae\skills\ctxforge-analyze\` with all fifty-four files.
 3. Run `ctxforge extract --tag laravel` to confirm the detection.
 4. Open the TRAE skill list, select `ctxforge-analyze`, and ask it to produce the rebuild package.
 5. Approve the `.ai-context/` output folder when TRAE asks.
@@ -635,7 +635,7 @@ missing feature is never mistaken for a bug.
 
 **Fact extraction**
 
-- `extract` reads file names, manifests, pinned versions and a bounded set of source files for declared endpoint patterns. It does not parse full source syntax or build a call graph, so a route is text evidence and does not prove the route is mounted or reachable.
+- `extract` reads file names, manifests, pinned versions and a bounded set of source files for declared endpoint and schema patterns. It does not parse full source syntax or build a call graph, so a route is text evidence and does not prove the route is mounted or reachable. For raw SQL DDL and Prisma models it also reads the declared table columns, types, keys and constraints from the statement text — but it never connects to a database, so a table, column or constraint is a declaration that may not match what is deployed.
 - Platform and framework detection uses markers and declared dependencies. An uncommon framework can be missed, and a declared framework is intent, not proof that the code uses it.
 - Search and pack are lexical: they match words, identifiers and paths, not meaning. A relevant file that uses different words ranks low.
 - There is no model-based semantic search. The concept lexicon only covers curated synonyms; real semantic matching needs a model, a download or an API, which this tool deliberately avoids **(out of scope)**.

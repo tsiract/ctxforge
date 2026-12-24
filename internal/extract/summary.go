@@ -23,6 +23,9 @@ func Summary(f Facts) string {
 	fmt.Fprintf(&b, "topics: %s\n", joinTopics(f.Topics))
 	fmt.Fprintf(&b, "manifests: %d, dependency groups: %d, resolved versions: %d\n", len(f.Manifests), len(f.Dependencies), len(f.Versions))
 	fmt.Fprintf(&b, "workspaces: %d, routes: %d, tables: %d\n", len(f.Workspaces), len(f.Routes), len(f.Tables))
+	if cols, cons := schemaDetail(f.Tables); cols > 0 || cons > 0 {
+		fmt.Fprintf(&b, "declared schema: %d columns, %d constraints\n", cols, cons)
+	}
 	fmt.Fprintf(&b, "documents: %d, config files: %d, external tools: %d\n", len(f.Documents), len(f.ConfigFiles), len(f.ExternalTools))
 	fmt.Fprintf(&b, "files scanned: %d, bytes: %d", f.Totals.Files, f.Totals.Bytes)
 	if f.Totals.Truncated {
@@ -204,6 +207,15 @@ func tableLabels(items []Table) []string {
 		out = append(out, t.Name)
 	}
 	return out
+}
+
+// schemaDetail totals the declared columns and constraints across tables.
+func schemaDetail(items []Table) (columns, constraints int) {
+	for _, t := range items {
+		columns += len(t.Columns)
+		constraints += len(t.Constraints)
+	}
+	return columns, constraints
 }
 
 func topicLabels(items []Topic) []string {
