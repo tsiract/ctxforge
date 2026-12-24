@@ -61,7 +61,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 `purpose` is an inference about the project shape, with `kind`, `confidence` and `reasons`. Kinds include `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `cli-tool`, `library`, `monorepo`, `infrastructure`, `multi-platform`, `documentation-only`, `binary-artifact` (only compiled or packaged artifacts were found, so the rebuild is a disassembly/metadata/runtime reverse) and `unknown`. It is a hypothesis. Test it and correct it in `product-overview.md`; never cite it as a fact.
 
-`topics` gives file-name signals only. It tells you where to look, nothing more. `documents` and `config_files` are candidate reading lists. `external_tools_evidence` lists design, tracker and wiki reference files such as a design file or a tracker configuration; the tool does not read their content. `totals.truncated` means the scan stopped at `--max-files`; state that the result is partial.
+`topics` gives file-name signals only. It tells you where to look, nothing more. `documents` and `config_files` are candidate reading lists. `external_tools_evidence` lists design, tracker and wiki reference files such as a design file or a tracker configuration; the tool does not read their content. `totals.truncated` means the scan stopped at `--max-files`; state that the result is partial. `documents` counts every recognised text file, so an in-tree documentation site can dominate it — read those as documented claims, not behavior. The `git` facts are bounded by `git.max_files` and `git.max_commits`, and `git.truncated` true means older history was not walked; state the history is partial instead of citing it as complete.
 
 ## Rules for citing tool output
 

@@ -2,7 +2,7 @@
 
 Use this when a reconstruction is nearly done, or when a rebuild is about to start from the documents alone, to find what the analysis missed before the source is gone. The facts tool cannot see behavior, so completeness is proven by reading, not by the extract.
 
-1. Build the **unit list from the source tree** — packages, modules, handlers, workers, schedulers — not from the documents.
+1. Build the **unit list from the filtered first-party tree** — packages, modules, handlers, workers, schedulers — not from the documents. Exclude generated, vendored and build output and the in-tree documentation site, and record what you excluded and why.
 2. Build the **document list from `.ai-context/reconstruction/index.md`** and its wiring.
 3. Map units to documents. Mark every unit with **no document and no open question** as a silent gap.
 4. For each silent gap, either write the document or record an open question that names the file which would answer it. Prefer the question when evidence is missing; never invent a document to fill a template.
