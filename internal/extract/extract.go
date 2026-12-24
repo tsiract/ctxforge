@@ -34,6 +34,7 @@ type Facts struct {
 	Versions       []Version           `json:"versions"`
 	Workspaces     []Workspace         `json:"workspaces"`
 	Routes         []Route             `json:"routes"`
+	Tables         []Table             `json:"tables"`
 	Git            *githistory.History `json:"git,omitempty"`
 	Topics         []Topic             `json:"topics"`
 	Documents      []string            `json:"documents"`
@@ -124,13 +125,15 @@ func Extract(root string, opts Options) (Facts, error) {
 		Versions:       []Version{},
 		Workspaces:     []Workspace{},
 		Routes:         []Route{},
+		Tables:         []Table{},
 		Topics:         []Topic{},
 		Documents:      []string{},
 		ConfigFiles:    []string{},
 		ExternalTools:  []string{},
 		Limitations: []string{
-			"File names, extension labels and manifest text; source is not compiled or executed and is read only for declared endpoint patterns.",
+			"File names, extension labels and manifest text; source is not compiled or executed and is read only for declared endpoint and schema patterns.",
 			"Routes are read by common framework patterns from a bounded set of source files; they are text evidence and do not prove the route is mounted, reachable or still used.",
+			"Tables are read by common DDL, migration and ORM patterns from a bounded set of source files; they record the declared name only and do not prove the table exists, or that its columns, types and constraints match.",
 			"Platform detection means evidence was found; it does not prove the product runs, is current or is complete.",
 			"Dependency groups are top-level keys of the named manifest; lockfiles and transitive resolution are not inspected.",
 			"Resolved versions come from lockfiles and pinned requirements only. They record what those files state, not what is installed, and the dependency graph and hashes are not resolved.",
@@ -228,6 +231,7 @@ func Extract(root string, opts Options) (Facts, error) {
 	f.Frameworks = deps.list()
 	f.Workspaces = detectWorkspaces(root, paths, f.Manifests)
 	f.Routes = extractRoutes(root, paths)
+	f.Tables = extractTables(root, paths)
 	if gh, err := githistory.Read(root, githistory.Options{MaxCommits: 1000, MaxFiles: 2000}); err == nil && gh.Available {
 		f.Git = gh
 	}

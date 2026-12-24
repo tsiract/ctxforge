@@ -22,7 +22,7 @@ func Summary(f Facts) string {
 	fmt.Fprintf(&b, "frameworks: %s\n", joinFrameworks(f.Frameworks))
 	fmt.Fprintf(&b, "topics: %s\n", joinTopics(f.Topics))
 	fmt.Fprintf(&b, "manifests: %d, dependency groups: %d, resolved versions: %d\n", len(f.Manifests), len(f.Dependencies), len(f.Versions))
-	fmt.Fprintf(&b, "workspaces: %d, routes: %d\n", len(f.Workspaces), len(f.Routes))
+	fmt.Fprintf(&b, "workspaces: %d, routes: %d, tables: %d\n", len(f.Workspaces), len(f.Routes), len(f.Tables))
 	fmt.Fprintf(&b, "documents: %d, config files: %d, external tools: %d\n", len(f.Documents), len(f.ConfigFiles), len(f.ExternalTools))
 	fmt.Fprintf(&b, "files scanned: %d, bytes: %d", f.Totals.Files, f.Totals.Bytes)
 	if f.Totals.Truncated {
@@ -107,6 +107,7 @@ func Compare(prev, curr Facts) Diff {
 	add("versions", versionLabels(prev.Versions), versionLabels(curr.Versions))
 	add("workspaces", workspaceLabels(prev.Workspaces), workspaceLabels(curr.Workspaces))
 	add("routes", routeLabels(prev.Routes), routeLabels(curr.Routes))
+	add("tables", tableLabels(prev.Tables), tableLabels(curr.Tables))
 	add("topics", topicLabels(prev.Topics), topicLabels(curr.Topics))
 	add("documents", prev.Documents, curr.Documents)
 	add("config_files", prev.ConfigFiles, curr.ConfigFiles)
@@ -193,6 +194,14 @@ func routeLabels(items []Route) []string {
 	out := make([]string, 0, len(items))
 	for _, r := range items {
 		out = append(out, strings.TrimSpace(r.Method+" "+r.Path))
+	}
+	return out
+}
+
+func tableLabels(items []Table) []string {
+	out := make([]string, 0, len(items))
+	for _, t := range items {
+		out = append(out, t.Name)
 	}
 	return out
 }

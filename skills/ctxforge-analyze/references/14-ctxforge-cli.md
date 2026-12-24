@@ -1,6 +1,6 @@
 # Use the Context Forge CLI
 
-The `ctxforge` binary gives you **facts**, not conclusions. It reads file names, small text files, dependency manifests and a bounded set of source files for declared endpoint patterns. It never compiles or executes project code. Use its output as evidence. Do not treat its output as the analysis result.
+The `ctxforge` binary gives you **facts**, not conclusions. It reads file names, small text files, dependency manifests and a bounded set of source files for declared endpoint and schema patterns. It never compiles or executes project code. Use its output as evidence. Do not treat its output as the analysis result.
 
 At startup, find which Context Forge command is available:
 
@@ -14,7 +14,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 | Command | What it gives you | When to use it |
 | --- | --- | --- |
-| `ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]` | Language-neutral facts: detected platforms, languages, manifests, dependency groups, topic signals, documents, config files, totals | First. This is the starting inventory for any language or platform. |
+| `ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [DIRECTORY]` | Language-neutral facts: detected platforms, languages, manifests, dependency groups, declared routes and tables, topic signals, documents, config files, totals | First. This is the starting inventory for any language or platform. |
 | `ctxforge extract --tag laravel --tag` (repeat `--tag` with commas) | Exit code 1 when a tag has no evidence | To test one expectation, for example "is this really a Laravel app?" |
 | `ctxforge search --query TEXT [--limit N] [--no-cache]` | Ranked file paths with a lexical similarity score and cache statistics | To find where a behavior, entity or message lives when you do not know the code. |
 | `ctxforge pack [--budget N] [--query TEXT] [--output FILE]` | One Markdown document with selected files, a reason per file and a list of files left out | To start reading a large repository inside a token budget. |
@@ -61,7 +61,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 `purpose` is an inference about the project shape, with `kind`, `confidence` and `reasons`. Kinds include `web-application`, `mobile-app`, `desktop-app`, `game`, `system`, `cli-tool`, `library`, `monorepo`, `infrastructure`, `multi-platform`, `documentation-only`, `binary-artifact` (only compiled or packaged artifacts were found, so the rebuild is a disassembly/metadata/runtime reverse) and `unknown`. It is a hypothesis. Test it and correct it in `product-overview.md`; never cite it as a fact.
 
-`topics` gives file-name signals only. It tells you where to look, nothing more. `documents` and `config_files` are candidate reading lists. `external_tools_evidence` lists design, tracker and wiki reference files such as a design file or a tracker configuration; the tool does not read their content. `totals.truncated` means the scan stopped at `--max-files`; state that the result is partial. `documents` counts every recognised text file, so an in-tree documentation site can dominate it — read those as documented claims, not behavior. The `git` facts are bounded by `git.max_files` and `git.max_commits`, and `git.truncated` true means older history was not walked; state the history is partial instead of citing it as complete.
+`topics` gives file-name signals only. It tells you where to look, nothing more. `routes` and `tables` are declared endpoints and database tables (or mapped models) read by common framework patterns from a bounded set of source files; each names its file and line. They are text evidence: a route is not proof that it is mounted or reachable, and a table is not proof that it exists in a running database or that its columns, types and constraints match. `documents` and `config_files` are candidate reading lists. `external_tools_evidence` lists design, tracker and wiki reference files such as a design file or a tracker configuration; the tool does not read their content. `totals.truncated` means the scan stopped at `--max-files`; state that the result is partial. `documents` counts every recognised text file, so an in-tree documentation site can dominate it — read those as documented claims, not behavior. The `git` facts are bounded by `git.max_files` and `git.max_commits`, and `git.truncated` true means older history was not walked; state the history is partial instead of citing it as complete.
 
 ## Rules for citing tool output
 
@@ -74,7 +74,7 @@ Ask the user before you run any command if it reads a path outside the approved 
 
 ## Limits you must state
 
-- The extract reads a bounded set of source files for declared endpoint patterns and can list some routes, but it does not read full source syntax. It cannot find rules, permissions, data meaning or reachability; treat a route as text evidence, not proof that it is mounted.
+- The extract reads a bounded set of source files for declared endpoint and schema patterns and can list some routes and tables, but it does not read full source syntax. It cannot find rules, permissions, data meaning or reachability; treat a route as text evidence, not proof that it is mounted, and a table as a declared name only, not a resolved schema.
 - A framework, tool or service declared in a manifest is intent. The extract does not prove it is imported, configured, deployed or correct. Read the import sites and the configuration before you write a capability.
 - Design files, tickets and wiki pages are documented claims. Their content is outside the extract and outside the repository; ask before any external access.
 - `require`/`dependencies` groups give declared names only. Supported lockfiles are read for pinned versions, but resolution is bounded and transitive dependencies are best-effort.
