@@ -1,7 +1,8 @@
 // Package setup performs the project preparation that `ctxforge init` and
 // `ctxforge setup` run: it installs the analysis skill for a tool, scaffolds the
 // shared configuration, creates the local state directory, installs the
-// integration templates and the subagent roles, and records the setup.
+// integration templates and the subagent roles, records the setup, and refreshes
+// the local memory of what ctxforge observed about the project.
 //
 // The CLI and the local server both call this package, so a project initialized
 // from the terminal and one initialized from the UI end up identical. The
@@ -44,6 +45,7 @@ type Result struct {
 	IntegrationPaths []string `json:"integrationPaths"`
 	Subagents        int      `json:"subagents"`
 	SubagentTarget   string   `json:"subagentTarget"`
+	MemoryPath       string   `json:"memoryPath"`
 	Updated          string   `json:"updated"`
 }
 
@@ -115,6 +117,11 @@ func Run(root string, a agent.Adapter, version string) (Result, error) {
 	}
 	if err := Save(root, rec); err != nil {
 		return res, err
+	}
+	// Memory is an auxiliary observation log, not configuration, so a refresh
+	// that fails never fails the setup; the previous record is simply left.
+	if _, err := RecordMemory(root, version, nil); err == nil {
+		res.MemoryPath = filepath.ToSlash(MemoryPath(root))
 	}
 	res.Updated = rec.Updated
 	return res, nil
