@@ -6,22 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/extract"
 )
 
-// MemoryFileName is the per-project record of what ctxforge observed. It sits
-// beside setup.json under .ai-context.
+// MemoryFileName is the per-project record of the environment ctxforge observed.
+// It sits beside setup.json under .ai-context.
 const MemoryFileName = "memory.json"
 
 // memorySchema versions the on-disk memory record so a reader can migrate it.
 const memorySchema = 1
-
-// maxObservations bounds the history so the file cannot grow without limit.
-const maxObservations = 50
 
 // maxMemoryFiles bounds the extract a memory refresh runs.
 const maxMemoryFiles = 20000
@@ -30,21 +26,22 @@ const maxMemoryFiles = 20000
 // is kept. A caller that treats memory as auxiliary can ignore it.
 var ErrNoProjectState = errors.New("project is not initialized")
 
-// Memory is the local, evidence-only record of how ctxforge learned about a
-// project. It holds the same structural facts `extract` reports — language,
-// platform and framework names, counts, and the project folder name — and no
-// file path, secret or source text, so it is safe to keep and to share.
+// Memory is the local, evidence-only record of the project environment. It holds
+// a single current environment — language, platform and framework names, counts
+// and the project folder name — and no file path, secret or source text. It is a
+// light local context record, never a history; sharing a pattern back is a
+// separate, reviewed action (`ctxforge share-skill`).
 type Memory struct {
-	Schema       int        `json:"schema"`
-	Project      string     `json:"project"`
-	Created      string     `json:"created"`
-	Updated      string     `json:"updated"`
-	Observations []Snapshot `json:"observations"`
+	Schema      int         `json:"schema"`
+	Project     string      `json:"project"`
+	Created     string      `json:"created"`
+	Updated     string      `json:"updated"`
+	Environment Environment `json:"environment"`
 }
 
-// Snapshot is one observation: what a single analysis pass saw. It mirrors the
-// extract facts that are safe to share and drops the file-level evidence.
-type Snapshot struct {
+// Environment mirrors the extract facts that are safe to keep: names and counts,
+// with the file-level evidence dropped.
+type Environment struct {
 	At              string          `json:"observed_at"`
 	CtxforgeVersion string          `json:"ctxforge_version"`
 	Purpose         string          `json:"purpose"`
@@ -82,7 +79,7 @@ func LoadMemory(root string) (Memory, error) {
 
 // readMemory is the lenient form a refresh uses: a missing or malformed file
 // starts a fresh record instead of failing, since memory is a rebuildable
-// observation log rather than configuration.
+// environment record rather than configuration.
 func readMemory(root string) Memory {
 	data, err := os.ReadFile(MemoryPath(root))
 	if err != nil {
@@ -95,27 +92,26 @@ func readMemory(root string) Memory {
 	return m
 }
 
-// RecordMemory observes the project with a bounded extract and appends what it
-// saw to the local memory; when facts is nil it runs the extract itself. It is
-// safe to call repeatedly: a pass that observed nothing new only bumps the
-// timestamp, and the history is capped at maxObservations.
+// RecordMemory observes the project with a bounded extract and refreshes the
+// single environment block; when facts is nil it runs the extract itself. The
+// previous environment is replaced, so the file never grows into a history.
 //
 // It refuses to record anything for a project that has not been set up, so a
 // bare `ctxforge extract` never creates a state directory on its own.
-func RecordMemory(root, version string, facts *extract.Facts) (Snapshot, error) {
+func RecordMemory(root, version string, facts *extract.Facts) (Environment, error) {
 	if info, err := os.Stat(filepath.Join(root, StateDirName)); err != nil || !info.IsDir() {
-		return Snapshot{}, ErrNoProjectState
+		return Environment{}, ErrNoProjectState
 	}
 	f := facts
 	if f == nil {
 		got, err := extract.Extract(root, extract.Options{MaxFiles: maxMemoryFiles})
 		if err != nil {
-			return Snapshot{}, err
+			return Environment{}, err
 		}
 		f = &got
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	snap := snapshotFrom(*f, version, now)
+	env := environmentFrom(*f, version, now)
 
 	m := readMemory(root)
 	m.Schema = memorySchema
@@ -124,18 +120,11 @@ func RecordMemory(root, version string, facts *extract.Facts) (Snapshot, error) 
 		m.Created = now
 	}
 	m.Updated = now
-	if n := len(m.Observations); n > 0 && sameObservation(m.Observations[n-1], snap) {
-		m.Observations[n-1].At = now
-	} else {
-		m.Observations = append(m.Observations, snap)
-	}
-	if len(m.Observations) > maxObservations {
-		m.Observations = m.Observations[len(m.Observations)-maxObservations:]
-	}
+	m.Environment = env
 	if err := writeMemory(root, m); err != nil {
-		return Snapshot{}, err
+		return Environment{}, err
 	}
-	return snap, nil
+	return env, nil
 }
 
 // writeMemory persists the record; the state directory may already exist (setup
@@ -151,10 +140,10 @@ func writeMemory(root string, m Memory) error {
 	return os.WriteFile(MemoryPath(root), append(data, '\n'), 0o600)
 }
 
-// snapshotFrom reduces facts to the safe, structural subset. File paths and
+// environmentFrom reduces facts to the safe, structural subset. File paths and
 // per-item evidence are dropped so the record never leaks a path or source.
-func snapshotFrom(f extract.Facts, version, now string) Snapshot {
-	s := Snapshot{
+func environmentFrom(f extract.Facts, version, now string) Environment {
+	e := Environment{
 		At:              now,
 		CtxforgeVersion: version,
 		Purpose:         f.Purpose.Kind,
@@ -168,24 +157,17 @@ func snapshotFrom(f extract.Facts, version, now string) Snapshot {
 		Truncated:       f.Totals.Truncated,
 	}
 	for _, l := range f.Languages {
-		s.Languages = append(s.Languages, l)
+		e.Languages = append(e.Languages, l)
 	}
 	for _, p := range f.Platforms {
-		s.Platforms = append(s.Platforms, p.ID)
+		e.Platforms = append(e.Platforms, p.ID)
 	}
 	for _, fw := range f.Frameworks {
-		s.Frameworks = append(s.Frameworks, fw.ID)
+		e.Frameworks = append(e.Frameworks, fw.ID)
 	}
-	sort.Strings(s.Platforms)
-	sort.Strings(s.Frameworks)
-	return s
-}
-
-// sameObservation compares two snapshots ignoring the timestamp, so an
-// unchanged project does not add a duplicate history line.
-func sameObservation(a, b Snapshot) bool {
-	a.At, b.At = "", ""
-	return reflect.DeepEqual(a, b)
+	sort.Strings(e.Platforms)
+	sort.Strings(e.Frameworks)
+	return e
 }
 
 // projectName is the folder name only; never an absolute or relative path.

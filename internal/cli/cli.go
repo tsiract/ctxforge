@@ -68,7 +68,7 @@ Usage:
   ctxforge questions list|show|add|answer ... [DIRECTORY]
   ctxforge rewrite catalog|suggest|board|plan|add|move|handoff|state|remove ... [DIRECTORY]
   ctxforge extract [--output FILE] [--max-files N] [--tag NAME] [--format json|text] [--diff FILE] [--no-memory] [DIRECTORY]
-  ctxforge share-memory [--repo OWNER/REPO] [--format text|url|json] [DIRECTORY]
+  ctxforge share-skill [--repo OWNER/REPO] [--format text|url|json] [--submit] [DIRECTORY]
   ctxforge history [--format json|text] [--max-commits N] [DIRECTORY]
   ctxforge search --query TEXT [--limit N] [--cache FILE] [--git] [DIRECTORY]
   ctxforge pack [--output FILE] [--budget N] [--query TEXT] [DIRECTORY]
@@ -91,8 +91,9 @@ Questions stores the analysis's clarifications under .ai-context/questions/; the
 analysis raises them and the user answers them (CLI and the tooling UI share the
 same files). Extract reports language-neutral project facts as JSON for the skill to cite.
 Setup and Extract also keep a small, path-free memory of what ctxforge observed
-under .ai-context/memory.json; Share-memory turns it into a prefilled GitHub
-issue so a missing pattern can be contributed back (you review it first).
+under .ai-context/memory.json. Share-skill reads a redacted, generalized finding
+from stdin (it is never stored on disk) and turns it into a prefilled GitHub
+issue labeled skill-sharing so a missing pattern can be contributed back.
 Rewrite plans a migration to an optimized stack: it only offers upgrades over
 the detected stack and never proposes a downgrade. It records a Kanban board
 under .ai-context/rewrite/ and rewrites no code. Handing a card off to an AI
@@ -170,8 +171,8 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 		return rewriteCommand(args[1:], out, errOut)
 	case "extract":
 		return extract(args[1:], out, errOut)
-	case "share-memory":
-		return shareMemoryCommand(args[1:], out, errOut)
+	case "share-skill":
+		return shareSkillCommand(args[1:], in, out, errOut)
 	case "history":
 		return history(args[1:], out, errOut)
 	case "search":
@@ -774,7 +775,7 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 	}
 	fmt.Fprintf(out, "Local state: %s\n", res.StateDir)
 	if res.MemoryPath != "" {
-		fmt.Fprintf(out, "Memory: %s (share it with `ctxforge share-memory`)\n", res.MemoryPath)
+		fmt.Fprintf(out, "Memory: %s (contribute findings back with `ctxforge share-skill`)\n", res.MemoryPath)
 	}
 	if len(res.IntegrationPaths) > 0 {
 		for _, p := range res.IntegrationPaths {
