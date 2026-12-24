@@ -189,6 +189,43 @@ func TestUpdateManagedRewritesStaleOwnership(t *testing.T) {
 	}
 }
 
+// A managed install that a newer bundle has not yet reached — the files on disk
+// match the manifest, but both differ from the embedded bundle — must update
+// rather than refuse, while a post-install edit still blocks it.
+func TestUpdateManagedAcceptsAdvancedBundle(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("codex")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readManifest(root, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(SkillPath(root, a))
+	ref := filepath.Join(dir, "references", "01-investigation-and-evidence.md")
+	// Simulate a newer bundle: change the file and its recorded hash together so
+	// the install stays internally consistent while trailing the embedded one.
+	body := []byte("newer bundle content\n")
+	if err := os.WriteFile(ref, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.Files["references/01-investigation-and-evidence.md"] = hashBytes(body)
+	if err := writeManifest(root, a, m); err != nil {
+		t.Fatal(err)
+	}
+	status, err := UpdateManaged(root, a, "project")
+	if err != nil || status != "updated" {
+		t.Fatalf("UpdateManaged = %q, %v", status, err)
+	}
+	if err := ValidateManaged(root, a, "project"); err != nil {
+		t.Fatalf("updated install should validate: %v", err)
+	}
+	if got, _ := os.ReadFile(ref); string(got) == string(body) {
+		t.Fatal("update did not restore the bundled file")
+	}
+}
+
 func TestManagedScopeAndManifestErrors(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Find("cursor")

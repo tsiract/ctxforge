@@ -91,6 +91,35 @@ func writeManifest(root string, a Adapter, m Manifest) error {
 	return os.WriteFile(manifestPath(root, a), data, 0o600)
 }
 
+// verifyManifestFiles reports whether every file the manifest records is still
+// present and unedited. It compares against the recorded hashes, not the
+// embedded bundle, so an install that a newer bundle has not yet reached stays
+// updatable while any post-install local edit still blocks the update.
+func verifyManifestFiles(root string, a Adapter, m Manifest) error {
+	dir := skillDir(root, a)
+	for name, expected := range m.Files {
+		path, err := safeJoin(dir, name)
+		if err != nil {
+			return err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return fmt.Errorf("skill file missing or inaccessible: %s", path)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("refusing non-regular file: %s", path)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if hashBytes(data) != expected {
+			return fmt.Errorf("local changes in %s; preserve and review before update", path)
+		}
+	}
+	return nil
+}
+
 // UninstallManaged removes only files recorded in the manifest and only when
 // they still match their recorded hash. Edited or untracked files are preserved.
 func UninstallManaged(root string, a Adapter, scope string) (string, error) {
@@ -223,7 +252,7 @@ func UpdateManaged(root string, a Adapter, scope string) (string, error) {
 	if m.Scope != scope {
 		return "", fmt.Errorf("manifest scope %q does not match %q", m.Scope, scope)
 	}
-	if err = Verify(root, a); err != nil {
+	if err = verifyManifestFiles(root, a, m); err != nil {
 		return "", fmt.Errorf("local changes present; repair or review before update: %w", err)
 	}
 	hashes, err := bundleHashes()
