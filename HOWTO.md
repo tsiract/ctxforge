@@ -9,7 +9,7 @@ Context Forge has two parts.
 1. **The `ctxforge` command.** It installs a skill, launches an AI client, and extracts facts from a project.
 2. **The `ctxforge-analyze` skill.** It tells the AI client how to investigate a project and write documents that let another team rebuild the system without the source code.
 
-The skill works for any language and platform. It has one entry file, twenty references and twenty-eight workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
+The skill works for any language and platform. It has one entry file, twenty-one references and thirty workflows. One shape workflow matches each detected platform. Use `unfamiliar-codebase-orientation` when nobody on the team knows the code.
 
 Context Forge ships **one** skill (this one). For reverse-engineering a source-less artifact, porting an app to Rust, reading a Figma design, reading a live Jira, Confluence or GitHub project, inspecting a running Unity, Unreal, Godot or Qt app, finding duplicated and dead code, or building a legible admin or dashboard UI, it recommends a **third-party skill or MCP server** you install and authorize, rather than reimplementing it. `ctxforge skills` lists those options and detects which fit your project.
 
