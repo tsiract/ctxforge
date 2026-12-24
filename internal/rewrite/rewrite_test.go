@@ -14,6 +14,48 @@ func goBackend() extract.Facts {
 	return extract.Facts{Languages: []extract.Count{{Name: "Go", Count: 12}}}
 }
 
+// A Node.js backend that happens to contain a stray Python file must still be
+// reported as a Node.js server: the concrete backend signal wins over the bare
+// language name, so the detected stack is not masked by one unrelated file.
+func TestDetectedStackPrefersSpecificSignal(t *testing.T) {
+	facts := extract.Facts{
+		Languages: []extract.Count{
+			{Name: "JavaScript", Count: 40},
+			{Name: "TypeScript", Count: 6},
+			{Name: "Python", Count: 1},
+		},
+		Platforms: []extract.Platform{{ID: "nodejs-backend", Name: "Node.js backend", Kind: "backend"}},
+	}
+	s := Suggest(facts)
+	var backend *Source
+	for i := range s.Source {
+		if s.Source[i].Area == "backend" {
+			backend = &s.Source[i]
+		}
+	}
+	if backend == nil {
+		t.Fatalf("a backend stack should be detected; source=%v", s.Source)
+	}
+	if backend.Stack != "Node.js server" {
+		t.Fatalf("expected the Node.js backend signal to name the stack; got %q", backend.Stack)
+	}
+}
+
+// A project that is genuinely only Python still reports Python as its backend.
+func TestDetectedStackFallsBackToLanguage(t *testing.T) {
+	facts := extract.Facts{Languages: []extract.Count{{Name: "Python", Count: 20}}}
+	s := Suggest(facts)
+	var backend *Source
+	for i := range s.Source {
+		if s.Source[i].Area == "backend" {
+			backend = &s.Source[i]
+		}
+	}
+	if backend == nil || backend.Stack != "Python" {
+		t.Fatalf("a pure Python project should report Python; got %+v", backend)
+	}
+}
+
 func offerIDs(s Suggestion) map[string]bool {
 	set := map[string]bool{}
 	for _, o := range s.Offers {
@@ -66,6 +108,54 @@ func TestSuggestNeverDowngrades(t *testing.T) {
 		if o.Target.ID == "svelte-vite" && o.Upgrade {
 			t.Fatalf("an absent-area offer must not be marked as an upgrade")
 		}
+	}
+}
+
+// The recommendation leads with the single best-fit upgrade for a detected
+// area, derived from the analysis, instead of dumping every target.
+func TestRecommendPicksBestUpgrade(t *testing.T) {
+	s := Suggest(goBackend())
+	rec := s.Recommendation
+	if rec.Verdict != "rewrite" {
+		t.Fatalf("a Go project has a genuine upgrade; verdict=%q", rec.Verdict)
+	}
+	if rec.Target == nil || rec.Target.ID != "rust" {
+		t.Fatalf("the best upgrade over Go is Rust; target=%+v", rec.Target)
+	}
+	if rec.Area != "backend" || rec.From != "Go" {
+		t.Fatalf("the recommendation must cite the detected stack; area=%q from=%q", rec.Area, rec.From)
+	}
+	for _, a := range rec.Alternatives {
+		if a.Target.ID == "rust" {
+			t.Fatalf("the chosen target must not also appear as an alternative")
+		}
+	}
+}
+
+// A project already on the most optimized stack is told to improve in place,
+// never to rewrite.
+func TestRecommendImprovesWhenAlreadyOptimal(t *testing.T) {
+	s := Suggest(extract.Facts{Languages: []extract.Count{{Name: "Svelte", Count: 9}}})
+	rec := s.Recommendation
+	if rec.Verdict != "improvement" {
+		t.Fatalf("a Svelte front end is already top tier; verdict=%q", rec.Verdict)
+	}
+	if rec.Target != nil {
+		t.Fatalf("an improvement verdict must not name a rewrite target; target=%+v", rec.Target)
+	}
+	if len(rec.Improvements) == 0 {
+		t.Fatalf("an improvement verdict must list at least one improvement")
+	}
+}
+
+// With no recognizable stack the brain declines rather than guessing.
+func TestRecommendUnknownWithoutSignal(t *testing.T) {
+	rec := Suggest(extract.Facts{}).Recommendation
+	if rec.Verdict != "unknown" {
+		t.Fatalf("an empty project has nothing to recommend; verdict=%q", rec.Verdict)
+	}
+	if rec.Target != nil {
+		t.Fatalf("an unknown verdict must not name a target; target=%+v", rec.Target)
 	}
 }
 

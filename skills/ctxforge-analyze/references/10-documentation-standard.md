@@ -38,6 +38,7 @@ Use the same order in every reconstruction document so readers can scan:
 - **Operations documents** (`cicd-and-release`, `deployment-architecture`, `operational-requirements`, `failure-behavior`, `non-functional-requirements`): separate three columns of truth in the text: what is configured, what is documented, and what is verified to run.
 - **Decision documents** (`known-deviations`, `target-architecture`, and any `ADR-*`): use context, forces, decision, status, consequences, and what happens to compatibility.
 - **`product-overview.md`** is the entry point. It states the purpose, actors, capability map, system context, quality goals and the reading order of the other files.
+- **A catalog entry may expand.** When one subject outgrows a single readable document, the top-level file stays as its entry point and concise index, and the subject splits into sibling numbered sub-documents under a folder named after the entry, `{name}/{N}-{title}.md` (zero-padded, stable numbering; lowercase kebab-case titles). The top-level file owns the index: a short summary and a link to every sub-document with its stable IDs and status. A sub-document inherits this standard's structure, voice, stable IDs and evidence rules unchanged. See `09-document-catalog.md`.
 
 ## 4. Diagrams
 

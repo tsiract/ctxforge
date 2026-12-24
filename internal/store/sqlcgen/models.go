@@ -18,14 +18,16 @@ type Chunk struct {
 }
 
 type Document struct {
-	ID         string `json:"id"`
-	Source     string `json:"source"`
-	Type       string `json:"type"`
-	ScopeID    string `json:"scope_id"`
-	ScopeRoles string `json:"scope_roles"`
-	Chunks     int64  `json:"chunks"`
-	CreatedAt  string `json:"created_at"`
-	Metadata   string `json:"metadata"`
+	ID           string `json:"id"`
+	Source       string `json:"source"`
+	Type         string `json:"type"`
+	ScopeID      string `json:"scope_id"`
+	ScopeRoles   string `json:"scope_roles"`
+	Chunks       int64  `json:"chunks"`
+	CreatedAt    string `json:"created_at"`
+	Metadata     string `json:"metadata"`
+	VectorStatus string `json:"vector_status"`
+	VectorAt     string `json:"vector_at"`
 }
 
 type Event struct {

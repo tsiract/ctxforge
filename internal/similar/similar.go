@@ -289,6 +289,11 @@ func counts(data []byte) []Term {
 	return terms
 }
 
+// Tokenize splits text into lowercase search tokens, splitting camelCase and
+// snake_case identifiers. It is exported so the chunk-level BM25 index in the
+// retrieval package shares exactly the same identifier handling.
+func Tokenize(text string) []string { return tokenize([]byte(text)) }
+
 // tokenize lowercases text, splits on non-alphanumerics and splits camelCase
 // and snake_case identifiers, which helps for source files.
 func tokenize(data []byte) []string {

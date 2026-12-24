@@ -161,18 +161,18 @@ func TestTrailingSegment(t *testing.T) {
 	}
 }
 
-// ---- Ollama client (httptest stubs) ----------------------------------------
+// ---- LLM client (httptest stubs) -------------------------------------------
 
-func TestNewOllamaClientNormalizesURL(t *testing.T) {
-	if got := NewOllamaClient("http://host:1/").BaseURL; got != "http://host:1" {
+func TestNewLLMClientNormalizesURL(t *testing.T) {
+	if got := NewLLMClient("http://host:1/").BaseURL; got != "http://host:1" {
 		t.Fatalf("trailing slash not trimmed: %q", got)
 	}
-	if got := NewOllamaClient("").BaseURL; got != "http://localhost:11434" {
+	if got := NewLLMClient("").BaseURL; got != "http://localhost:11434" {
 		t.Fatalf("empty URL did not default: %q", got)
 	}
 }
 
-func TestOllamaEmbed(t *testing.T) {
+func TestLLMEmbed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/embeddings" {
 			http.NotFound(w, r)
@@ -182,7 +182,7 @@ func TestOllamaEmbed(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewOllamaClient(srv.URL)
+	c := NewLLMClient(srv.URL)
 	vec, err := c.Embed(context.Background(), "m", "hi")
 	if err != nil {
 		t.Fatalf("embed: %v", err)
@@ -192,24 +192,24 @@ func TestOllamaEmbed(t *testing.T) {
 	}
 }
 
-func TestOllamaEmbedUsesDefaultClientWhenNil(t *testing.T) {
+func TestLLMEmbedUsesDefaultClientWhenNil(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"embedding": []float32{1}})
 	}))
 	defer srv.Close()
 
-	c := &OllamaClient{BaseURL: srv.URL} // HTTPClient is nil
+	c := &LLMClient{BaseURL: srv.URL} // HTTPClient is nil
 	if _, err := c.Embed(context.Background(), "m", "hi"); err != nil {
 		t.Fatalf("embed with nil HTTPClient: %v", err)
 	}
 }
 
-func TestOllamaEmbedErrors(t *testing.T) {
+func TestLLMEmbedErrors(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer bad.Close()
-	if _, err := NewOllamaClient(bad.URL).Embed(context.Background(), "m", "x"); err == nil {
+	if _, err := NewLLMClient(bad.URL).Embed(context.Background(), "m", "x"); err == nil {
 		t.Fatal("expected error on non-200 status")
 	}
 
@@ -217,18 +217,18 @@ func TestOllamaEmbedErrors(t *testing.T) {
 		_, _ = w.Write([]byte("not json"))
 	}))
 	defer broken.Close()
-	if _, err := NewOllamaClient(broken.URL).Embed(context.Background(), "m", "x"); err == nil {
+	if _, err := NewLLMClient(broken.URL).Embed(context.Background(), "m", "x"); err == nil {
 		t.Fatal("expected error on malformed JSON")
 	}
 }
 
-func TestOllamaOCR(t *testing.T) {
+func TestLLMOCR(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"response": "extracted text"})
 	}))
 	defer srv.Close()
 
-	text, err := NewOllamaClient(srv.URL).OCR(context.Background(), "llava", "AAAA")
+	text, err := NewLLMClient(srv.URL).OCR(context.Background(), "llava", "AAAA")
 	if err != nil {
 		t.Fatalf("ocr: %v", err)
 	}
@@ -237,12 +237,12 @@ func TestOllamaOCR(t *testing.T) {
 	}
 }
 
-func TestOllamaOCRErrors(t *testing.T) {
+func TestLLMOCRErrors(t *testing.T) {
 	srvErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": "model missing"})
 	}))
 	defer srvErr.Close()
-	if _, err := NewOllamaClient(srvErr.URL).OCR(context.Background(), "llava", "AAAA"); err == nil {
+	if _, err := NewLLMClient(srvErr.URL).OCR(context.Background(), "llava", "AAAA"); err == nil {
 		t.Fatal("expected error when the model reports an error")
 	}
 
@@ -250,12 +250,12 @@ func TestOllamaOCRErrors(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srvBad.Close()
-	if _, err := NewOllamaClient(srvBad.URL).OCR(context.Background(), "llava", "AAAA"); err == nil {
+	if _, err := NewLLMClient(srvBad.URL).OCR(context.Background(), "llava", "AAAA"); err == nil {
 		t.Fatal("expected error on non-200 status")
 	}
 }
 
-func TestOllamaGenerateStream(t *testing.T) {
+func TestLLMGenerateStream(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flusher, _ := w.(http.Flusher)
 		lines := []string{
@@ -274,7 +274,7 @@ func TestOllamaGenerateStream(t *testing.T) {
 	defer srv.Close()
 
 	var out strings.Builder
-	err := NewOllamaClient(srv.URL).GenerateStream(context.Background(), "m", "hi", func(delta string) error {
+	err := NewLLMClient(srv.URL).GenerateStream(context.Background(), "m", "hi", func(delta string) error {
 		out.WriteString(delta)
 		return nil
 	})
@@ -286,18 +286,18 @@ func TestOllamaGenerateStream(t *testing.T) {
 	}
 }
 
-func TestOllamaGenerateStreamPropagatesError(t *testing.T) {
+func TestLLMGenerateStreamPropagatesError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"boom"}` + "\n"))
 	}))
 	defer srv.Close()
-	err := NewOllamaClient(srv.URL).GenerateStream(context.Background(), "m", "x", func(string) error { return nil })
+	err := NewLLMClient(srv.URL).GenerateStream(context.Background(), "m", "x", func(string) error { return nil })
 	if err == nil {
 		t.Fatal("expected error to propagate from the stream")
 	}
 }
 
-func TestOllamaTags(t *testing.T) {
+func TestLLMTags(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"models": []map[string]string{{"name": "a"}, {"name": "b"}},
@@ -305,7 +305,7 @@ func TestOllamaTags(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	names, err := NewOllamaClient(srv.URL).Tags(context.Background())
+	names, err := NewLLMClient(srv.URL).Tags(context.Background())
 	if err != nil {
 		t.Fatalf("tags: %v", err)
 	}
@@ -314,12 +314,12 @@ func TestOllamaTags(t *testing.T) {
 	}
 }
 
-func TestOllamaTagsError(t *testing.T) {
+func TestLLMTagsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	if _, err := NewOllamaClient(srv.URL).Tags(context.Background()); err == nil {
+	if _, err := NewLLMClient(srv.URL).Tags(context.Background()); err == nil {
 		t.Fatal("expected error on non-200 tags response")
 	}
 }

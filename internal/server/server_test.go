@@ -148,6 +148,62 @@ func TestProgressCatalog(t *testing.T) {
 	}
 }
 
+// TestProgressCatalogFolderExpansion covers the expansion form: a catalog
+// document may be present as a same-named folder holding one or more non-empty
+// markdown files. The child paths are reported so the UI can show them.
+func TestProgressCatalogFolderExpansion(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".ai-context", "reconstruction")
+	folder := filepath.Join(dir, "product-overview")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "01-scope.md"), []byte("# Scope\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/progress", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("progress status %d", rec.Code)
+	}
+	var body struct {
+		Present   int `json:"present"`
+		Expanded  int `json:"expanded"`
+		Documents []struct {
+			Name     string   `json:"name"`
+			Status   string   `json:"status"`
+			Children []string `json:"children"`
+		} `json:"documents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Present != 1 {
+		t.Fatalf("present = %d, want 1", body.Present)
+	}
+	if body.Expanded != 1 {
+		t.Fatalf("expanded = %d, want 1", body.Expanded)
+	}
+	found := false
+	for _, d := range body.Documents {
+		if d.Name != "product-overview.md" {
+			continue
+		}
+		found = true
+		if d.Status != "present" {
+			t.Fatalf("product-overview.md status = %q, want present", d.Status)
+		}
+		if len(d.Children) != 1 || d.Children[0] != "product-overview/01-scope.md" {
+			t.Fatalf("children = %v, want [product-overview/01-scope.md]", d.Children)
+		}
+	}
+	if !found {
+		t.Fatal("product-overview.md missing from the catalog")
+	}
+}
+
 func TestIsLoopback(t *testing.T) {
 	cases := map[string]bool{
 		"127.0.0.1": true,
@@ -313,6 +369,67 @@ func TestSkillManagement(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/skills/my-skill/notes.txt", strings.NewReader(edit)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("non-markdown path = %d, want 400", rec.Code)
+	}
+}
+
+// TestSetupEndpoints covers the dashboard banner's initialization path: the UI
+// reports a fresh project as not initialized, runs the same preparation
+// `ctxforge init` runs, and then reports it initialized. An unknown tool is
+// refused before anything is written.
+func TestSetupEndpoints(t *testing.T) {
+	root := t.TempDir()
+	srv := newTestServer(t, root, "127.0.0.1:7717", "")
+	h := srv.Handler()
+
+	// A fresh project has not been initialized.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/setup", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("setup status %d", rec.Code)
+	}
+	var status struct {
+		Initialized bool   `json:"initialized"`
+		Agent       string `json:"agent"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Initialized {
+		t.Fatalf("fresh project should be uninitialized: %+v", status)
+	}
+
+	// An unknown tool is refused before anything is written.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/setup", strings.NewReader(`{"agent":"nope"}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown tool = %d, want 400", rec.Code)
+	}
+
+	// Initialize for a known tool: the server drives the same internal/setup the
+	// CLI uses, so the project ends up identical.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/setup", strings.NewReader(`{"agent":"claude"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("initialize status %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Initialized || status.Agent != "claude" {
+		t.Fatalf("unexpected setup result: %+v", status)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "ctxforge-analyze", "SKILL.md")); err != nil {
+		t.Fatalf("skill not installed: %v", err)
+	}
+
+	// The status now reflects the persisted record.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/setup", nil))
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Initialized || status.Agent != "claude" {
+		t.Fatalf("setup not persisted: %+v", status)
 	}
 }
 

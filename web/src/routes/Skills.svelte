@@ -2,7 +2,13 @@
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
   import { renderMarkdown } from '../lib/markdown'
+  import { untrack } from 'svelte'
   import { router, navigate } from '../lib/router.svelte'
+  import { SvelteURLSearchParams } from 'svelte/reactivity'
+  import FilterChips from '../lib/components/FilterChips.svelte'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import type { SkillNode, SkillsView } from '../lib/types'
 
   // The skills editor is a window onto the project's real AI-tool directory,
@@ -10,20 +16,45 @@
   // its whole skills folder is browsed, so a project's own skills sit beside
   // the ctxforge-analyze bundle. Nothing is stored inside ctxforge.
   let info = $state<SkillsView | null>(null)
-  let selected = $state('')
   let content = $state('')
   let saved = $state('')
   let editable = $state(false)
   let loading = $state(true)
   let busy = $state(false)
-  let mode = $state('split') // split | edit | preview
+  let deleteSkillOpen = $state(false)
   let expanded = $state<Record<string, boolean>>({})
   let newFile = $state('')
   let showNew = $state(false)
   let ta = $state<HTMLTextAreaElement | null>(null)
 
-  // The chosen tool lives in the URL (?tool=) so the view is linkable.
-  let tool = $derived(new URLSearchParams(router.search).get('tool') ?? '')
+  // The chosen tool (?tool=), the open file (?file=) and the editor mode
+  // (?mode=) all live in the URL, so every click that changes the view is
+  // linkable and survives a hard refresh or back/forward.
+  let tool = $derived(new SvelteURLSearchParams(router.search).get('tool') ?? '')
+
+  const MODES = ['split', 'edit', 'preview']
+  let mode = $derived.by(() => {
+    const m = new SvelteURLSearchParams(router.search).get('mode') ?? 'split'
+    return MODES.includes(m) ? m : 'split'
+  })
+
+  let selected = $derived(new SvelteURLSearchParams(router.search).get('file') ?? '')
+
+  // Update one or more query params at once, dropping empty ones, and push a
+  // history entry so back/forward works.
+  function setParams(updates: Record<string, string | null>) {
+    const p = new SvelteURLSearchParams(router.search)
+    for (const [key, value] of Object.entries(updates)) {
+      if (value === null || value === '') p.delete(key)
+      else p.set(key, value)
+    }
+    const qs = p.toString()
+    navigate('/skills' + (qs ? `?${qs}` : ''))
+  }
+
+  function setMode(m: string) {
+    setParams({ mode: m === 'split' ? null : m })
+  }
 
   let dirty = $derived(content !== saved)
   let preview = $derived(renderMarkdown(content))
@@ -47,10 +78,18 @@
       info = await api.skills(tool)
       const open: Record<string, boolean> = {}
       for (const n of info.tree ?? []) if (n.dir) open[n.path] = true
+      // A deep link (?file=a/b/c.md) must expand every ancestor folder so the
+      // selected row is actually rendered on a hard refresh. `untrack` keeps the
+      // selection out of this effect's dependencies, so picking another file in
+      // the tree does not reload the list or collapse what the user opened.
+      const want = untrack(() => selected)
+      const parts = want.split('/')
+      let prefix = ''
+      for (let i = 0; i < parts.length - 1; i++) {
+        prefix = prefix ? `${prefix}/${parts[i]}` : parts[i]
+        open[prefix] = true
+      }
       expanded = open
-      selected = ''
-      content = ''
-      saved = ''
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
@@ -58,31 +97,51 @@
     }
   }
 
-  // Reload whenever the tool in the URL changes (including back/forward).
-  // loadList() reads `tool` synchronously, so the effect re-subscribes.
+  // Reload the tree whenever the tool in the URL changes (including
+  // back/forward); loadList() reads `tool` synchronously so it re-subscribes.
   $effect(() => {
     void loadList()
   })
 
-  function pickTool(id: string) {
-    navigate('/skills' + (id ? `?tool=${encodeURIComponent(id)}` : ''))
-  }
+  // Load the selected file whenever `?file=` changes. The guard drops a stale
+  // response if the user has already moved on to another file.
+  $effect(() => {
+    const path = selected
+    if (!path) {
+      content = ''
+      saved = ''
+      editable = false
+      return
+    }
+    void loadFile(path)
+  })
 
-  function toggle(node: SkillNode) {
-    if (!node.dir) return
-    expanded = { ...expanded, [node.path]: !expanded[node.path] }
-  }
-
-  async function open(path: string) {
+  async function loadFile(path: string) {
     try {
       const doc = await api.skill(path, tool)
-      selected = path
+      if (selected !== path) return
       editable = !!doc.editable
       content = doc.content
       saved = doc.content
     } catch (e) {
       app.toast((e as Error).message, 'error')
     }
+  }
+
+  // The tool selector is the shared FilterChips: picking a tool writes ?tool=
+  // and drops a stale ?file= in one place. `active` falls back to the detected
+  // tool so the current choice is highlighted even before ?tool= is set.
+  let toolOptions = $derived((info?.tools ?? []).map((t) => ({ value: t.id, label: t.label })))
+
+  function toggle(node: SkillNode) {
+    if (!node.dir) return
+    expanded = { ...expanded, [node.path]: !expanded[node.path] }
+  }
+
+  // Picking a file records the selection in the URL (?file=) so it survives a
+  // refresh and participates in browser history.
+  function pickFile(path: string) {
+    setParams({ file: path })
   }
 
   async function save() {
@@ -92,7 +151,6 @@
       await api.saveSkill(selected, content, tool)
       saved = content
       await loadList()
-      await open(selected)
       app.toast('Saved to ' + info!.directory, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -101,18 +159,24 @@
     }
   }
 
-  async function remove() {
+  async function executeRemove() {
     if (!selected) return
     busy = true
     try {
       await api.deleteSkill(selected, tool)
       app.toast('Removed', 'success')
+      setParams({ file: null })
       await loadList()
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
       busy = false
+      deleteSkillOpen = false
     }
+  }
+
+  async function remove() {
+    deleteSkillOpen = true
   }
 
   async function createFile() {
@@ -125,7 +189,7 @@
       newFile = ''
       showNew = false
       await loadList()
-      await open(name)
+      setParams({ file: name })
       app.toast('File created', 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
@@ -171,39 +235,31 @@
 
 <div class="flex h-[calc(100vh-3rem)] flex-col gap-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
+    <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Skills</h1>
-      <p class="text-sm text-slate-400">
-        Browse and edit the skills in your tool's own directory. The ctxforge-analyze bundle is installed there by <code
-          class="rounded bg-slate-700/40 px-1"
-        >
-          ctxforge init
-        </code>; any other skill the project has sits alongside it.
-      </p>
+      <InfoTooltip
+        text="Browse and edit the skills in your tool's own directory. The ctxforge-analyze bundle is installed there by ctxforge init; any other skill the project has sits alongside it."
+      />
     </div>
     {#if info?.directory}<span class="chip">📁 {info.directory}</span>{/if}
   </header>
 
-  <!-- Tool selector: which CLI/IDE directory to browse. -->
-  <section class="card flex flex-wrap items-center gap-2 p-3">
-    <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Tool</span>
-    {#each info?.tools ?? [] as t (t.id)}
-      <button
-        class="chip transition {(tool || info?.tool) === t.id
-          ? 'border-brand-500 bg-brand-500/20'
-          : 'hover:border-brand-500/50'}"
-        title={t.present ? 'present in this project' : 'not used by this project yet'}
-        onclick={() => pickTool(t.id)}
-      >
-        {t.label}{#if t.present}<span class="ml-1 text-[10px] opacity-70">●</span>{/if}
-      </button>
-    {/each}
+  <!-- Tool selector: which CLI/IDE directory to browse (?tool=). -->
+  <section class="card p-3">
+    <FilterChips
+      param="tool"
+      base="/skills"
+      label="Tool"
+      options={toolOptions}
+      active={tool || info?.tool || ''}
+      clearParams={['file']}
+    />
   </section>
 
   {#if info && !info.present}
-    <div class="card border-amber-400/30 bg-amber-400/5 p-4 text-sm">
-      This project has no <code class="rounded bg-slate-700/40 px-1">{info.directory}</code> yet. Run
-      <code class="rounded bg-slate-700/40 px-1">ctxforge init</code>
+    <div class="card callout-warn p-4 text-sm">
+      This project has no <code class="rounded bg-[var(--surface-2)] px-1">{info.directory}</code> yet. Run
+      <code class="rounded bg-[var(--surface-2)] px-1">ctxforge init</code>
       for {info.label} to install the bundle, then files appear here.
     </div>
   {/if}
@@ -244,10 +300,10 @@
             <button
               class="flex w-full items-center gap-1 rounded-lg py-1.5 pr-2 text-left text-sm transition {row.node
                 .path === selected
-                ? 'bg-brand-500/15 text-brand-600 dark:text-white'
-                : 'hover:bg-slate-500/10'}"
+                ? 'bg-[var(--nav-hover)] text-brand-600 dark:text-white'
+                : 'hover:bg-[var(--nav-hover)]'}"
               style="padding-left:{0.5 + row.depth * 0.9}rem"
-              onclick={() => (row.node.dir ? toggle(row.node) : open(row.node.path))}
+              onclick={() => (row.node.dir ? toggle(row.node) : pickFile(row.node.path))}
             >
               <span class="w-4 shrink-0 text-center text-xs text-slate-400">
                 {row.node.dir ? (expanded[row.node.path] ? '▾' : '▸') : '·'}
@@ -264,14 +320,14 @@
       {#if !selected}
         <div class="grid flex-1 place-items-center text-sm text-slate-400">Select a file to edit.</div>
       {:else}
-        <div class="flex flex-wrap items-center gap-2 border-b border-slate-700/40 p-3">
+        <div class="flex flex-wrap items-center gap-2 border-b border-[var(--border)] p-3">
           <span class="min-w-0 flex-1 truncate font-medium">{selected}</span>
           {#if !editable}<span class="chip chip-warn">read-only</span>{/if}
           {#if dirty}<span class="chip chip-warn">unsaved</span>{/if}
           <div class="seg">
-            <button aria-pressed={mode === 'edit'} onclick={() => (mode = 'edit')}>Edit</button>
-            <button aria-pressed={mode === 'split'} onclick={() => (mode = 'split')}>Split</button>
-            <button aria-pressed={mode === 'preview'} onclick={() => (mode = 'preview')}>Preview</button>
+            <button aria-pressed={mode === 'edit'} onclick={() => setMode('edit')}>Edit</button>
+            <button aria-pressed={mode === 'split'} onclick={() => setMode('split')}>Split</button>
+            <button aria-pressed={mode === 'preview'} onclick={() => setMode('preview')}>Preview</button>
           </div>
           <button class="btn btn-primary text-xs" onclick={save} disabled={busy || !dirty || !editable}>
             {busy ? 'Saving…' : 'Save'}
@@ -280,7 +336,7 @@
         </div>
 
         {#if editable}
-          <div class="flex flex-wrap items-center gap-1 border-b border-slate-700/40 px-3 py-2">
+          <div class="flex flex-wrap items-center gap-1 border-b border-[var(--border)] px-3 py-2">
             {#each toolbar as t (t.label)}
               <button
                 class="btn btn-ghost px-2 py-1 text-xs"
@@ -305,7 +361,7 @@
               spellcheck="false"></textarea>
           {/if}
           {#if mode !== 'edit'}
-            <div class="min-h-0 h-full overflow-y-auto border-slate-700/40 p-4 {mode === 'split' ? 'md:border-l' : ''}">
+            <div class="min-h-0 h-full overflow-y-auto border-[var(--border)] p-4 {mode === 'split' ? 'md:border-l' : ''}">
               <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown() escapes all HTML -->
               <article class="md">{@html preview}</article>
             </div>
@@ -315,3 +371,20 @@
     </section>
   </div>
 </div>
+
+<ConfigSheet
+  bind:open={deleteSkillOpen}
+  title="Delete Skill"
+  description={`Are you sure you want to delete ${selected}?`}
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>This will permanently delete the file from the disk. This action cannot be undone.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteSkillOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemove}>Delete</button>
+  {/snippet}
+</ConfigSheet>

@@ -21,6 +21,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -31,7 +32,9 @@ import (
 
 	"github.com/tsiract/ctxforge/internal/mcpserver"
 	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/retrieval"
 	"github.com/tsiract/ctxforge/internal/store"
+	"github.com/tsiract/ctxforge/internal/vector"
 	"github.com/tsiract/ctxforge/internal/webui"
 )
 
@@ -46,8 +49,22 @@ type Config struct {
 	Addr      string // host:port to bind
 	PIN       string // required for the UI when Addr is not loopback
 	APIKey    string // required for /v1 when Addr is not loopback
-	OllamaURL string // initial Ollama URL when no setting is stored
+	LLMURL    string // initial local LLM URL when no setting is stored
 	StorePath string // SQLite database path
+	Version   string // ctxforge version, recorded by a UI-driven `setup`
+
+	// Qdrant* configure the optional local vector index. When QdrantEnabled is
+	// false (the default) retrieval uses the SQLite brute-force path, so a
+	// clean checkout and CI behave exactly as before.
+	QdrantEnabled bool
+	QdrantHost    string
+	QdrantPort    int
+	QdrantTLS     bool
+	QdrantAPIKey  string
+
+	// Retrieval tunes the hybrid pipeline (candidate limits, fusion weights,
+	// context budget). The zero value uses the package defaults.
+	Retrieval retrieval.Config
 }
 
 // Server holds the runtime state for both faces of the application.
@@ -58,8 +75,11 @@ type Server struct {
 	local    bool
 	pin      string
 	apiKey   string
+	version  string
 	store    *store.Store
 	pipeline *rag.Pipeline
+	searcher *retrieval.Searcher
+	vec      vector.Store
 	mcp      *mcpserver.Server
 	dist     fs.FS
 
@@ -81,10 +101,12 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	ollamaURL := cfg.OllamaURL
-	if ollamaURL == "" {
+	llmURL := cfg.LLMURL
+	if llmURL == "" {
+		// The `ollamaUrl` key is the historical name for the local LLM URL; an
+		// older install keeps working because the setting is read from it too.
 		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
-			ollamaURL = v
+			llmURL = v
 		}
 	}
 	host, port, err := net.SplitHostPort(cfg.Addr)
@@ -100,6 +122,22 @@ func New(cfg Config) (*Server, error) {
 	if port != "" {
 		mcpBase += ":" + port
 	}
+	// The vector index is optional. When enabled, the connection is lazy, so an
+	// unreachable Qdrant does not stop startup; the searcher degrades to the
+	// SQLite brute-force path and reports that it did.
+	var vec vector.Store
+	if cfg.QdrantEnabled {
+		q, qerr := vector.NewQdrant(vector.QdrantConfig{
+			Host:   cfg.QdrantHost,
+			Port:   cfg.QdrantPort,
+			APIKey: cfg.QdrantAPIKey,
+			UseTLS: cfg.QdrantTLS,
+		})
+		if qerr != nil {
+			return nil, fmt.Errorf("configure qdrant: %w", qerr)
+		}
+		vec = q
+	}
 	s := &Server{
 		root:     cfg.Root,
 		addr:     cfg.Addr,
@@ -107,16 +145,20 @@ func New(cfg Config) (*Server, error) {
 		local:    IsLoopback(host),
 		pin:      cfg.PIN,
 		apiKey:   cfg.APIKey,
+		version:  cfg.Version,
 		store:    st,
-		pipeline: rag.NewPipeline(ollamaURL),
-		mcp: mcpserver.NewWithStore(st, mcpserver.Config{
-			OllamaURL: ollamaURL,
-			APIBase:   mcpBase,
-			Root:      cfg.Root,
-		}),
+		pipeline: rag.NewPipeline(llmURL),
+		vec:      vec,
 		dist:     dist,
 		sessions: map[string]time.Time{},
 	}
+	s.searcher = retrieval.NewSearcher(st, vec, cfg.Retrieval, s.embeddingModel)
+	s.mcp = mcpserver.NewWithStore(st, mcpserver.Config{
+		LLMURL:   llmURL,
+		APIBase:  mcpBase,
+		Root:     cfg.Root,
+		Searcher: s.searcher,
+	})
 	// The process-ledger runner drains queued UI jobs (prompt submissions)
 	// whose due time has elapsed; the rewrite scheduler drives the tickets a
 	// user moved to Todo. Both share the server context.
@@ -131,6 +173,9 @@ func New(cfg Config) (*Server, error) {
 func (s *Server) Close() error {
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.vec != nil {
+		_ = s.vec.Close()
 	}
 	return s.store.Close()
 }
@@ -152,6 +197,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/settings", s.protected(s.handleSettingsGet))
 	mux.HandleFunc("POST /api/settings", s.protected(s.handleSettingsPost))
 
+	mux.HandleFunc("GET /api/setup", s.protected(s.handleSetupGet))
+	mux.HandleFunc("POST /api/setup", s.protected(s.handleSetupPost))
+
 	mux.HandleFunc("GET /api/knowledge/documents", s.protected(s.handleDocuments))
 	mux.HandleFunc("POST /api/knowledge/text", s.protected(s.handleAddText))
 	mux.HandleFunc("POST /api/knowledge/upload", s.protected(s.handleUpload))
@@ -160,10 +208,22 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/integrations", s.protected(s.handleIntegrationsGet))
 	mux.HandleFunc("POST /api/integrations", s.protected(s.handleIntegrationsPost))
-	mux.HandleFunc("POST /api/integrations/jira/verify", s.protected(s.handleJiraVerify))
-	mux.HandleFunc("POST /api/integrations/jira/import", s.protected(s.handleJiraImport))
-	mux.HandleFunc("POST /api/integrations/confluence/verify", s.protected(s.handleConfluenceVerify))
-	mux.HandleFunc("POST /api/integrations/confluence/import", s.protected(s.handleConfluenceImport))
+	mux.HandleFunc("POST /api/integrations/{kind}/verify", s.protected(s.handleIntegrationVerify))
+	mux.HandleFunc("POST /api/integrations/{kind}/import", s.protected(s.handleIntegrationImport))
+
+	// n8n: a catalog of marketplace integrations the user enables. ctxforge
+	// records which node is enabled and its parameters; the workflow id and the
+	// shared n8n base URL are managed for the user.
+	mux.HandleFunc("GET /api/integrations/n8n", s.protected(s.handleN8nGet))
+	mux.HandleFunc("POST /api/integrations/n8n", s.protected(s.handleN8nAdd))
+	mux.HandleFunc("POST /api/integrations/n8n/{id}/toggle", s.protected(s.handleN8nToggle))
+	mux.HandleFunc("DELETE /api/integrations/n8n/{id}", s.protected(s.handleN8nRemove))
+
+	// Inventory: the third-party services a project depends on, recorded as a
+	// project file beside the n8n registry.
+	mux.HandleFunc("GET /api/inventory", s.protected(s.handleInventoryGet))
+	mux.HandleFunc("POST /api/inventory", s.protected(s.handleInventoryUpsert))
+	mux.HandleFunc("DELETE /api/inventory/{id}", s.protected(s.handleInventoryRemove))
 
 	mux.HandleFunc("GET /api/models", s.protected(s.handleModels))
 	mux.HandleFunc("GET /api/progress", s.protected(s.handleProgress))

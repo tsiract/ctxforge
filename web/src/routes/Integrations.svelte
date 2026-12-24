@@ -1,23 +1,52 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import type { Integrations } from '../lib/types'
+  import * as Dialog from '$lib/components/ui/dialog'
+  import { Switch } from '$lib/components/ui/switch'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
+  import Plug from '@lucide/svelte/icons/plug'
+  import Search from '@lucide/svelte/icons/search'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
+  import Eye from '@lucide/svelte/icons/eye'
+  import EyeOff from '@lucide/svelte/icons/eye-off'
+  import X from '@lucide/svelte/icons/x'
+  import ExternalLink from '@lucide/svelte/icons/external-link'
+  import { SvelteMap } from 'svelte/reactivity'
+  import type { N8nInstance, N8nNode, N8nView } from '../lib/types'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
 
-  let cfg = $state<Integrations>({
-    jira: { baseUrl: '', email: '', token: '', hasToken: false, scopeId: 'default', scopeRoles: '' },
-    confluence: { baseUrl: '', email: '', token: '', hasToken: false, scopeId: 'default', scopeRoles: '' }
-  })
+  // Integrations are a catalog of n8n marketplace services shown as toggle
+  // cards, disabled by default. ctxforge implements no connector of its own:
+  // n8n owns the connector, its credentials and its triggers. Enabling a
+  // service saves its node's typed parameters; the workflow id and the shared
+  // n8n base URL are managed for the user, so neither is asked for here.
+  let view = $state<N8nView | null>(null)
   let loading = $state(true)
-  let saving = $state('')
+  // The node currently mid-write, so only its switch shows a busy state.
+  let busyId = $state('')
 
-  let jiraKey = $state('')
-  let confId = $state('')
-  let busy = $state('')
+  let search = $state('')
+  let enabledOnly = $state(false)
+
+  // Parameter sheet.
+  let sheetOpen = $state(false)
+  let editing = $state<N8nNode | null>(null)
+  let editingInst = $state<N8nInstance | null>(null)
+  let form = $state<Record<string, string>>({})
+  let note = $state('')
+  // True when the sheet was opened by turning a switch on: saving enables it.
+  let enableOnSave = $state(false)
+  let revealed = $state<Record<string, boolean>>({})
+  let saving = $state(false)
 
   async function load() {
     loading = true
     try {
-      cfg = await api.integrations()
+      const next = await api.n8n()
+      // A node with no parameters arrives as null in JSON; normalize it so the
+      // typed list and paramSummary never read `.length` of null.
+      next.catalog = next.catalog.map((n) => ({ ...n, params: n.params ?? [] }))
+      view = next
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
@@ -26,191 +55,265 @@
   }
   void load()
 
-  function payload() {
-    return {
-      jira: {
-        baseUrl: cfg.jira.baseUrl,
-        email: cfg.jira.email,
-        token: cfg.jira.token,
-        scopeId: cfg.jira.scopeId,
-        scopeRoles: cfg.jira.scopeRoles
-      },
-      confluence: {
-        baseUrl: cfg.confluence.baseUrl,
-        email: cfg.confluence.email,
-        token: cfg.confluence.token,
-        scopeId: cfg.confluence.scopeId,
-        scopeRoles: cfg.confluence.scopeRoles
-      }
-    }
+  let instances = $derived(new Map((view?.instances ?? []).map((i) => [i.node, i])))
+  function instanceOf(id: string): N8nInstance | undefined {
+    return instances.get(id)
+  }
+  function isEnabled(id: string): boolean {
+    return instanceOf(id)?.enabled ?? false
   }
 
-  async function save(kind: string) {
-    saving = kind
+  let enabledCount = $derived((view?.instances ?? []).filter((i) => i.enabled).length)
+
+  let groups = $derived.by(() => {
+    const q = search.trim().toLowerCase()
+    const list = (view?.catalog ?? []).filter((n) => {
+      if (enabledOnly && !isEnabled(n.id)) return false
+      if (!q) return true
+      return n.name.toLowerCase().includes(q) || n.category.toLowerCase().includes(q)
+    })
+    const by = new SvelteMap<string, N8nNode[]>()
+    for (const n of list) {
+      const arr = by.get(n.category)
+      if (arr) arr.push(n)
+      else by.set(n.category, [n])
+    }
+    return [...by.entries()].map(([category, nodes]) => ({ category, nodes }))
+  })
+
+  let missingRequired = $derived((editing?.params ?? []).filter((p) => p.required && !(form[p.key] ?? '').trim()))
+
+  function paramSummary(node: N8nNode): string {
+    const n = node.params.length
+    return n === 0 ? 'No setup needed' : n === 1 ? '1 field' : `${n} fields`
+  }
+
+  async function onToggle(node: N8nNode, next: boolean) {
+    const inst = instanceOf(node.id)
+    // Enabling a service that was never configured opens its sheet first, so a
+    // required field is filled before it can be on.
+    if (next && !inst) {
+      openSheet(node, null, true)
+      return
+    }
+    if (!inst) return
+    busyId = node.id
     try {
-      await api.saveIntegrations(payload() as Integrations)
-      app.toast(`${kind} settings saved locally`, 'success')
-      await load()
+      const res = await api.toggleN8n(node.id, next)
+      if (view) view.instances = res.instances
+      app.toast(next ? `${node.name} enabled` : `${node.name} disabled`, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      saving = ''
+      busyId = ''
     }
   }
 
-  function rolesToArray(csv: string) {
-    return csv
-      .split(',')
-      .map((r) => r.trim())
-      .filter(Boolean)
+  function openSheet(node: N8nNode, inst: N8nInstance | null, enable: boolean) {
+    editing = node
+    editingInst = inst
+    const initial: Record<string, string> = {}
+    for (const p of node.params) initial[p.key] = inst?.params?.[p.key] ?? ''
+    form = initial
+    note = inst?.note ?? ''
+    enableOnSave = enable
+    revealed = {}
+    sheetOpen = true
   }
 
-  async function importJira() {
-    if (!jiraKey.trim()) return
-    busy = 'jira'
+  async function save() {
+    if (!editing || missingRequired.length > 0) return
+    const params: Record<string, string> = {}
+    for (const [k, v] of Object.entries(form)) {
+      if (v.trim() !== '') params[k] = v
+    }
+    const enabled = enableOnSave || (editingInst?.enabled ?? false)
+    saving = true
     try {
-      const res = (await api.importJira({
-        key: jiraKey.trim(),
-        scope: { id: cfg.jira.scopeId, roles: rolesToArray(cfg.jira.scopeRoles) }
-      })) as { id?: string }
-      app.toast(`Indexed ${res.id}`, 'success')
-      jiraKey = ''
+      const res = await api.addN8n({ node: editing.id, enabled, params, note })
+      if (view) view.instances = res.instances
+      sheetOpen = false
+      app.toast(enabled ? `${editing.name} enabled` : `${editing.name} saved`, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      busy = ''
+      saving = false
     }
   }
 
-  async function importConfluence() {
-    if (!confId.trim()) return
-    busy = 'confluence'
+  async function removeCurrent() {
+    if (!editingInst) return
+    saving = true
     try {
-      const res = (await api.importConfluence({
-        id: confId.trim(),
-        scope: { id: cfg.confluence.scopeId, roles: rolesToArray(cfg.confluence.scopeRoles) }
-      })) as { id?: string }
-      app.toast(`Indexed ${res.id}`, 'success')
-      confId = ''
+      const res = await api.removeN8n(editingInst.id)
+      if (view) view.instances = res.instances
+      sheetOpen = false
+      app.toast(`${editing?.name ?? 'Integration'} removed`, 'success')
     } catch (e) {
       app.toast((e as Error).message, 'error')
     } finally {
-      busy = ''
+      saving = false
     }
   }
 </script>
 
-<div class="space-y-6">
-  <header>
-    <h1 class="text-2xl font-semibold">Integrations</h1>
-    <p class="text-sm text-slate-400">Connect Jira and Confluence. Credentials stay on this machine.</p>
+<div class="space-y-5">
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <h1 class="text-2xl font-semibold">Integrations</h1>
+      <InfoTooltip
+        text="Enable an n8n service and fill in its fields. ctxforge manages the workflow id and the shared n8n base URL for you, and stores no credentials — they stay in n8n."
+      />
+    </div>
+    <p class="text-xs text-slate-400">
+      {enabledCount} enabled
+      {#if view?.n8nUrl}
+        · n8n <a class="font-mono text-brand-500 hover:underline" href="/settings">{view.n8nUrl}</a>
+      {/if}
+    </p>
   </header>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="relative min-w-56 flex-1">
+      <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
+      <input class="field field-icon" placeholder="Search services" bind:value={search} aria-label="Search services" />
+    </div>
+    <button
+      class={enabledOnly ? 'chip chip-success cursor-pointer' : 'chip cursor-pointer'}
+      aria-pressed={enabledOnly}
+      onclick={() => (enabledOnly = !enabledOnly)}
+    >
+      Enabled only
+    </button>
+  </div>
 
   {#if loading}
     <div class="card p-6 text-slate-400">Loading…</div>
-  {:else}
-    <div class="grid gap-4 lg:grid-cols-2">
-      <!-- Jira -->
-      <section class="card space-y-4 p-5">
-        <div class="flex items-center gap-3">
-          <span class="grid h-10 w-10 place-items-center rounded-xl bg-brand-500/20 text-lg">◆</span>
-          <div>
-            <h2 class="font-semibold">Jira</h2>
-            <p class="text-xs text-slate-400">{cfg.jira.hasToken ? 'token stored' : 'not configured'}</p>
-          </div>
-        </div>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">Base URL</span>
-          <input class="field" bind:value={cfg.jira.baseUrl} placeholder="https://your-domain.atlassian.net" />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">Email</span>
-          <input class="field" bind:value={cfg.jira.email} placeholder="you@company.com" />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">
-            API token {cfg.jira.hasToken ? '(stored — leave blank to keep)' : ''}
-          </span>
-          <input class="field" type="password" bind:value={cfg.jira.token} placeholder="••••••••" />
-        </label>
-        <div class="grid grid-cols-2 gap-3">
-          <input class="field" bind:value={cfg.jira.scopeId} placeholder="scope id" />
-          <input class="field" bind:value={cfg.jira.scopeRoles} placeholder="roles" />
-        </div>
-        <button class="btn btn-primary" onclick={() => save('Jira')} disabled={saving === 'Jira'}>
-          {saving === 'Jira' ? 'Saving…' : 'Save Jira'}
-        </button>
-        <div class="border-t border-slate-700/40 pt-4">
-          <div class="flex gap-2">
-            <input
-              class="field"
-              bind:value={jiraKey}
-              placeholder="PROJ-123"
-              onkeydown={(e) => e.key === 'Enter' && importJira()}
-            />
-            <button
-              class="btn btn-ghost whitespace-nowrap"
-              onclick={importJira}
-              disabled={busy === 'jira' || !jiraKey.trim()}
-            >
-              {busy === 'jira' ? 'Importing…' : 'Import issue'}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Confluence -->
-      <section class="card space-y-4 p-5">
-        <div class="flex items-center gap-3">
-          <span class="grid h-10 w-10 place-items-center rounded-xl bg-accent-400/20 text-lg">◇</span>
-          <div>
-            <h2 class="font-semibold">Confluence</h2>
-            <p class="text-xs text-slate-400">{cfg.confluence.hasToken ? 'token stored' : 'not configured'}</p>
-          </div>
-        </div>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">Base URL</span>
-          <input class="field" bind:value={cfg.confluence.baseUrl} placeholder="https://your-domain.atlassian.net" />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">Email</span>
-          <input class="field" bind:value={cfg.confluence.email} placeholder="you@company.com" />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-xs uppercase tracking-wide text-slate-400">
-            API token {cfg.confluence.hasToken ? '(stored — leave blank to keep)' : ''}
-          </span>
-          <input class="field" type="password" bind:value={cfg.confluence.token} placeholder="••••••••" />
-        </label>
-        <div class="grid grid-cols-2 gap-3">
-          <input class="field" bind:value={cfg.confluence.scopeId} placeholder="scope id" />
-          <input class="field" bind:value={cfg.confluence.scopeRoles} placeholder="roles" />
-        </div>
-        <button class="btn btn-primary" onclick={() => save('Confluence')} disabled={saving === 'Confluence'}>
-          {saving === 'Confluence' ? 'Saving…' : 'Save Confluence'}
-        </button>
-        <div class="border-t border-slate-700/40 pt-4">
-          <div class="flex gap-2">
-            <input
-              class="field"
-              bind:value={confId}
-              placeholder="Page id"
-              onkeydown={(e) => e.key === 'Enter' && importConfluence()}
-            />
-            <button
-              class="btn btn-ghost whitespace-nowrap"
-              onclick={importConfluence}
-              disabled={busy === 'confluence' || !confId.trim()}
-            >
-              {busy === 'confluence' ? 'Importing…' : 'Import page'}
-            </button>
-          </div>
-        </div>
-      </section>
+  {:else if groups.length === 0}
+    <div class="card grid place-items-center gap-3 p-10 text-center">
+      <Plug class="size-8 text-slate-400" />
+      <p class="text-sm text-slate-400">
+        {enabledOnly ? 'No services are enabled yet.' : `No service matches “${search}”.`}
+      </p>
     </div>
-    <p class="text-xs text-slate-500">
-      Secrets are stored in the local SQLite database under <code>.ai-context/</code> and are never sent to third parties
-      by Context Forge itself.
-    </p>
+  {:else}
+    <div class="space-y-5">
+      {#each groups as group (group.category)}
+        <section class="space-y-2">
+          <h2 class="px-1 text-xs font-semibold tracking-wider text-slate-500 uppercase">{group.category}</h2>
+          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {#each group.nodes as node (node.id)}
+              <div class="card flex items-center gap-3 p-3.5">
+                <button
+                  class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                  onclick={() => openSheet(node, instanceOf(node.id) ?? null, false)}
+                  aria-label={`Configure ${node.name}`}
+                >
+                  <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-brand-500">
+                    <Plug class="size-4" />
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block truncate text-sm font-semibold">{node.name}</span>
+                    <span class="block truncate text-xs text-slate-400">
+                      {isEnabled(node.id) ? 'Enabled' : paramSummary(node)}
+                    </span>
+                  </span>
+                </button>
+                <Switch
+                  checked={isEnabled(node.id)}
+                  disabled={busyId === node.id}
+                  aria-label={`${isEnabled(node.id) ? 'Disable' : 'Enable'} ${node.name}`}
+                  onCheckedChange={(v: boolean) => onToggle(node, v)}
+                />
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/each}
+    </div>
   {/if}
 </div>
+
+<ConfigSheet
+  bind:open={sheetOpen}
+  title={editing?.name ?? ''}
+  description={editing ? `${editing.category}${editing.params.length ? ` · ${paramSummary(editing)}` : ''}` : ''}
+>
+  {#snippet icon()}<Plug class="size-4" />{/snippet}
+  
+  {#snippet headerActions()}
+    {#if editing}
+      <a class="sheet-x" href={editing.docs} target="_blank" rel="noreferrer" aria-label={`${editing.name} docs`}>
+        <ExternalLink class="size-4" />
+      </a>
+    {/if}
+  {/snippet}
+
+  {#if editing}
+    <div class="space-y-4">
+      {#each editing.params as p (p.key)}
+        <label class="block space-y-1.5">
+          <span class="sheet-label mb-0">
+            {p.label}{#if p.required}<span class="text-brand-500"> *</span>{/if}
+          </span>
+          {#if p.type === 'select'}
+            <select class="field" bind:value={form[p.key]}>
+              <option value="">—</option>
+              {#each p.options ?? [] as opt (opt)}
+                <option value={opt}>{opt}</option>
+              {/each}
+            </select>
+          {:else if p.secret}
+            <div class="relative">
+              <input
+                class="field pr-10 font-mono"
+                type={revealed[p.key] ? 'text' : 'password'}
+                autocomplete="off"
+                placeholder={p.placeholder ?? ''}
+                bind:value={form[p.key]}
+              />
+              <button
+                type="button"
+                class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:text-slate-200"
+                aria-label={revealed[p.key] ? 'Hide value' : 'Show value'}
+                onclick={() => (revealed[p.key] = !revealed[p.key])}
+              >
+                {#if revealed[p.key]}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
+              </button>
+            </div>
+          {:else}
+            <input
+              class="field"
+              type={p.type === 'number' ? 'number' : p.type === 'url' ? 'url' : 'text'}
+              placeholder={p.placeholder ?? ''}
+              bind:value={form[p.key]}
+            />
+          {/if}
+          {#if p.help}<p class="mt-1 text-xs text-slate-500">{p.help}</p>{/if}
+        </label>
+      {/each}
+
+      {#if editing.params.length === 0}
+        <p class="text-sm text-slate-400">No fields to fill — just enable it.</p>
+      {/if}
+
+      <label class="block space-y-1.5">
+        <span class="sheet-label mb-0">Note (optional)</span>
+        <textarea class="field" rows="2" bind:value={note}></textarea>
+      </label>
+    </div>
+  {/if}
+
+  {#snippet footer()}
+    {#if editingInst}
+      <button class="btn btn-danger" onclick={removeCurrent} disabled={saving}>
+        <Trash2 class="size-4" /> Remove
+      </button>
+    {/if}
+    <span class="flex-1"></span>
+    <button class="btn btn-ghost" onclick={() => (sheetOpen = false)}>Cancel</button>
+    <button class="btn btn-primary" onclick={save} disabled={saving || missingRequired.length > 0}>
+      {saving ? 'Saving…' : enableOnSave ? 'Enable' : 'Save'}
+    </button>
+  {/snippet}
+</ConfigSheet>

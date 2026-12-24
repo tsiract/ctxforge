@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/rag"
+	"github.com/tsiract/ctxforge/internal/retrieval"
 	"github.com/tsiract/ctxforge/internal/store"
 )
 
@@ -32,10 +33,15 @@ const (
 // Config configures the MCP server.
 type Config struct {
 	StorePath      string
-	OllamaURL      string
+	LLMURL         string
 	EmbeddingModel string
 	APIBase        string // external Context API base URL, surfaced by the context_api tool
 	Root           string
+	// Searcher is the shared retrieval pipeline. When set (serve reuses one
+	// searcher for the UI, /api, /v1 and MCP), search_context routes through it;
+	// when nil the MCP server falls back to the SQLite brute-force path, which
+	// keeps a standalone `ctxforge mcp` and direct-construction tests working.
+	Searcher *retrieval.Searcher
 }
 
 // Server answers MCP requests against the local knowledge store.
@@ -45,6 +51,7 @@ type Server struct {
 	embedModel string
 	apiBase    string
 	root       string
+	searcher   *retrieval.Searcher
 	ownsStore  bool
 }
 
@@ -67,14 +74,15 @@ func NewWithStore(st *store.Store, cfg Config) *Server {
 }
 
 func newServer(st *store.Store, cfg Config) *Server {
-	ollamaURL := cfg.OllamaURL
-	if ollamaURL == "" {
+	llmURL := cfg.LLMURL
+	if llmURL == "" {
+		// `ollamaUrl` is the historical KV key for the local LLM URL.
 		if v, err := st.GetKV("ollamaUrl", ""); err == nil && v != "" {
-			ollamaURL = v
+			llmURL = v
 		}
 	}
-	if ollamaURL == "" {
-		ollamaURL = "http://localhost:11434"
+	if llmURL == "" {
+		llmURL = "http://localhost:11434"
 	}
 	model := cfg.EmbeddingModel
 	if model == "" {
@@ -86,10 +94,11 @@ func newServer(st *store.Store, cfg Config) *Server {
 	}
 	return &Server{
 		store:      st,
-		pipeline:   rag.NewPipeline(ollamaURL),
+		pipeline:   rag.NewPipeline(llmURL),
 		embedModel: model,
 		apiBase:    strings.TrimRight(base, "/"),
 		root:       cfg.Root,
+		searcher:   cfg.Searcher,
 	}
 }
 
@@ -305,9 +314,23 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.Ollama.Embed(ctx, s.embedModel, args.Query)
+	vec, err := s.pipeline.LLM.Embed(ctx, s.embedModel, args.Query)
 	if err != nil {
 		return toolError("embedding query failed: " + err.Error())
+	}
+	// Prefer the shared hybrid pipeline; fall back to the SQLite brute-force
+	// path when this server was constructed without a searcher.
+	if s.searcher != nil {
+		hits, _, serr := s.searcher.Search(ctx, retrieval.Request{
+			Vector: vec,
+			Text:   args.Query,
+			Roles:  args.Roles,
+			Limit:  args.Limit,
+		})
+		if serr != nil {
+			return toolError(serr.Error())
+		}
+		return textResult(formatHits(hits))
 	}
 	hits, err := s.store.Search(vec, args.Roles, args.Limit)
 	if err != nil {

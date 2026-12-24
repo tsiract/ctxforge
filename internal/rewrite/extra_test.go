@@ -387,7 +387,7 @@ func TestBriefMarkdownIncludesFacts(t *testing.T) {
 		Manifests: []extract.Manifest{{Path: "go.mod"}},
 	}
 	tgt, _ := TargetByID("rust")
-	brief := briefMarkdown(f, tgt, "claude", "because reasons", "out/rust")
+	brief := briefMarkdown(f, tgt, "claude", "because reasons", "out/rust", nil)
 	for _, want := range []string{"Source root: /src/app", "Platforms: node", "Manifests: go.mod", "Languages: Go", "because reasons"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("brief should contain %q; got:\n%s", want, brief)

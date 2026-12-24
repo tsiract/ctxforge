@@ -1,10 +1,29 @@
-.PHONY: dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean
+.PHONY: install dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
 GO ?= go
 NPM ?= npm
-GOLANGCI_LINT ?= golangci-lint
-DEADCODE ?= deadcode
-GOVULNCHECK ?= govulncheck
-AIR ?= air
+
+# The toolchain `make install`/`make tools` builds lands in directories that are
+# not necessarily on the caller's PATH: the pinned Go tools go into GOBIN
+# (($(go env GOPATH)/bin unless GOBIN is set) and, when Node comes from nvm, npm
+# lives under ~/.nvm. Two things make the gates work in the same shell that ran
+# `make install`, before the terminal is reopened:
+#   * the Go tools are invoked by absolute path, because GNU Make execs a simple
+#     command (one with no shell metacharacter) directly and that lookup does not
+#     see a PATH the makefile exported; and
+#   * PATH is exported with both directories prepended, so the recipes that do
+#     go through the shell — and the scripts they call (dev.sh, kill.sh) — find
+#     npm, node and air.
+GOBIN := $(shell $(GO) env GOBIN 2>/dev/null)
+ifeq ($(strip $(GOBIN)),)
+GOBIN := $(shell $(GO) env GOPATH 2>/dev/null)/bin
+endif
+NVM_NODE_BIN := $(lastword $(sort $(wildcard $(HOME)/.nvm/versions/node/*/bin)))
+export PATH := $(GOBIN):$(if $(NVM_NODE_BIN),$(NVM_NODE_BIN):)$(PATH)
+
+GOLANGCI_LINT ?= $(GOBIN)/golangci-lint
+DEADCODE ?= $(GOBIN)/deadcode
+GOVULNCHECK ?= $(GOBIN)/govulncheck
+AIR ?= $(GOBIN)/air
 
 # Quality-gate tools, pinned for deterministic results. `make tools` installs
 # exactly these versions into GOBIN ($(go env GOPATH)/bin by default).
@@ -18,15 +37,35 @@ TOOLS := \
 	golang.org/x/vuln/cmd/govulncheck@v1.11.0 \
 	github.com/air-verse/air@v1.61.7
 
+# Prepare this machine for the development workflow. Detects what is already
+# installed and installs only what is missing: git, make and curl (the workflow
+# itself), Go (the binary and the pinned tools), Node.js + npm via nvm (the
+# Svelte UI), tesseract (the default image→text OCR engine) and — optionally —
+# Docker + Compose (a local Qdrant). It is idempotent, never upgrades what it
+# did not install, and never runs project code. Docker is optional: the default
+# retrieval path uses SQLite. The local LLM and the paid vision OCR are
+# configured in the app, not installed here.
+#   make install
+install:
+	@sh scripts/install.sh
+
 # Development: run the ctxforge backend (serve) and the Vite UI together with
 # live reload. Ctrl+C stops both. This is how you develop the tooling UI; the
 # `ctxforge` binary itself is the distribution artifact that runs `ctxforge
 # serve` alone.
 #
 # PROJECT selects which project the backend serves (and whose
-# ctxforge.config.json owns the port); it defaults to this repository:
-#   make dev                       # backend + live-reload UI for ctxforge itself
+# ctxforge.config.json owns the port). With PROJECT set, `dev` serves that
+# directory silently; with no PROJECT it asks at a terminal, defaulting to this
+# repository (press Enter), and falls back to this repository when not
+# interactive:
+#   make dev                       # serve ctxforge itself (the default)
 #   make dev PROJECT=/path/to/app  # develop the UI against another project
+#
+# `dev` always reclaims the served project's dev ports first (scripts/kill.sh,
+# which never touches Docker or Qdrant), then starts the services the served
+# project needs: when its ctxforge.config.json enables qdrant, docker compose
+# brings Qdrant up; otherwise only the backend and the Vite UI start.
 dev:
 	@sh scripts/dev.sh $(PROJECT)
 
@@ -36,9 +75,26 @@ dev:
 ctxforge:
 	$(GO) run ./cmd/ctxforge $(ARGS)
 
-# The current workflow starts no background processes.
+# Reclaim the ports this development workflow binds — the API, Web and e2e ports
+# from the served project's ctxforge.config.json — so an interrupted `make dev`,
+# `make e2e` or `ctxforge serve` can start again without a "port already in use"
+# error. It is port-scoped, but never touches Docker or the Qdrant container:
+# Docker's port forwarders and Qdrant are left running, and it never runs
+# `docker compose down`. Pass PROJECT= to target another project's ports.
+#   make kill                      # free ctxforge's own ports
+#   make kill PROJECT=/path/to/app # free another project's ports
 kill:
-	@echo 'No Context Forge development processes to stop.'
+	@sh scripts/kill.sh $(PROJECT)
+
+# Start / stop the local Qdrant from docker-compose.yml (persistent storage
+# under .qdrant/, gitignored). Qdrant is optional: with "qdrant": {"enabled":
+# true} in ctxforge.config.json the server uses it, otherwise it uses SQLite.
+qdrant-up:
+	docker compose up -d qdrant
+	@echo 'Qdrant gRPC on 127.0.0.1:6334; set "qdrant": {"enabled": true} in ctxforge.config.json'
+
+qdrant-down:
+	docker compose down
 
 # Everyday gate: static checks (Go + TypeScript) + Go tests + frontend unit tests.
 check: lint lint-web test web-test
@@ -57,7 +113,7 @@ build-go:
 
 # Build the Svelte UI into internal/webui/dist for embedding.
 web:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run build
 
 # Run the Vite dev server alone (the backend is `ctxforge serve`, which reads
@@ -81,19 +137,19 @@ test:
 
 # Run frontend unit tests (Vitest + jsdom + @testing-library/svelte).
 web-test:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run test
 
 # Run frontend unit tests with coverage report.
 web-coverage:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run test:coverage
 
 # Run Playwright e2e tests against the embedded SPA + real API. Builds the Go
 # binary and starts `ctxforge serve` on the shared ctxforge.config.json e2ePort
 # (set CTXFORGE_E2E_PORT to override). Requires `npx playwright install` once.
 e2e:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run e2e
 
 # Format the Go tree in place (gofmt + gofumpt + goimports, per .golangci.yml).
@@ -110,7 +166,7 @@ lint:
 # the committed eslint.config.js / .prettierrc.json / tsconfig.json, and fails
 # on any finding.
 lint-web:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) run lint
 	cd web && $(NPM) run format:check
 	cd web && $(NPM) run check
@@ -119,7 +175,7 @@ lint-web:
 # advisory database. Kept out of `gate` because it needs network access; CI runs
 # it on every change.
 audit-web:
-	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) install --no-audit --no-fund; fi
+	@if [ ! -d web/node_modules ]; then echo 'Installing web dependencies...'; cd web && $(NPM) ci --no-audit --no-fund; fi
 	cd web && $(NPM) audit --audit-level=high
 
 # Report functions that are unreachable from the CLI and MCP entry points.

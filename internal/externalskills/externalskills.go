@@ -236,6 +236,96 @@ func All() []Option {
 			VerifiedDate: "2026-12-13",
 			Verification: "official repository README and documentation reviewed 2026-12-13; installed behavior not tested",
 		},
+		{
+			ID:          "fallow",
+			DisplayName: "Fallow (TypeScript/JavaScript code health)",
+			Kind:        KindBoth,
+			Vendor:      "fallow-rs",
+			Purpose:     "Find dead code, duplicated and near-duplicate blocks, architecture-rule violations, import cycles, complexity hotspots, styling drift and weak tests in a TypeScript or JavaScript codebase, gate pull requests on the result and hand the findings to a coding agent — so a JS/TS project's hidden duplication and structure are surfaced as extra evidence instead of read by hand.",
+			Triggers:    []string{"javascript-package", "nodejs-backend", "bun-project"},
+			Install:     "Run `npx fallow agent install` (or `npm i -D fallow`); it detects Claude Code, Codex and Cursor in one pass, writes an AGENTS.md guide, installs the fallow and fallow-setup skills, registers the MCP server and adds a commit/push gate. `npx fallow agent status` shows the changes and `--dry-run` previews them. The npm package ships the fallow, fallow-lsp and fallow-mcp launchers; standalone skills come from the fallow-rs/fallow-skills marketplace (`/plugin marketplace add fallow-rs/fallow-skills`).",
+			Documentation: []string{
+				"https://github.com/fallow-rs/fallow",
+				"https://docs.fallow.tools/integrations/agent-skills",
+				"https://github.com/fallow-rs/fallow-skills",
+			},
+			Limitations: []string{
+				"It targets TypeScript and JavaScript; it does not analyze other language families, so a project in another language needs the general duplicate detector (jscpd) instead.",
+				"Default clone detection is exact token-for-token; renamed or near-miss clones need the similar-code path, which inspects a saved candidate snapshot before judging it rather than trusting a raw list.",
+				"Some checks draw on production runtime evidence and a hosted Fallow Cloud; those are not part of the local, zero-account run.",
+			},
+			VerifiedDate: "2026-12-14",
+			Verification: "official repository and documentation reviewed 2026-12-14; installed behavior not tested",
+		},
+		{
+			ID:          "jscpd",
+			DisplayName: "jscpd (copy/paste detector, 224 languages)",
+			Kind:        KindBoth,
+			Vendor:      "kucherenko",
+			Purpose:     "Detect duplicated and near-duplicate (renamed) code across a project in 224 languages — including Go, Python, Java, Ruby, PHP, C#, Swift, C/C++ and Rust as well as JS/TS — and serve the same detector to a coding agent so it checks whether code already exists before writing more.",
+			Triggers: []string{
+				"javascript-package", "nodejs-backend", "bun-project",
+				"go-project", "python-project", "ruby-project",
+				"java-maven", "java-gradle", "dotnet", "php-composer",
+				"android", "swift-package",
+			},
+			Install: "Use the self-contained Rust binary (`npm i -g jscpd` or run `npx jscpd@5`; also published as platform wheels and `uvx jscpd`) — no Node runtime is required. Run `jscpd --reporters ai .` for a token-efficient report, or `jscpd --mcp /absolute/path/to/project` to serve the detector to Claude, Cursor or Copilot over stdio. A GitHub Action (`kucherenko/jscpd@v5`) and pre-commit hooks cover CI.",
+			Documentation: []string{
+				"https://jscpd.dev",
+				"https://github.com/kucherenko/jscpd",
+			},
+			Limitations: []string{
+				"Clone detection is token-based: it finds exact clones and, with the near-miss options, renamed ones — it does not judge whether two blocks should be merged.",
+				"The default --min-tokens of 50 flags import blocks and constructors; raise it to 70–100 to cut false positives.",
+				"The whole-function --similarity mode is narrower and heavier than the default token scan, and the MCP server answers from its last scan, so a client must call check_current_directory after edits.",
+			},
+			VerifiedDate: "2026-12-14",
+			Verification: "official documentation and repository reviewed 2026-12-14; installed behavior not tested",
+		},
+		{
+			ID:          "dashboard-design",
+			DisplayName: "Dashboard Design (data-screen UI quality)",
+			Kind:        KindSkill,
+			Vendor:      "Community (abdiraimov-otabek)",
+			Purpose:     "Give a coding agent the judgment of a senior product designer for data screens: it names the one question a screen answers and the handful of numbers that answer it, proposes two named layouts, builds the KPI tiles, charts, tables and states, and checks the result on real screenshots — so an admin or analytics UI reads at a glance instead of as undifferentiated cards.",
+			Triggers: []string{
+				"front-end", "react", "svelte", "vue", "solid", "angular", "nextjs", "nuxt",
+			},
+			Install: "It is a plain Agent Skill (a SKILL.md folder), so every agent that reads skills loads the same files. Claude Code: `npx skills add abdiraimov-otabek/dashboard-design-skill -g` or the plugin (`/plugin marketplace add abdiraimov-otabek/dashboard-design-skill`, then `/plugin install dashboard-design@dashboard-design-skill`). Codex: `codex plugin marketplace add abdiraimov-otabek/dashboard-design-skill`. Gemini CLI: `gemini extensions install https://github.com/abdiraimov-otabek/dashboard-design-skill`. Cursor, Copilot, OpenCode and the rest: `npx skills add abdiraimov-otabek/dashboard-design-skill -g` and pick your agents.",
+			Documentation: []string{
+				"https://github.com/abdiraimov-otabek/dashboard-design-skill",
+			},
+			Limitations: []string{
+				"It designs and critiques data screens; it does not read an existing app's backend or reproduce its data model, so pair it with the reconstruction findings rather than treating it as a discovery tool.",
+				"The screenshot QA pass needs a browser the agent can drive (Playwright) and a way to look at the screenshots it takes; without those the agent skips the verification step.",
+				"A project's own design system, and the taste the user states, win over the skill's house style, so it will not impose a look on a project that already has one.",
+				"Its code snippets are React + Tailwind and SwiftUI; another stack follows the patterns but not the literal code.",
+			},
+			VerifiedDate: "2026-12-14",
+			Verification: "official repository and documentation reviewed 2026-12-14; installed behavior not tested",
+		},
+		{
+			ID:          "build-admin-panel",
+			DisplayName: "Build Admin Panel (research, scope, build, verify)",
+			Kind:        KindSkill,
+			Vendor:      "Community (Owais232)",
+			Purpose:     "Research an existing app's real backend — schemas, guards and response contracts, not just a route list — then scope and build a back-office admin panel for it phase by phase: backend admin API, then auth and dashboard, then one feature domain at a time, verified by driving a real browser through login, every page and a real write before it is called done.",
+			Triggers: []string{
+				"front-end", "react", "svelte", "vue", "solid", "angular", "nextjs", "nuxt",
+				"laravel", "django", "ruby-project",
+			},
+			Install: "It is an Agent Skill (a SKILL.md folder with references). Copy `skill/build-admin-panel/` from the repository into your agent's skills directory: Claude Code globally `~/.claude/skills/build-admin-panel/`, or per project `.claude/skills/build-admin-panel/`. It then activates on its own when you ask the agent to build, add or scope an admin panel, dashboard, backoffice or CMS; you can also point it at a codebase first to run only the research and scoping phases.",
+			Documentation: []string{
+				"https://github.com/Owais232/Admin-Panel-Skill-LLM-Models",
+			},
+			Limitations: []string{
+				"It builds a panel for an app that already exists; point it at the codebase first so it can read the real schemas, guards and response contracts.",
+				"The verification step needs a browser the agent can drive; without one the agent can only check that the build compiles.",
+				"Scope decisions (in-scope domains, ownership and access rules, uploads) are raised as explicit questions first, so the agent will ask before it builds.",
+			},
+			VerifiedDate: "2026-12-14",
+			Verification: "official repository and documentation reviewed 2026-12-14; installed behavior not tested",
+		},
 	}
 }
 

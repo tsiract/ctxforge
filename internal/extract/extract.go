@@ -1,7 +1,7 @@
 // Package extract collects language-neutral facts about a project from file
 // names, small text files, dependency manifests and a bounded set of source
-// files read for endpoint patterns. It does not compile or execute code, so the
-// same procedure applies to any language or platform.
+// files read for endpoint and schema patterns. It does not compile or execute
+// code, so the same procedure applies to any language or platform.
 package extract
 
 import (
@@ -34,6 +34,7 @@ type Facts struct {
 	Versions       []Version           `json:"versions"`
 	Workspaces     []Workspace         `json:"workspaces"`
 	Routes         []Route             `json:"routes"`
+	Tables         []Table             `json:"tables"`
 	Git            *githistory.History `json:"git,omitempty"`
 	Topics         []Topic             `json:"topics"`
 	Documents      []string            `json:"documents"`
@@ -124,13 +125,15 @@ func Extract(root string, opts Options) (Facts, error) {
 		Versions:       []Version{},
 		Workspaces:     []Workspace{},
 		Routes:         []Route{},
+		Tables:         []Table{},
 		Topics:         []Topic{},
 		Documents:      []string{},
 		ConfigFiles:    []string{},
 		ExternalTools:  []string{},
 		Limitations: []string{
-			"File names, extension labels and manifest text; source is not compiled or executed and is read only for declared endpoint patterns.",
+			"File names, extension labels and manifest text; source is not compiled or executed and is read only for declared endpoint and schema patterns.",
 			"Routes are read by common framework patterns from a bounded set of source files; they are text evidence and do not prove the route is mounted, reachable or still used.",
+			"Tables are read by common DDL, migration and ORM patterns from a bounded set of source files. Raw SQL DDL and Prisma models also yield the declared columns, types, keys and constraints read from the statement text; every other ORM pattern records the name only. None of it proves a table exists in a running database, or that the declared schema matches one.",
 			"Platform detection means evidence was found; it does not prove the product runs, is current or is complete.",
 			"Dependency groups are top-level keys of the named manifest; lockfiles and transitive resolution are not inspected.",
 			"Resolved versions come from lockfiles and pinned requirements only. They record what those files state, not what is installed, and the dependency graph and hashes are not resolved.",
@@ -228,6 +231,7 @@ func Extract(root string, opts Options) (Facts, error) {
 	f.Frameworks = deps.list()
 	f.Workspaces = detectWorkspaces(root, paths, f.Manifests)
 	f.Routes = extractRoutes(root, paths)
+	f.Tables = extractTables(root, paths)
 	if gh, err := githistory.Read(root, githistory.Options{MaxCommits: 1000, MaxFiles: 2000}); err == nil && gh.Available {
 		f.Git = gh
 	}

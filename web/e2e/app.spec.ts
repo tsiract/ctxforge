@@ -8,7 +8,8 @@ test.describe('Bootstrap and session', () => {
   test('loads the dashboard on first visit', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-    await expect(page.getByText('One screen for facts, knowledge and')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Facts, knowledge and reconstruction at a glance' })).toBeVisible()
   })
 
   test('shows the loading message before bootstrap', async ({ page }) => {
@@ -30,19 +31,14 @@ test.describe('Bootstrap and session', () => {
       'Re-write to',
       'Integrations',
       'Progress',
-      'Prompt',
-      'Analyze',
+      'Inventory',
+      'Analyze & Prompt',
       'Skills',
       'Audit',
       'Settings'
     ]) {
       await expect(page.getByRole('link', { name: label }).first()).toBeVisible()
     }
-  })
-
-  test('shows localhost indicator', async ({ page }) => {
-    await page.goto('/')
-    await expect(page.getByText('Localhost only')).toBeVisible()
   })
 
   test('theme seg has System, Light, Dark buttons', async ({ page }) => {
@@ -65,8 +61,8 @@ test.describe('Deep-link SPA fallback', () => {
     '/questions',
     '/rewrite',
     '/progress',
+    '/inventory',
     '/prompt',
-    '/analyze',
     '/skills',
     '/audit',
     '/settings'
@@ -93,8 +89,7 @@ test.describe('Dashboard route', () => {
     await expect(page.getByText('Jump back in')).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole('link', { name: 'Knowledge base' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Progress & gaps' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Prompt studio' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Analyze' }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Analyze & Prompt' }).first()).toBeVisible()
   })
 
   test('navigating from dashboard to knowledge via link', async ({ page }) => {
@@ -109,7 +104,8 @@ test.describe('Knowledge route', () => {
   test('renders all sections and empty state', async ({ page }) => {
     await page.goto('/knowledge')
     await expect(page.getByRole('heading', { name: 'Knowledge base' })).toBeVisible()
-    await expect(page.getByText('Upload files, add notes and search')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Upload files, add notes and search' })).toBeVisible()
     // Use heading role to avoid matching the "Upload & index" button too.
     await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Add a note' })).toBeVisible()
@@ -121,7 +117,8 @@ test.describe('Knowledge route', () => {
   test('search box and button are present', async ({ page }) => {
     await page.goto('/knowledge')
     await expect(page.getByPlaceholder('Ask the knowledge base')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
+    // exact: the header's info affordance contains the word "search" as well.
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible()
   })
 
   test('note title and content placeholders exist', async ({ page }) => {
@@ -146,8 +143,9 @@ test.describe('Knowledge route', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from('hello world')
     })
-    await expect(page.getByRole('button', { name: 'Image to text only' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Image to text' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Vision model' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Paid vision service' })).toBeVisible()
   })
 
   test('Index note button exists', async ({ page }) => {
@@ -174,7 +172,8 @@ test.describe('Questions route', () => {
   test('renders heading and empty state', async ({ page }) => {
     await page.goto('/questions')
     await expect(page.getByRole('heading', { name: 'Questions remaining' })).toBeVisible()
-    await expect(page.getByText('The investigation raises these')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'The investigation raises these' })).toBeVisible()
   })
 
   test('filter buttons are present', async ({ page }) => {
@@ -196,92 +195,145 @@ test.describe('Questions route', () => {
 })
 
 test.describe('Rewrite route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+  test('renders heading and leads with the recommendation', async ({ page }) => {
     await page.goto('/rewrite')
     await expect(page.getByRole('heading', { name: 'Re-write to' })).toBeVisible()
-    await expect(page.getByText('Migrate to a more optimized')).toBeVisible()
+    // The page leads with the brain's verdict, not a dump of every target.
+    const rec = page.getByRole('tab', { name: /Recommendation/ })
+    await expect(rec).toBeVisible({ timeout: 30_000 })
+    await expect(rec).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('shows detected stack section when board is open', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page.getByText('Your detected stack')).toBeVisible()
+  test('tabs are driven by the URL and survive a hard refresh', async ({ page }) => {
+    await page.goto('/rewrite?tab=board')
+    await expect(page.getByRole('tab', { name: /Ticket board/ })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
+    await page.reload()
+    await expect(page.getByRole('tab', { name: /Ticket board/ })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
   })
 
-  test('shows area filter with All when board is open', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page.getByRole('button', { name: 'All' })).toBeVisible()
+  test('clicking a tab updates the query param and history', async ({ page }) => {
+    await page.goto('/rewrite')
+    const plan = page.getByRole('tab', { name: /Plan/ })
+    await expect(plan).toBeVisible({ timeout: 30_000 })
+    await plan.click()
+    await expect(page).toHaveURL(/tab=plan/)
+    await page.goBack()
+    await expect(page.getByRole('tab', { name: /Recommendation/ })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 30_000
+    })
+  })
+
+  test('board tab renders the Evaluate > Todo > In Progress > Done columns', async ({ page }) => {
+    await page.goto('/rewrite?tab=board')
+    for (const title of ['Evaluate', 'Todo', 'In Progress', 'Done']) {
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 30_000 })
+    }
+  })
+
+  test('create a ticket dialog opens with its fields', async ({ page }) => {
+    await page.goto('/rewrite?tab=board')
+    const trigger = page.getByRole('button', { name: 'Create ticket' })
+    await expect(trigger).toBeVisible({ timeout: 30_000 })
+    await trigger.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Create a ticket' })).toBeVisible()
+    await expect(page.getByLabel('Ticket title')).toBeVisible()
+    await expect(page.getByLabel('Ticket area')).toBeVisible()
+  })
+
+  test('the scheduler agent is shown and links to Settings', async ({ page }) => {
+    await page.goto('/rewrite')
+    // The page makes the agent the scheduler runs tickets with visible, and the
+    // way to change it is Settings — not a picker on this page.
+    const chip = page.getByRole('link', { name: /Scheduler runs with/ })
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    await expect(chip).toHaveAttribute('href', '/settings')
   })
 
   test('refresh button exists', async ({ page }) => {
     await page.goto('/rewrite')
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible()
   })
-
-  test('area filter via query param', async ({ page }) => {
-    await page.goto('/rewrite?area=language')
-    await expect(page).toHaveURL(/area=language/)
-  })
-
-  test('open param persists in URL', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page).toHaveURL(/open=1/)
-  })
-
-  test('board renders the Evaluate > Todo > In Progress > Done columns', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    // Each column is a heading inside the board; assert on the board headings.
-    for (const title of ['Evaluate', 'Todo', 'In Progress', 'Done']) {
-      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
-    }
-    await expect(page.getByText('Move a ticket Evaluate → Todo')).toBeVisible()
-  })
-
-  test('create a ticket section warns it can alter the plan', async ({ page }) => {
-    await page.goto('/rewrite?open=1')
-    await expect(page.getByRole('heading', { name: 'Create a ticket' })).toBeVisible()
-    await expect(page.getByLabel('Ticket title')).toBeVisible()
-    await expect(page.getByLabel('Ticket area')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create ticket' })).toBeVisible()
-    // Either the plan-altering warning or the "all Done" note is shown.
-    await expect(
-      page.getByText(/can alter the original rewriting plan|will not change the rewriting plan/)
-    ).toBeVisible()
-  })
 })
 
 test.describe('Integrations route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+  test('renders heading and the search field', async ({ page }) => {
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible()
-    await expect(page.getByText('Connect Jira and Confluence')).toBeVisible()
+    await expect(page.getByLabel('Search services')).toBeVisible()
   })
 
-  test('Jira section is present', async ({ page }) => {
+  test('search filters the catalog and shows an empty message', async ({ page }) => {
     await page.goto('/integrations')
-    await expect(page.getByRole('heading', { name: 'Jira' })).toBeVisible()
-    await expect(page.getByPlaceholder('https://your-domain.atlassian.net').first()).toBeVisible()
+    const search = page.getByLabel('Search services')
+    await search.fill('slack')
+    await expect(page.getByRole('button', { name: 'Configure Slack' })).toBeVisible()
+    // A non-matching term shows the empty message instead of a stale list.
+    await search.fill('zzz-nothing')
+    await expect(page.getByText(/No service matches/)).toBeVisible()
   })
 
-  test('Confluence section is present', async ({ page }) => {
+  test('enables a service from its typed fields, then removes it', async ({ page }) => {
     await page.goto('/integrations')
-    await expect(page.getByRole('heading', { name: 'Confluence' })).toBeVisible()
+    // Flipping the switch on a never-configured service opens its parameter
+    // sheet first; the node's own fields are asked for, never a workflow id or
+    // a base URL.
+    await page.getByRole('switch', { name: 'Enable Slack' }).click()
+    await page.getByPlaceholder('xoxb-…').fill('xoxb-e2e')
+    await page.getByRole('button', { name: 'Enable', exact: true }).click()
+    await expect(page.getByRole('switch', { name: 'Disable Slack' })).toBeVisible()
+
+    // Remove cleans up so the shared project registry is left empty.
+    await page.getByRole('button', { name: 'Configure Slack' }).click()
+    await page.getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByRole('switch', { name: 'Enable Slack' })).toBeVisible()
+  })
+})
+
+test.describe('Integrations n8n API', () => {
+  test('GET /api/integrations/n8n serves the catalog and the shared URL', async ({ request }) => {
+    const res = await request.get('/api/integrations/n8n')
+    expect(res.ok()).toBeTruthy()
+    const body = await res.json()
+    expect(Array.isArray(body.catalog)).toBeTruthy()
+    expect(body.catalog.length).toBeGreaterThan(0)
+    expect(typeof body.directory).toBe('string')
+    expect(typeof body.n8nUrl).toBe('string')
   })
 
-  test('Save buttons exist', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByRole('button', { name: 'Save Jira' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Confluence' })).toBeVisible()
+  test('POST then DELETE /api/integrations/n8n round-trips an instance', async ({ request }) => {
+    const add = await request.post('/api/integrations/n8n', {
+      data: { node: 'slack', enabled: true, params: { channel: '#ops' } }
+    })
+    expect(add.ok()).toBeTruthy()
+    const added = await add.json()
+    const mine = added.instances.find((i: { node: string }) => i.node === 'slack')
+    expect(mine).toBeTruthy()
+    // ctxforge derives the id and the workflow id; the request carries neither.
+    expect(mine.id).toBe('slack')
+    expect(mine.workflowId).toBe('ctxforge-slack')
+
+    // Toggling keeps the stored parameters.
+    const off = await request.post('/api/integrations/n8n/slack/toggle', { data: { enabled: false } })
+    expect(off.ok()).toBeTruthy()
+    const toggled = await off.json()
+    const still = toggled.instances.find((i: { node: string }) => i.node === 'slack')
+    expect(still.enabled).toBe(false)
+    expect(still.params.channel).toBe('#ops')
+
+    const del = await request.delete('/api/integrations/n8n/slack')
+    expect(del.ok()).toBeTruthy()
+    const gone = await del.json()
+    expect(gone.instances.some((i: { id: string }) => i.id === 'slack')).toBeFalsy()
   })
 
-  test('import buttons exist', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByRole('button', { name: 'Import issue' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Import page' })).toBeVisible()
-  })
-
-  test('secrets info message is shown', async ({ page }) => {
-    await page.goto('/integrations')
-    await expect(page.getByText('Secrets are stored in the local SQLite')).toBeVisible()
+  test('POST /api/integrations/n8n rejects an unknown node', async ({ request }) => {
+    const res = await request.post('/api/integrations/n8n', { data: { node: 'not-a-real-node' } })
+    expect(res.status()).toBe(400)
   })
 })
 
@@ -289,7 +341,8 @@ test.describe('Progress route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/progress')
     await expect(page.getByRole('heading', { name: 'Progress & gaps' })).toBeVisible()
-    await expect(page.getByText('Documented deliverables')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Documented deliverables' })).toBeVisible()
   })
 
   test('present and gaps sections exist', async ({ page }) => {
@@ -304,66 +357,117 @@ test.describe('Progress route', () => {
   })
 })
 
-test.describe('Prompt route', () => {
-  test('renders heading and subheading', async ({ page }) => {
+test.describe('Analyze & Prompt route', () => {
+  test('renders the heading, the focus selector and the prompt box', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByRole('heading', { name: 'Prompt studio' })).toBeVisible()
-    await expect(page.getByText('One prompt, adapted to the tool')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Analyze & Prompt' })).toBeVisible()
+    // The analysis focus is a searchable select; the prompt itself lives in an
+    // editable box beside a single send icon.
+    await expect(page.getByText('Analysis focus', { exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Analysis prompt' })).toBeVisible()
   })
 
-  test('your tool section exists', async ({ page }) => {
+  test('the AI way is shown read-only and links to Settings', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByText('Your tool', { exact: true })).toBeVisible()
+    // The page never asks which AI to use — that is configured once in Settings.
+    // It shows the way it will run with and links there to change it.
+    const chip = page.getByRole('link', { name: /Runs with/ })
+    await expect(chip).toBeVisible()
+    await expect(chip).toHaveAttribute('href', '/settings')
   })
 
-  test('variables section exists', async ({ page }) => {
+  test('configuration lives in a sliding sheet without an AI selector', async ({ page }) => {
     await page.goto('/prompt')
+    // The sheet holds only the knobs that shape the prompt — variables, features
+    // and template. Which AI to use, the reasoning effort and the knowledge-base
+    // (RAG) augmentation are configured once in Settings, not here.
+    // The Configure button also names the mapped tool (e.g. "Configure · Cursor"),
+    // so match its prefix rather than the whole label.
+    await page.getByRole('button', { name: /Configure/ }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Analyze & prompt configuration' })).toBeVisible()
     await expect(page.getByText('Variables', { exact: true })).toBeVisible()
-  })
-
-  test('project input placeholder exists', async ({ page }) => {
-    await page.goto('/prompt')
     await expect(page.getByPlaceholder('my-service')).toBeVisible()
+    await expect(page.getByText('Reasoning effort', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('Knowledge base', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('AI tool', { exact: true })).toHaveCount(0)
   })
 
-  test('submit and queue buttons exist', async ({ page }) => {
+  test('prompt history opens in its own sheet', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByRole('button', { name: 'Submit now' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Queue (2h)' })).toBeVisible()
+    await page.getByRole('button', { name: /History/ }).click()
+    await expect(page.getByRole('heading', { name: 'Prompt history' })).toBeVisible()
   })
 
-  test('prompt history section exists', async ({ page }) => {
+  test('a single send icon runs the analysis now', async ({ page }) => {
     await page.goto('/prompt')
-    await expect(page.getByText('Prompt history')).toBeVisible()
+    // Sending the prompt *is* the send-now action; there is no queue or submit.
+    await expect(page.getByRole('button', { name: 'Send prompt now' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Queue (2h)' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Submit now' })).toHaveCount(0)
   })
 })
 
-test.describe('Analyze route', () => {
-  test('renders heading and subheading', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('heading', { name: 'Analyze' })).toBeVisible()
-    await expect(page.getByText('Pick a model and run the investigation')).toBeVisible()
+test.describe('Inventory route', () => {
+  test('renders the heading and the Add affordance', async ({ page }) => {
+    await page.goto('/inventory')
+    await expect(page.getByRole('heading', { name: 'Service inventory' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add service' }).first()).toBeVisible()
   })
 
-  test('model section exists', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByText('Model', { exact: true })).toBeVisible()
+  test('add sheet records a service and its replacement', async ({ page, request }) => {
+    await page.goto('/inventory')
+    await page.getByRole('button', { name: 'Add service' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Add a service' })).toBeVisible()
+    await page.getByPlaceholder('e.g. Mailgun').fill('E2E API Mailgun')
+    await page.getByPlaceholder('e.g. AWS SES').fill('AWS SES')
+    await page.getByPlaceholder('e.g. Prefer to move this to AWS SES when we rewrite.').fill('move to AWS SES')
+    await page.getByRole('button', { name: 'Add service' }).last().click()
+    // The card shows the replacement decision the user chose.
+    await expect(page.getByText('AWS SES').first()).toBeVisible()
+
+    // Clean up through the API so the shared project file is left empty.
+    const view = await (await request.get('/api/inventory')).json()
+    const mine = view.entries.find((e: { service: string }) => e.service === 'E2E API Mailgun')
+    if (mine) await request.delete(`/api/inventory/${mine.id}`)
+  })
+})
+
+test.describe('Inventory API', () => {
+  test('GET /api/inventory returns entries and the directory', async ({ request }) => {
+    const res = await request.get('/api/inventory')
+    expect(res.status()).toBe(200)
+    const body = await res.json()
+    expect(Array.isArray(body.entries)).toBe(true)
+    expect(typeof body.directory).toBe('string')
   })
 
-  test('Ollama and Agent CLI buttons exist', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('button', { name: 'Ollama (local)' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Agent CLI' })).toBeVisible()
+  test('POST then DELETE round-trips a service decision', async ({ request }) => {
+    const add = await request.post('/api/inventory', {
+      data: { service: 'Mailgun', responsibility: 'email', note: 'prefer AWS SES', replacement: 'AWS SES' }
+    })
+    expect(add.ok()).toBeTruthy()
+    const added = await add.json()
+    const mine = added.entries.find((e: { service: string }) => e.service === 'Mailgun')
+    expect(mine).toBeTruthy()
+    expect(mine.replacement).toBe('AWS SES')
+    expect(mine.note).toBe('prefer AWS SES')
+
+    const del = await request.delete(`/api/inventory/${mine.id}`)
+    expect(del.ok()).toBeTruthy()
+    const gone = await del.json()
+    expect(gone.entries.some((e: { id: string }) => e.id === mine.id)).toBeFalsy()
   })
 
-  test('Run analysis button exists', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByRole('button', { name: 'Run analysis' })).toBeVisible()
+  test('POST /api/inventory rejects a blank service', async ({ request }) => {
+    const res = await request.post('/api/inventory', { data: { service: '   ' } })
+    expect(res.status()).toBe(400)
   })
 
-  test('output section exists', async ({ page }) => {
-    await page.goto('/analyze')
-    await expect(page.getByText('Output', { exact: true })).toBeVisible()
+  test('DELETE /api/inventory/{unknown} returns 404', async ({ request }) => {
+    const res = await request.delete('/api/inventory/definitely-not-here')
+    expect(res.status()).toBe(404)
   })
 })
 
@@ -371,7 +475,8 @@ test.describe('Skills route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/skills')
     await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
-    await expect(page.getByText('Browse and edit the skills')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Browse and edit the skills' })).toBeVisible()
   })
 
   test('Tool and Files sections exist', async ({ page }) => {
@@ -380,13 +485,12 @@ test.describe('Skills route', () => {
     await expect(page.getByText('Files', { exact: true })).toBeVisible()
   })
 
-  test('edit/split/preview buttons appear after selecting a file', async ({ page }) => {
-    // The segmented control only renders when a file is selected.
-    // Without a tool directory there are no files to select, so we verify
-    // the "Select a file to edit." empty state instead.
-    await page.goto('/skills')
-    // The empty state message appears when no file is selected.
-    // If a tool directory exists with skills, clicking one would reveal the buttons.
+  test('mode is URL state and does not break the page', async ({ page }) => {
+    // The editor mode lives in ?mode=; without a tool directory no file is
+    // selectable, but the param must still round-trip through the router.
+    await page.goto('/skills?mode=preview')
+    await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
+    await expect(page).toHaveURL(/mode=preview/)
   })
 
   test('new file button exists', async ({ page }) => {
@@ -398,13 +502,24 @@ test.describe('Skills route', () => {
     await page.goto('/skills?tool=claude')
     await expect(page).toHaveURL(/tool=claude/)
   })
+
+  test('clicking a tool chip records it in the query param', async ({ page }) => {
+    await page.goto('/skills')
+    await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
+    // The tool selector is the shared FilterChips; picking a tool must write
+    // ?tool= into the URL even when the highlight is a detected default that is
+    // not yet a param, so the choice is linkable and survives a refresh.
+    await page.locator('section.card').first().getByRole('button').first().click()
+    await expect(page).toHaveURL(/tool=/)
+  })
 })
 
 test.describe('Audit route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/audit')
     await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible()
-    await expect(page.getByText('Every process the tooling UI runs')).toBeVisible()
+    // The explanation lives in the header's info affordance, not a paragraph.
+    await expect(page.getByRole('button', { name: 'Every process the tooling UI runs' })).toBeVisible()
   })
 
   test('kind and status filters exist', async ({ page }) => {
@@ -442,17 +557,48 @@ test.describe('Settings route', () => {
   test('renders heading and subheading', async ({ page }) => {
     await page.goto('/settings')
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-    await expect(page.getByText('Local configuration')).toBeVisible()
+    // The explanation lives in the header's info affordance.
+    await expect(
+      page.getByRole('button', { name: 'Local configuration. Nothing here leaves this machine.' })
+    ).toBeVisible()
+  })
+
+  test('uses the full page with an in-page section index', async ({ page }) => {
+    await page.goto('/settings')
+    // The section index (visible at the lg breakpoint) jumps between the groups.
+    const nav = page.getByRole('navigation', { name: 'Settings sections' })
+    await expect(nav).toBeVisible()
+    for (const label of ['AI ways', 'Models', 'Automation', 'Image OCR', 'Server']) {
+      await expect(nav.getByRole('button', { name: label })).toBeVisible()
+    }
+  })
+
+  test('AI ways section exists', async ({ page }) => {
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { name: 'AI ways' })).toBeVisible()
+    await expect(page.getByText('Map actions to ways')).toBeVisible()
+  })
+
+  test('reasoning effort and RAG live per action under Map actions to ways', async ({ page }) => {
+    await page.goto('/settings')
+    // Every mapped action carries its own low/medium/high control.
+    const analyze = page.getByRole('group', { name: /run reasoning effort/ })
+    await expect(analyze.getByRole('button', { name: 'low' })).toBeVisible()
+    await expect(analyze.getByRole('button', { name: 'medium' })).toBeVisible()
+    await expect(analyze.getByRole('button', { name: 'high' })).toBeVisible()
+    await expect(page.getByRole('group', { name: /agent reasoning effort/ })).toBeVisible()
+    // Only the analyze action augments its prompt with the knowledge base (RAG).
+    await expect(page.getByText('Augment with knowledge base (RAG)')).toBeVisible()
   })
 
   test('AI models section exists', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('AI models', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'AI models' })).toBeVisible()
   })
 
-  test('Ollama URL placeholder exists', async ({ page }) => {
+  test('Local LLM URL placeholder exists', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByPlaceholder('http://localhost:11434')).toBeVisible()
+    await expect(page.getByPlaceholder('http://localhost:11434').first()).toBeVisible()
   })
 
   test('model placeholders exist', async ({ page }) => {
@@ -460,30 +606,42 @@ test.describe('Settings route', () => {
     await expect(page.getByPlaceholder('nomic-embed-text')).toBeVisible()
     await expect(page.getByPlaceholder('llama3.1')).toBeVisible()
     // The vision model (llava) input only appears when OCR engine is set to vision.
-    await page.getByRole('button', { name: 'Vision AI model' }).click()
+    await page.getByRole('button', { name: 'Local vision model' }).click()
     await expect(page.getByPlaceholder('llava')).toBeVisible()
   })
 
-  test('save settings button exists', async ({ page }) => {
+  test('a clean load has no dirty bar and an edit reveals it', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Save settings' }).first()).toBeVisible()
+    // Nothing to save yet, so the floating unsaved-changes bar is absent.
+    await expect(page.getByText('You have modified your settings.')).toHaveCount(0)
+    // Editing a field flips the page to dirty and surfaces the floating bar.
+    await page.getByPlaceholder('http://localhost:11434').first().fill('http://localhost:9999')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save changes' }).first()).toBeVisible()
+  })
+
+  test('Automation (n8n) section has the shared base URL field', async ({ page }) => {
+    await page.goto('/settings')
+    await expect(page.getByRole('heading', { name: 'Automation (n8n)' })).toBeVisible()
+    await expect(page.getByPlaceholder('http://localhost:5678')).toBeVisible()
   })
 
   test('Image OCR section exists', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('Image OCR', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image OCR' })).toBeVisible()
   })
 
   test('Server section shows binding info', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByText('Server', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Server' })).toBeVisible()
     await expect(page.getByText('Binding: localhost only')).toBeVisible()
   })
 
   test('OCR engine choice buttons exist', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Image to text only' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Vision AI model' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Image to text' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Local vision model' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Paid vision service' })).toBeVisible()
   })
 })
 
@@ -520,7 +678,7 @@ test.describe('API endpoints (loopback = no auth)', () => {
     const res = await request.get('/api/settings')
     expect(res.status()).toBe(200)
     const body = await res.json()
-    expect(body.ollamaUrl).toBeDefined()
+    expect(body.llmUrl).toBeDefined()
     expect(body.ocrEngine).toBeDefined()
   })
 
@@ -531,12 +689,13 @@ test.describe('API endpoints (loopback = no auth)', () => {
     expect(Array.isArray(body)).toBe(true)
   })
 
-  test('GET /api/integrations returns jira and confluence', async ({ request }) => {
+  test('GET /api/integrations returns every tracker', async ({ request }) => {
     const res = await request.get('/api/integrations')
     expect(res.status()).toBe(200)
     const body = await res.json()
-    expect(body.jira).toBeDefined()
-    expect(body.confluence).toBeDefined()
+    for (const kind of ['jira', 'confluence', 'github', 'gitlab', 'trello']) {
+      expect(body[kind]).toBeDefined()
+    }
   })
 
   test('GET /api/models returns 200', async ({ request }) => {
@@ -553,6 +712,16 @@ test.describe('API endpoints (loopback = no auth)', () => {
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.total).toBe(22)
+    // Each catalogue document reports any folder expansion (product-overview.md
+    // → product-overview/N-title.md) so a large project is not capped at 22
+    // files; `expanded` counts every sub-document found.
+    expect(typeof body.expanded).toBe('number')
+    expect(Array.isArray(body.documents)).toBe(true)
+    for (const doc of body.documents) {
+      expect(typeof doc.name).toBe('string')
+      expect(['present', 'missing']).toContain(doc.status)
+      if (doc.children) expect(Array.isArray(doc.children)).toBe(true)
+    }
   })
 
   test('GET /api/prompt returns template', async ({ request }) => {
@@ -680,7 +849,7 @@ test.describe('Settings mutation via API', () => {
   test('POST /api/settings saves and returns updated', async ({ request }) => {
     const res = await request.post('/api/settings', {
       data: {
-        ollamaUrl: 'http://localhost:11434',
+        llmUrl: 'http://localhost:11434',
         embeddingModel: 'nomic-embed-text',
         chatModel: 'llama3.1',
         ocrModel: 'llava',
@@ -689,17 +858,37 @@ test.describe('Settings mutation via API', () => {
     })
     expect(res.status()).toBe(200)
     const body = await res.json()
-    expect(body.ollamaUrl).toBe('http://localhost:11434')
+    expect(body.llmUrl).toBe('http://localhost:11434')
     expect(body.ocrEngine).toBe('plain')
   })
 
-  test('POST /api/settings forces ocrEngine to plain unless vision', async ({ request }) => {
+  test('POST /api/settings forces ocrEngine to plain unless vision or cloud', async ({ request }) => {
     const res = await request.post('/api/settings', {
-      data: { ollamaUrl: '', embeddingModel: '', chatModel: '', ocrModel: '', ocrEngine: 'bogus' }
+      data: { llmUrl: '', embeddingModel: '', chatModel: '', ocrModel: '', ocrEngine: 'bogus' }
     })
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.ocrEngine).toBe('plain')
+  })
+
+  test('POST /api/settings stores the shared n8n base URL', async ({ request }) => {
+    const res = await request.post('/api/settings', {
+      data: {
+        llmUrl: '',
+        embeddingModel: '',
+        chatModel: '',
+        ocrModel: '',
+        ocrEngine: 'plain',
+        n8nUrl: 'http://n8n.test:5678'
+      }
+    })
+    expect(res.status()).toBe(200)
+    const body = await res.json()
+    expect(body.n8nUrl).toBe('http://n8n.test:5678')
+    // Reset so the shared setting used by the Integrations page is the default.
+    await request.post('/api/settings', {
+      data: { llmUrl: '', embeddingModel: '', chatModel: '', ocrModel: '', ocrEngine: 'plain', n8nUrl: '' }
+    })
   })
 })
 
@@ -732,12 +921,12 @@ test.describe('Event lifecycle via API', () => {
 })
 
 test.describe('Knowledge text add and query', () => {
-  test('add a note returns 502 without Ollama running', async ({ request }) => {
-    // Without Ollama, the embedding pipeline cannot persist chunks.
+  test('add a note returns 502 without a local LLM running', async ({ request }) => {
+    // Without a local LLM, the embedding pipeline cannot persist chunks.
     const add = await request.post('/api/knowledge/text', {
       data: { id: 'e2e-note', content: 'Test note for e2e coverage', scope: { id: 'default', roles: [] } }
     })
-    // 502 = pipeline persist error (no Ollama), 200 = success (Ollama available).
+    // 502 = pipeline persist error (no local LLM), 200 = success (local LLM available).
     // Either is acceptable; the point is the endpoint accepts the request.
     expect([200, 502]).toContain(add.status())
 
@@ -795,11 +984,11 @@ test.describe('V1 search and index', () => {
     expect(res.status()).toBe(400)
   })
 
-  test('POST /v1/index accepts or fails without Ollama', async ({ request }) => {
+  test('POST /v1/index accepts or fails without a local LLM', async ({ request }) => {
     const res = await request.post('/v1/index', {
       data: { id: 'v1-e2e', type: 'text', content: 'V1 index e2e test', source: 'e2e' }
     })
-    // 200 = Ollama available; 502 = no Ollama (pipeline persist error).
+    // 200 = local LLM available; 502 = no local LLM (pipeline persist error).
     expect([200, 502]).toContain(res.status())
 
     // Cleanup if it was created.
@@ -822,6 +1011,7 @@ test.describe('V1 search and index', () => {
 
 test.describe('Integrations save', () => {
   test('POST /api/integrations saves config', async ({ request }) => {
+    const blank = { baseUrl: '', email: '', token: '', scopeId: 'default', scopeRoles: '' }
     const res = await request.post('/api/integrations', {
       data: {
         jira: {
@@ -831,18 +1021,16 @@ test.describe('Integrations save', () => {
           scopeId: 'default',
           scopeRoles: ''
         },
-        confluence: {
-          baseUrl: 'https://test.atlassian.net',
-          email: 'e2e@test.com',
-          token: '',
-          scopeId: 'default',
-          scopeRoles: ''
-        }
+        confluence: { ...blank, baseUrl: 'https://test.atlassian.net', email: 'e2e@test.com' },
+        github: { ...blank, baseUrl: 'https://api.github.com' },
+        gitlab: { ...blank, baseUrl: 'https://gitlab.com' },
+        trello: { ...blank, email: 'e2e-key' }
       }
     })
     expect(res.status()).toBe(200)
     const body = await res.json()
     expect(body.jira.baseUrl).toBe('https://test.atlassian.net')
+    expect(body.github.baseUrl).toBe('https://api.github.com')
   })
 })
 

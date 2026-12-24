@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tsiract/ctxforge/internal/extract"
+	"github.com/tsiract/ctxforge/internal/inventory"
 )
 
 // A handed-off rewrite never revamps the project it read. Context Forge reads
@@ -77,8 +78,11 @@ func newScaffold(root string, f extract.Facts, t Target, agent, reason string) (
 		rel = r
 	}
 	rel = filepath.ToSlash(rel)
+	// The inventory's service decisions travel into the brief so the agent
+	// recreating the project honours how each third-party service is replaced.
+	inv, _ := inventory.Load(root)
 	files := map[string]string{
-		briefFile: briefMarkdown(f, t, agent, reason, rel),
+		briefFile: briefMarkdown(f, t, agent, reason, rel, inv.Entries),
 	}
 	if data, err := json.MarshalIndent(scaffoldManifest{
 		SchemaVersion: 1,
@@ -110,8 +114,9 @@ func newScaffold(root string, f extract.Facts, t Target, agent, reason string) (
 }
 
 // briefMarkdown is the hand-off brief: the rules (recreate, do not revamp), the
-// target, and the source facts the recreation must honour.
-func briefMarkdown(f extract.Facts, t Target, agent, reason, rel string) string {
+// target, and the source facts the recreation must honour. The inventory's
+// service decisions are appended when any entry records a note or a replacement.
+func briefMarkdown(f extract.Facts, t Target, agent, reason, rel string, entries []inventory.Entry) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Recreate this project as %s\n\n", t.Label)
 	fmt.Fprintf(&b, "This folder (`%s`) is a fresh, empty project scaffolded by Context Forge.\n", rel)
@@ -153,6 +158,30 @@ func briefMarkdown(f extract.Facts, t Target, agent, reason, rel string) string 
 	b.WriteString(factLine("Manifests", manifestPaths(f.Manifests)))
 	if f.Root != "" {
 		fmt.Fprintf(&b, "Source root: %s\n", f.Root)
+	}
+	b.WriteString(serviceDecisions(entries))
+	return b.String()
+}
+
+// serviceDecisions renders the inventory's per-service decisions for the brief.
+// Only an entry with a note or a replacement is listed, so an untouched service
+// does not clutter the brief.
+func serviceDecisions(entries []inventory.Entry) string {
+	var b strings.Builder
+	for _, e := range entries {
+		note := strings.TrimSpace(e.Note)
+		repl := strings.TrimSpace(e.Replacement)
+		if note == "" && repl == "" {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("\n## Service decisions (from the inventory)\n\n")
+		}
+		if repl != "" {
+			fmt.Fprintf(&b, "- **%s** -> %s: %s\n", e.Service, repl, note)
+		} else {
+			fmt.Fprintf(&b, "- **%s**: %s\n", e.Service, note)
+		}
 	}
 	return b.String()
 }

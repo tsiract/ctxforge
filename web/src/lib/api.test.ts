@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { IntegrationView } from './types'
+import type { Integrations, IntegrationView } from './types'
 
 // Mock fetch globally; api.ts calls fetch for everything except upload (XHR).
 const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 
 // Import after stubbing global fetch.
-const { api } = await import('./api')
+const { api, clearRequestCache } = await import('./api')
 
 function jsonResponse(body: unknown, status = 200) {
   return {
@@ -27,6 +27,8 @@ const emptyIntegration: IntegrationView = {
 
 beforeEach(() => {
   fetchMock.mockReset()
+  // Reads are memoized per view; drop the memo so each test fetches afresh.
+  clearRequestCache()
 })
 
 afterEach(() => {
@@ -34,10 +36,15 @@ afterEach(() => {
 })
 
 describe('api.session', () => {
-  it('GETs /api/session', async () => {
+  it('GETs /api/session without a view signal (reads are never aborted)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ local: true, authenticated: true }))
     const res = await api.session()
-    expect(fetchMock).toHaveBeenCalledWith('/api/session', { credentials: 'same-origin' })
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/session')
+    expect(opts.credentials).toBe('same-origin')
+    // A read is detached from the view's abort signal, so an in-flight read
+    // always settles and can never leave a page stuck on "Loading…".
+    expect(opts.signal).toBeUndefined()
     expect(res.local).toBe(true)
   })
 })
@@ -50,6 +57,13 @@ describe('api.unlock', () => {
     expect(path).toBe('/api/session')
     expect(opts.method).toBe('POST')
     expect(JSON.parse(opts.body).pin).toBe('1234')
+  })
+
+  it('carries the view abort signal on a write', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.unlock('1234')
+    // A write is not idempotent, so it stays tied to the view signal.
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
 })
 
@@ -70,9 +84,34 @@ describe('api.facts', () => {
   })
 })
 
+describe('api.setupStatus / initialize', () => {
+  it('GETs /api/setup', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ initialized: false }))
+    const res = await api.setupStatus()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/setup')
+    expect(res.initialized).toBe(false)
+  })
+
+  it('POSTs to /api/setup with no agent', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ initialized: true, agent: 'claude' }))
+    const res = await api.initialize()
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/setup')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).agent).toBe('')
+    expect(res.initialized).toBe(true)
+  })
+
+  it('POSTs a chosen agent', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ initialized: true, agent: 'cursor' }))
+    await api.initialize('cursor')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).agent).toBe('cursor')
+  })
+})
+
 describe('api.settings / saveSettings', () => {
   it('GETs /api/settings', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ ollamaUrl: 'x' }))
+    fetchMock.mockResolvedValue(jsonResponse({ llmUrl: 'x' }))
     await api.settings()
     expect(fetchMock.mock.calls[0][0]).toBe('/api/settings')
   })
@@ -125,6 +164,14 @@ describe('api.documents / addText / query / deleteDocument', () => {
 })
 
 describe('api.integrations', () => {
+  const all: Integrations = {
+    jira: emptyIntegration,
+    confluence: emptyIntegration,
+    github: emptyIntegration,
+    gitlab: emptyIntegration,
+    trello: emptyIntegration
+  }
+
   it('lists', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ jira: {}, confluence: {} }))
     await api.integrations()
@@ -133,20 +180,68 @@ describe('api.integrations', () => {
 
   it('saves', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
-    await api.saveIntegrations({ jira: emptyIntegration, confluence: emptyIntegration })
+    await api.saveIntegrations(all)
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
   })
 
-  it('imports jira', async () => {
+  it('verifies a tracker', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.verifyIntegration('github')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/github/verify')
+  })
+
+  it('imports a jira issue by key', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ id: 'jira-1' }))
-    await api.importJira({ key: 'PROJ-1' })
+    await api.importFrom('jira', { key: 'PROJ-1' })
     expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/jira/import')
   })
 
-  it('imports confluence', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ id: 'cf-1' }))
-    await api.importConfluence({ id: 'page-1' })
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/confluence/import')
+  it('imports a trello card by id', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ id: 'card-1' }))
+    await api.importFrom('trello', { id: 'card-1' })
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/trello/import')
+  })
+})
+
+describe('api.n8n', () => {
+  it('lists the catalog and instances', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ catalog: [{ id: 'slack', name: 'Slack', category: 'Communication', docs: '' }], instances: [] })
+    )
+    const view = await api.n8n()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/integrations/n8n')
+    expect(view.catalog[0].id).toBe('slack')
+  })
+
+  it('adds an integration with enabled + params (the workflow id and URL are managed)', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
+    await api.addN8n({ node: 'slack', enabled: true, params: { channel: '#ops' } })
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/integrations/n8n')
+    expect(opts.method).toBe('POST')
+    const body = JSON.parse(opts.body)
+    expect(body.node).toBe('slack')
+    expect(body.enabled).toBe(true)
+    expect(body.params.channel).toBe('#ops')
+    expect(body.workflowId).toBeUndefined()
+    expect(body.baseUrl).toBeUndefined()
+  })
+
+  it('toggles an integration', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
+    await api.toggleN8n('slack', false)
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/integrations/n8n/slack/toggle')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).enabled).toBe(false)
+  })
+
+  it('removes an integration by id', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ instances: [] }))
+    await api.removeN8n('slack')
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/integrations/n8n/slack')
+    expect(opts.method).toBe('DELETE')
   })
 })
 
@@ -165,7 +260,7 @@ describe('api.models / progress / analyze', () => {
 
   it('analyzes', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}))
-    await api.analyze({ engine: 'ollama', model: 'llama3.1' })
+    await api.analyze({ engine: 'llm', model: 'llama3.1' })
     expect(fetchMock.mock.calls[0][0]).toBe('/api/analyze')
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
   })
@@ -580,5 +675,36 @@ describe('api.upload (XHR)', () => {
 
     const result = await api.upload(new FormData())
     expect(result).toBe('plain text response')
+  })
+})
+
+describe('api.inventory', () => {
+  // The upload block calls vi.unstubAllGlobals(), which drops the module-level
+  // fetch stub; re-stub it here so these tests keep hitting the mock.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  it('GETs /api/inventory', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ entries: [], directory: '/p/.ai-context/inventory' }))
+    const res = await api.inventory()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/inventory')
+    expect(res.directory).toBe('/p/.ai-context/inventory')
+  })
+
+  it('POSTs a service decision to /api/inventory', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ entries: [{ id: 'mailgun', service: 'Mailgun' }] }))
+    await api.saveInventory({ service: 'Mailgun', replacement: 'AWS SES' })
+    const [path, opts] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/inventory')
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body).replacement).toBe('AWS SES')
+  })
+
+  it('DELETEs /api/inventory/{id}', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ entries: [] }))
+    await api.removeInventory('mailgun')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/inventory/mailgun')
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE')
   })
 })

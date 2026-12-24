@@ -7,6 +7,64 @@
   --color-accent-400: #22e6c3;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, monospace;
+
+  /* Enter/leave animations for the shadcn-svelte (bits-ui) primitives. */
+  --animate-dialog-overlay: dialog-overlay-in 0.18s ease both;
+  --animate-dialog-content: dialog-content-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-tooltip: tooltip-in 0.12s ease both;
+}
+
+/*
+ * shadcn-svelte tokens. The primitives address colours as `bg-background`,
+ * `text-muted-foreground`, `border-border`, … so the semantic names below must
+ * exist. `@theme inline` maps them to the runtime vars declared in :root /
+ * .dark, so a single set of component classes follows the light/dark theme.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@keyframes dialog-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-content-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
 }
 
 /*
@@ -23,12 +81,33 @@
   --surface: #ffffff;
   --surface-2: #f4f7fb;
   --border: rgba(15, 23, 42, 0.12);
-  --card-bg: linear-gradient(180deg, #ffffff, #fafcff);
+  --card-bg: #ffffff;
   --field-bg: #f7f9fc;
   --nav-hover: rgba(15, 23, 42, 0.05);
-  --page-bg:
-    radial-gradient(1200px 600px at 15% -10%, rgba(47, 128, 255, 0.1), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(34, 230, 195, 0.1), transparent 55%), #f6f8fc;
+  --radius: 0.75rem;
+  --background: #f6f8fc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #2f80ff;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f8;
+  --secondary-foreground: #0f172a;
+  --muted: #eef2f8;
+  --muted-foreground: #5a6b80;
+  --accent: #eef2f8;
+  --accent-foreground: #0f172a;
+  --destructive: #e11d48;
+  --destructive-foreground: #ffffff;
+  --input: rgba(15, 23, 42, 0.12);
+  --ring: #2f80ff;
+  --page-bg: #f6f8fc;
+  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.1), 0 2px 4px -2px rgba(15, 23, 42, 0.1);
 
   --color-slate-950: #f6f8fc;
   --color-slate-900: #ffffff;
@@ -49,12 +128,28 @@
   --surface: #0c1220;
   --surface-2: #080c16;
   --border: rgba(148, 163, 184, 0.16);
-  --card-bg: linear-gradient(180deg, rgba(20, 28, 45, 0.85), rgba(12, 18, 32, 0.85));
+  --card-bg: #0c1220;
   --field-bg: rgba(8, 12, 22, 0.7);
   --nav-hover: rgba(148, 163, 184, 0.1);
-  --page-bg:
-    radial-gradient(1200px 600px at 15% -10%, rgba(47, 128, 255, 0.14), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(34, 230, 195, 0.1), transparent 55%), #05070d;
+  --background: #05070d;
+  --foreground: #f8fafc;
+  --card: #0c1220;
+  --card-foreground: #f8fafc;
+  --popover: #0c1220;
+  --popover-foreground: #f8fafc;
+  --primary: #2f80ff;
+  --primary-foreground: #ffffff;
+  --secondary: #1b2537;
+  --secondary-foreground: #f8fafc;
+  --muted: #161f31;
+  --muted-foreground: #94a3b8;
+  --accent: #1b2537;
+  --accent-foreground: #f8fafc;
+  --destructive: #e11d48;
+  --destructive-foreground: #ffffff;
+  --input: rgba(148, 163, 184, 0.22);
+  --ring: #2f80ff;
+  --page-bg: #05070d;
 
   --color-slate-950: #05070d;
   --color-slate-900: #0a0f1c;
@@ -82,30 +177,70 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Smooth, app-like navigation using the View Transition API. */
+/* Smooth navigation using the View Transition API — a plain cross-fade only.
+   No slide/translate: directional movement on every link click reads as jank,
+   not polish. */
 @view-transition {
   navigation: auto;
 }
 
 ::view-transition-old(root) {
-  animation: fade-out 0.18s ease both;
+  animation: fade-out 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 ::view-transition-new(root) {
-  animation: fade-in 0.24s ease both;
+  animation: fade-in 0.25s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @keyframes fade-out {
   to {
     opacity: 0;
-    transform: translateY(4px);
   }
 }
 
 @keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+  }
+}
+
+/* Page-load indicator pinned to the bottom edge of the admin header. An
+   indeterminate blue bar slides across while a request is in flight. */
+.loading-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.loading-bar span {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 9999px;
+  background: var(--color-brand-500);
+  animation: loading-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes loading-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
   }
 }
 
@@ -113,7 +248,16 @@ body {
   border: 1px solid var(--border);
   background: var(--card-bg);
   border-radius: 1rem;
-  backdrop-filter: blur(8px);
+}
+
+/*
+ * Centres a dialog panel with the standalone `translate` property. Using
+ * `transform` here would be overwritten by the enter animation's
+ * `transform: scale(0.96)`, pushing the panel off-centre; `translate` is a
+ * separate property so both apply.
+ */
+.dialog-panel {
+  translate: -50% -50%;
 }
 
 .field {
@@ -121,12 +265,13 @@ body {
   border-radius: 0.65rem;
   border: 1px solid var(--border);
   background: var(--field-bg);
-  padding: 0.6rem 0.8rem;
+  padding: 0 0.8rem;
+  min-height: 44px;
   color: inherit;
   outline: none;
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .field:focus {
@@ -139,18 +284,27 @@ body {
   cursor: not-allowed;
 }
 
+/* A field with a leading icon: the icon is absolutely positioned inside the
+ * field's box, so the text must start past it. This is its own class because
+ * `.field`'s unlayered padding beats a Tailwind `pl-*` utility. */
+.field-icon {
+  padding-left: 2.25rem;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   border-radius: 0.65rem;
-  padding: 0.6rem 1rem;
+  padding: 0 1rem;
+  min-height: 44px;
   font-weight: 600;
   cursor: pointer;
   transition:
-    transform 0.1s ease,
-    background 0.15s ease,
-    opacity 0.15s ease;
+    transform var(--transition-fast),
+    background var(--transition-fast),
+    opacity var(--transition-fast);
   border: 1px solid transparent;
 }
 
@@ -159,7 +313,7 @@ body {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--color-brand-500), var(--color-brand-600));
+  background: var(--color-brand-500);
   color: white;
 }
 
@@ -227,16 +381,111 @@ body {
   color: #fcd34d;
 }
 
+.chip-danger {
+  border-color: rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.12);
+  color: #e11d48;
+}
+
+:root.dark .chip-danger {
+  color: #fda4af;
+}
+
+.chip-info {
+  border-color: rgba(47, 128, 255, 0.4);
+  background: rgba(47, 128, 255, 0.12);
+  color: #1e5fe0;
+}
+
+:root.dark .chip-info {
+  color: #8ab4ff;
+}
+
+/*
+ * Inline state text. A status color must mean the same thing everywhere, so
+ * success/warn/danger text uses these helpers instead of a raw palette utility
+ * that drifts between themes. Paired with a glyph or label, never color alone.
+ */
+.text-success {
+  color: #047857;
+}
+
+:root.dark .text-success {
+  color: #6ee7b7;
+}
+
+.text-warn {
+  color: #b45309;
+}
+
+:root.dark .text-warn {
+  color: #fcd34d;
+}
+
+.text-danger {
+  color: #e11d48;
+}
+
+:root.dark .text-danger {
+  color: #fda4af;
+}
+
+/*
+ * A quiet inline notice for a limitation, a plan-change warning or a
+ * consequence. Only the tint is set here, so it composes with `.card` or a
+ * bordered block without fighting their radius or padding.
+ */
+.callout-warn {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.callout-danger {
+  border-color: rgba(244, 63, 94, 0.3);
+  background: rgba(244, 63, 94, 0.08);
+}
+
+.callout-info {
+  border-color: rgba(47, 128, 255, 0.3);
+  background: rgba(47, 128, 255, 0.08);
+}
+
+.callout-success {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+/*
+ * App shell. The sidebar is a real full-height column with its own surface so
+ * the frame reads as "navigation beside content" instead of a floating card;
+ * the group titles and the active accent bar make each tab easy to spot.
+ */
+.sidebar {
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+}
+
+.nav-section {
+  padding: 0 0.75rem 0.4rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+
 .nav-link {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.65rem;
   border-radius: 0.6rem;
-  padding: 0.55rem 0.75rem;
+  padding: 0 0.75rem;
+  min-height: 44px;
   color: var(--color-slate-400);
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .nav-link:hover {
@@ -245,9 +494,20 @@ body {
 }
 
 .nav-link[aria-current='page'] {
-  background: linear-gradient(135deg, rgba(47, 128, 255, 0.22), rgba(34, 230, 195, 0.12));
+  background: color-mix(in oklab, var(--color-brand-500) 14%, transparent);
   color: var(--color-brand-600);
   box-shadow: inset 0 0 0 1px rgba(47, 128, 255, 0.4);
+}
+
+.nav-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0.1rem;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--color-brand-500);
 }
 
 :root.dark .nav-link[aria-current='page'] {
@@ -264,15 +524,23 @@ body {
 }
 
 .seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   background: transparent;
   color: var(--color-slate-400);
   border-radius: 0.45rem;
-  padding: 0.3rem 0.55rem;
-  font-size: 0.75rem;
+  padding: 0 0.75rem;
+  min-height: 44px;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   line-height: 1;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .seg button[aria-pressed='true'] {
@@ -385,6 +653,516 @@ body {
   text-align: left;
 }
 
+/*
+ * Chat surface. Analyze & Prompt is a chat: a scrollable thread with one
+ * composer pinned at the bottom, so a generated prompt and a streaming analysis
+ * output read the same way. The classes below are unlayered so they win over
+ * Tailwind utilities, matching the rest of the hand-written component styles.
+ */
+.chat-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 7.5rem);
+  min-height: 24rem;
+}
+
+.chat-thread {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 0.25rem 0.1rem 0.5rem;
+  scroll-behavior: smooth;
+}
+
+.chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+
+.chat-row-user {
+  justify-content: flex-end;
+}
+
+.chat-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.6rem;
+  color: white;
+  background: var(--color-brand-500);
+  box-shadow: 0 2px 8px rgba(47, 128, 255, 0.35);
+}
+
+.chat-bubble {
+  max-width: min(42rem, 82%);
+  border-radius: 1rem;
+  padding: 0.65rem 0.95rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.chat-bubble-user {
+  background: var(--color-brand-500);
+  color: white;
+  border-bottom-right-radius: 0.35rem;
+}
+
+.chat-assistant {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.chat-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+
+.chat-pre {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+
+.chat-system {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--nav-hover);
+  padding: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  color: var(--color-slate-400);
+}
+
+.chat-activity {
+  display: flex;
+  gap: 0.5rem;
+  padding-left: 2.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--color-slate-500);
+}
+
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+
+.chat-typing {
+  display: inline-flex;
+  gap: 0.28rem;
+  padding: 0.35rem 0.1rem;
+}
+
+.chat-typing span {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 999px;
+  background: var(--color-slate-500);
+  animation: chat-blink 1.3s infinite ease-in-out both;
+}
+
+.chat-typing span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.chat-typing span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes chat-blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.chat-empty {
+  margin: auto;
+  max-width: 30rem;
+  text-align: center;
+  color: var(--color-slate-400);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.chat-composer {
+  flex: none;
+  padding-top: 0.75rem;
+}
+
+.chat-composer-box {
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  background: var(--surface);
+  padding: 0.55rem 0.6rem 0.5rem 0.85rem;
+  box-shadow: 0 6px 24px rgba(2, 8, 23, 0.08);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.chat-composer-box:focus-within {
+  border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgba(47, 128, 255, 0.18);
+}
+
+.chat-input {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  min-height: 1.6rem;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  outline: none;
+  overflow-y: auto;
+}
+
+.chat-input::placeholder {
+  color: var(--color-slate-500);
+}
+
+.chat-input:disabled {
+  cursor: not-allowed;
+}
+
+.chat-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  min-height: 2.1rem;
+}
+
+.chat-composer-lead {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.chat-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 0.75rem;
+  border: 0;
+  cursor: pointer;
+  color: white;
+  background: var(--color-brand-500);
+  transition:
+    filter 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.chat-send:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.chat-send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chat-composer-hint {
+  margin: 0.45rem 0.25rem 0;
+  font-size: 0.72rem;
+  color: var(--color-slate-500);
+}
+
+/* A compact trigger for a composer's leading slot (e.g. "Configure"). */
+.chat-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+  background: var(--nav-hover);
+  color: var(--color-slate-400);
+  padding: 0.35rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.chat-tool:hover {
+  color: var(--color-slate-200);
+  background: color-mix(in oklab, var(--nav-hover), var(--color-slate-400) 14%);
+}
+
+/*
+ * Searchable select. A compact trigger that opens a filterable option list —
+ * used where the option set is too large for chips (the documented AI tools,
+ * the analysis pre-texts) but the choice must still stay linkable through a
+ * query param.
+ */
+.searchselect {
+  position: relative;
+  display: inline-block;
+  min-width: 12rem;
+}
+
+.searchselect-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+  color: inherit;
+  padding: 0 0.7rem;
+  min-height: 44px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.searchselect-trigger:hover {
+  border-color: color-mix(in oklab, var(--border), var(--color-slate-400) 40%);
+}
+
+.searchselect-trigger:focus-visible,
+.searchselect-trigger[aria-expanded='true'] {
+  border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgba(47, 128, 255, 0.18);
+  outline: none;
+}
+
+.searchselect-trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.searchselect-value,
+.searchselect-placeholder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchselect-placeholder {
+  color: var(--color-slate-500);
+}
+
+.searchselect-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  width: max(100%, 16rem);
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(2, 8, 23, 0.18);
+  overflow: hidden;
+}
+
+.searchselect-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.searchselect-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.searchselect-list {
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: 0.3rem;
+}
+
+.searchselect-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  padding: 0.45rem 0.55rem;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.searchselect-option.active {
+  background: var(--nav-hover);
+}
+
+.searchselect-empty {
+  padding: 0.6rem 0.7rem;
+  font-size: 0.82rem;
+  color: var(--color-slate-500);
+}
+
+/*
+ * Sliding sheet. Built on the Dialog panel; these unlayered rules override the
+ * centred `.dialog-panel` geometry (they come later, so they win) and slide in
+ * from the right edge instead of scaling in place.
+ */
+.sheet {
+  left: auto;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  width: min(440px, 100%);
+  max-width: 100%;
+  translate: 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  animation: sheet-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+.sheet-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 1.1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-icon {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.6rem;
+  color: white;
+  background: var(--color-brand-500);
+}
+
+.sheet-title {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.sheet-sub {
+  margin-top: 0.15rem;
+  font-size: 0.78rem;
+  color: var(--color-slate-400);
+}
+
+.sheet-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.55rem;
+  border: 1px solid transparent;
+  color: var(--color-slate-400);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.sheet-x:hover {
+  color: var(--color-slate-200);
+  background: var(--nav-hover);
+}
+
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+}
+
+.sheet-foot {
+  flex: none;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.9rem 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.sheet-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+  margin-bottom: 0.35rem;
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -393,4 +1171,28 @@ body {
 ::-webkit-scrollbar-thumb {
   background: color-mix(in oklab, var(--color-slate-400) 40%, transparent);
   border-radius: 999px;
+}
+
+/*
+ * Keyboard focus. Fields and the search-select draw their own ring on :focus,
+ * but links, buttons and the segmented control had none, so a keyboard user
+ * could not see where focus was. This adds one visible indicator for every
+ * focusable control, using :focus-visible so a mouse click stays clean.
+ */
+:where(a, button, [role='button'], input, select, textarea, summary):focus-visible,
+[tabindex]:not([tabindex='-1']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Honour a reduced-motion preference: keep the meaning, drop the movement. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

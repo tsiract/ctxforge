@@ -1,0 +1,30 @@
+# Local Qdrant for Context Forge's vector index.
+#
+# This is the convenient development deployment: a single self-hosted Qdrant
+# with persistent local storage under .qdrant/storage (gitignored). It is
+# deliberately not required — with `"qdrant": {"enabled": false}` (the default)
+# retrieval uses the built-in SQLite brute-force path, so a clean checkout and
+# CI need no Docker. Production users can ignore this file and point
+# ctxforge.config.json at their own local or self-hosted Qdrant instance.
+#
+#   docker compose up -d qdrant     # start (or: make qdrant-up)
+#   docker compose down             # stop  (or: make qdrant-down)
+#
+# The gRPC endpoint is 6334 (the official Go client dials gRPC, not the REST
+# port 6333); the REST port is published only for debugging.
+services:
+  qdrant:
+    # Pinned to a stable release compatible with github.com/qdrant/go-client
+    # v1.13.0. Do not track :latest — the payload/index layout must stay fixed
+    # for the vectors already written.
+    image: qdrant/qdrant:v1.13.0
+    container_name: ctxforge-qdrant
+    ports:
+      - "127.0.0.1:6333:6333" # REST (debug only)
+      - "127.0.0.1:6334:6334" # gRPC (what ctxforge uses)
+    volumes:
+      - ./.qdrant/storage:/qdrant/storage
+    environment:
+      # Loopback-only local deployment; no Qdrant Cloud, no external service.
+      QDRANT__SERVICE__GRPC_PORT: "6334"
+    restart: unless-stopped

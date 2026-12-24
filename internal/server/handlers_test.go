@@ -49,7 +49,7 @@ func fakeOllama(t *testing.T) *httptest.Server {
 func newEmbeddingServer(t *testing.T) *Server {
 	t.Helper()
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
-	srv.pipeline.Ollama.BaseURL = fakeOllama(t).URL
+	srv.pipeline.LLM.BaseURL = fakeOllama(t).URL
 	return srv
 }
 
@@ -90,14 +90,14 @@ func TestSettingsGet(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	var body struct {
-		OllamaURL      string `json:"ollamaUrl"`
+		LLMURL         string `json:"llmUrl"`
 		EmbeddingModel string `json:"embeddingModel"`
 		OCREngine      string `json:"ocrEngine"`
 		PlainOcrNote   string `json:"plainOcrNote"`
 	}
 	decodeJSON(t, rec, &body)
-	if body.OllamaURL != "http://localhost:11434" {
-		t.Fatalf("ollamaUrl = %q, want default", body.OllamaURL)
+	if body.LLMURL != "http://localhost:11434" {
+		t.Fatalf("llmUrl = %q, want default", body.LLMURL)
 	}
 	if body.EmbeddingModel == "" || body.OCREngine != "plain" || body.PlainOcrNote == "" {
 		t.Fatalf("unexpected settings: %+v", body)
@@ -113,34 +113,34 @@ func TestSettingsPostEcho(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	var body struct {
-		OllamaURL      string `json:"ollamaUrl"`
+		LLMURL         string `json:"llmUrl"`
 		EmbeddingModel string `json:"embeddingModel"`
 		ChatModel      string `json:"chatModel"`
 		OCREngine      string `json:"ocrEngine"`
 	}
 	decodeJSON(t, rec, &body)
-	if body.OllamaURL != "http://127.0.0.1:12345" || body.EmbeddingModel != "nomic-embed-text" ||
+	if body.LLMURL != "http://127.0.0.1:12345" || body.EmbeddingModel != "nomic-embed-text" ||
 		body.ChatModel != "llama3" || body.OCREngine != "vision" {
 		t.Fatalf("unexpected echo: %+v", body)
 	}
 }
 
-// TestSettingsPostDefaultsOllamaAndOCR covers the two normalization rules: an
-// empty Ollama URL falls back to the local default and any engine other than
-// "vision" is forced to the plain local engine.
-func TestSettingsPostDefaultsOllamaAndOCR(t *testing.T) {
+// TestSettingsPostDefaultsLLMAndOCR covers the two normalization rules: an
+// empty LLM URL falls back to the local default and any engine other than
+// "vision"/"cloud" is forced to the plain local engine.
+func TestSettingsPostDefaultsLLMAndOCR(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
 	rec := serve(srv, http.MethodPost, "/api/settings", `{"ollamaUrl":"","ocrEngine":"weird"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	var body struct {
-		OllamaURL string `json:"ollamaUrl"`
+		LLMURL    string `json:"llmUrl"`
 		OCREngine string `json:"ocrEngine"`
 	}
 	decodeJSON(t, rec, &body)
-	if body.OllamaURL != "http://localhost:11434" {
-		t.Fatalf("ollamaUrl = %q, want default", body.OllamaURL)
+	if body.LLMURL != "http://localhost:11434" {
+		t.Fatalf("llmUrl = %q, want default", body.LLMURL)
 	}
 	if body.OCREngine != "plain" {
 		t.Fatalf("ocrEngine = %q, want forced plain", body.OCREngine)

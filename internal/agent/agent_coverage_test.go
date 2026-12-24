@@ -49,22 +49,25 @@ func TestFindUnknown(t *testing.T) {
 }
 
 func TestArgsUnsupportedAndErrors(t *testing.T) {
-	// A target with no CLI cannot be launched.
-	noCLI, ok := Find("cursor")
-	if !ok || noCLI.Executable != "" {
-		t.Fatalf("expected cursor to have no CLI: %+v", noCLI)
-	}
+	// An adapter with no executable cannot be launched.
+	noCLI := Adapter{Name: "claude", Executable: ""}
 	if _, err := Args(noCLI, "", ""); err == nil {
-		t.Fatal("a CLI-less target must not produce args")
+		t.Fatal("an adapter with no executable must not produce args")
 	}
 
-	// A CLI that is not one of the documented launchers hits the default branch.
-	def, ok := Find("gemini")
-	if !ok || def.Executable == "" {
-		t.Fatalf("expected gemini to have a CLI: %+v", def)
+	// A name that is not in the registry hits the default branch.
+	unknown := Adapter{Name: "definitely-not-a-tool", Executable: "x"}
+	if _, err := Args(unknown, "", ""); err == nil {
+		t.Fatal("an unknown launcher must produce an error")
 	}
-	if _, err := Args(def, "", ""); err == nil {
-		t.Fatal("an unsupported launcher must produce an error")
+
+	// A tool with no documented headless prompt is rejected with a clear reason.
+	zed, ok := Find("zed")
+	if !ok {
+		t.Fatal("expected zed in the registry")
+	}
+	if _, err := Args(zed, "", ""); err == nil {
+		t.Fatal("zed must report that it has no headless prompt")
 	}
 
 	// Effort validation for each supported launcher.
@@ -183,6 +186,43 @@ func TestUpdateManagedRewritesStaleOwnership(t *testing.T) {
 	}
 	if err := ValidateManaged(root, a, "project"); err != nil {
 		t.Fatalf("updated install should validate: %v", err)
+	}
+}
+
+// A managed install that a newer bundle has not yet reached — the files on disk
+// match the manifest, but both differ from the embedded bundle — must update
+// rather than refuse, while a post-install edit still blocks it.
+func TestUpdateManagedAcceptsAdvancedBundle(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Find("codex")
+	if _, err := InstallManaged(root, a, "project"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readManifest(root, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(SkillPath(root, a))
+	ref := filepath.Join(dir, "references", "01-investigation-and-evidence.md")
+	// Simulate a newer bundle: change the file and its recorded hash together so
+	// the install stays internally consistent while trailing the embedded one.
+	body := []byte("newer bundle content\n")
+	if err := os.WriteFile(ref, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.Files["references/01-investigation-and-evidence.md"] = hashBytes(body)
+	if err := writeManifest(root, a, m); err != nil {
+		t.Fatal(err)
+	}
+	status, err := UpdateManaged(root, a, "project")
+	if err != nil || status != "updated" {
+		t.Fatalf("UpdateManaged = %q, %v", status, err)
+	}
+	if err := ValidateManaged(root, a, "project"); err != nil {
+		t.Fatalf("updated install should validate: %v", err)
+	}
+	if got, _ := os.ReadFile(ref); string(got) == string(body) {
+		t.Fatal("update did not restore the bundled file")
 	}
 }
 

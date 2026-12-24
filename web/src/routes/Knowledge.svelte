@@ -3,6 +3,9 @@
   import { app } from '../lib/app.svelte'
   import { navigate } from '../lib/router.svelte'
   import type { DocumentInfo, Hit } from '../lib/types'
+  import InfoTooltip from '../components/InfoTooltip.svelte'
+  import ConfigSheet from '../components/ConfigSheet.svelte'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
 
   // The server may return either a flat hit or one nesting the chunk; the
   // markup reads both, so the local type mirrors that defensively.
@@ -16,6 +19,10 @@
     ocrModel: string
     plainOcrReady: boolean
     plainOcrNote: string
+    cloudOcrReady: boolean
+    ocrCloudUrl: string
+    ocrCloudModel: string
+    hasOcrCloudKey: boolean
     chatModel: string
   }
 
@@ -45,11 +52,39 @@
   let hits = $state<SearchHit[] | null>(null)
   let querying = $state(false)
 
+  // Document deletion confirmation
+  let deleteDocId = $state<string | null>(null)
+  let deleteDocOpen = $state(false)
+
+  function confirmRemove(id: string) {
+    deleteDocId = id
+    deleteDocOpen = true
+  }
+
+  async function executeRemove() {
+    if (!deleteDocId) return
+    const id = deleteDocId
+    try {
+      await api.deleteDocument(id)
+      docs = docs.filter((d) => d.id !== id)
+      app.toast('Removed', 'success')
+    } catch (e) {
+      app.toast((e as Error).message, 'error')
+    } finally {
+      deleteDocId = null
+      deleteDocOpen = false
+    }
+  }
+
   let settings = $state<KnowledgeSettings>({
     ocrEngine: 'plain',
     ocrModel: '',
     plainOcrReady: true,
     plainOcrNote: '',
+    cloudOcrReady: false,
+    ocrCloudUrl: '',
+    ocrCloudModel: '',
+    hasOcrCloudKey: false,
     chatModel: ''
   })
 
@@ -153,13 +188,7 @@
   }
 
   async function remove(id: string) {
-    try {
-      await api.deleteDocument(id)
-      docs = docs.filter((d) => d.id !== id)
-      app.toast('Removed', 'success')
-    } catch (e) {
-      app.toast((e as Error).message, 'error')
-    }
+    confirmRemove(id)
   }
 
   async function runQuery() {
@@ -186,32 +215,35 @@
 
 <div class="space-y-6">
   <header class="flex flex-wrap items-end justify-between gap-3">
-    <div>
+    <div class="flex items-center gap-2">
       <h1 class="text-2xl font-semibold">Knowledge base</h1>
-      <p class="text-sm text-slate-400">Upload files, add notes and search everything with role-aware retrieval.</p>
+      <InfoTooltip text="Upload files, add notes and search everything with role-aware retrieval." />
     </div>
     <span class="chip">{docs.length} documents</span>
   </header>
 
   <!-- Scope -->
-  <section class="card grid gap-4 p-5 md:grid-cols-3">
-    <label class="space-y-1">
-      <span class="text-xs uppercase tracking-wide text-slate-400">Scope id</span>
-      <input class="field" bind:value={scopeId} placeholder="default" />
-    </label>
-    <label class="space-y-1">
-      <span class="text-xs uppercase tracking-wide text-slate-400">Roles (comma-separated, blank = public)</span>
-      <input class="field" bind:value={scopeRoles} placeholder="admin, reader" />
-    </label>
-    <label class="space-y-1">
-      <span class="text-xs uppercase tracking-wide text-slate-400">File type</span>
-      <select class="field" bind:value={fileType}>
-        <option value="auto">Auto detect</option>
-        <option value="text">Text</option>
-        <option value="pdf">PDF</option>
-        <option value="image">Image (OCR)</option>
-      </select>
-    </label>
+  <section class="card p-5">
+    <h2 class="mb-4 font-semibold">Scope & Context</h2>
+    <div class="grid gap-4 md:grid-cols-3">
+      <label class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Scope ID <span class="text-danger">*</span></span>
+        <input class="field" bind:value={scopeId} placeholder="default" />
+      </label>
+      <label class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Roles</span>
+        <input class="field" bind:value={scopeRoles} placeholder="e.g. admin, reader (blank = public)" />
+      </label>
+      <label class="space-y-1.5">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">File type</span>
+        <select class="field" bind:value={fileType}>
+          <option value="auto">Auto detect</option>
+          <option value="text">Text</option>
+          <option value="pdf">PDF</option>
+          <option value="image">Image (OCR)</option>
+        </select>
+      </label>
+    </div>
   </section>
 
   <section class="grid gap-4 lg:grid-cols-2">
@@ -252,11 +284,11 @@
           <ul class="space-y-1">
             {#each staged as f, i (f.name + i)}
               <li
-                class="flex items-center gap-2 rounded-lg border border-slate-700/40 bg-slate-900/40 px-3 py-2 text-sm"
+                class="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm"
               >
                 <span>{typeIcon[detectType(f.name)] ?? '•'}</span>
                 <span class="min-w-0 flex-1 truncate">{f.name}</span>
-                <button class="text-slate-400 hover:text-rose-400" onclick={() => removeStaged(i)} aria-label="Remove">
+                <button class="text-slate-400 hover:text-danger" onclick={() => removeStaged(i)} aria-label="Remove">
                   ✕
                 </button>
               </li>
@@ -272,7 +304,7 @@
             <span class="grid h-5 w-5 place-items-center rounded-full bg-brand-500/20 text-[11px]">2</span>
             Image handling {hasImage ? '' : '(only affects images)'}
           </div>
-          <div class="grid gap-2 sm:grid-cols-2">
+          <div class="grid gap-2 sm:grid-cols-3">
             <button
               type="button"
               class="card p-3 text-left text-sm transition {ocrEngine === 'plain'
@@ -281,7 +313,7 @@
               onclick={() => (ocrEngine = 'plain')}
             >
               <div class="flex items-center justify-between">
-                <span class="font-medium">Image to text only</span>
+                <span class="font-medium">Image to text</span>
                 {#if settings.plainOcrReady}<span class="chip chip-success !px-2 !py-0 text-[10px]">ready</span>{/if}
               </div>
               <p class="mt-1 text-xs text-slate-400">Local OCR — extracts literal text only.</p>
@@ -298,11 +330,31 @@
                 Describes layout &amp; UI using {settings.ocrModel || 'the configured model'}.
               </p>
             </button>
+            <button
+              type="button"
+              class="card p-3 text-left text-sm transition {ocrEngine === 'cloud'
+                ? 'ring-2 ring-brand-500'
+                : 'hover:border-brand-500/40'}"
+              onclick={() => (ocrEngine = 'cloud')}
+            >
+              <div class="flex items-center justify-between">
+                <span class="font-medium">Paid vision service</span>
+                {#if settings.cloudOcrReady}<span class="chip chip-success !px-2 !py-0 text-[10px]">ready</span>{/if}
+              </div>
+              <p class="mt-1 text-xs text-slate-400">
+                Sends the image to a cloud vision API ({settings.ocrCloudModel || 'configure in Settings'}).
+              </p>
+            </button>
           </div>
           {#if ocrEngine === 'plain'}
-            <p class="rounded-lg border border-amber-400/30 bg-amber-400/10 p-2.5 text-xs text-slate-300">
+            <p class="rounded-lg border callout-warn p-2.5 text-xs text-slate-300">
               {settings.plainOcrNote ||
                 'Image-to-text only. Good for reading literal text, but it cannot explain how a UI looks. Use the vision model for that.'}
+            </p>
+          {:else if ocrEngine === 'cloud'}
+            <p class="rounded-lg border callout-warn p-2.5 text-xs text-slate-300">
+              The image is sent to the paid service you configured in Settings. Only use this for content you are
+              allowed to share; configure the URL, key and model there first.
             </p>
           {/if}
         </div>
@@ -397,10 +449,10 @@
     {:else if docs.length === 0}
       <p class="text-sm text-slate-400">Nothing indexed yet. Upload a file or add a note above.</p>
     {:else}
-      <ul class="divide-y divide-slate-700/40">
+      <ul class="divide-y divide-[var(--border)]">
         {#each docs as doc (doc.id)}
           <li class="flex items-center gap-3 py-3">
-            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-700/40">
+            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-2)]">
               {typeIcon[doc.type] ?? '•'}
             </span>
             <div class="min-w-0 flex-1">
@@ -413,7 +465,7 @@
                   · roles: {doc.scope.roles.join(', ')}{/if}
               </div>
             </div>
-            <button class="btn btn-ghost text-xs" onclick={() => remove(doc.id)}>Delete</button>
+            <button class="btn btn-ghost text-xs" onclick={() => confirmRemove(doc.id)}>Delete</button>
           </li>
         {/each}
       </ul>
@@ -441,7 +493,7 @@
           <p class="text-sm text-slate-400">No matching chunks for the given roles.</p>
         {/if}
         {#each hits as hit (hit.chunk?.id ?? hit.id)}
-          <div class="rounded-xl border border-slate-700/40 bg-slate-900/40 p-3">
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
             <div class="mb-1 flex items-center justify-between text-xs text-slate-400">
               <span>{hit.chunk?.document_id ?? hit.document_id}</span>
               <span>{((hit.score ?? 0) * 100).toFixed(1)}%</span>
@@ -453,3 +505,20 @@
     {/if}
   </section>
 </div>
+
+<ConfigSheet
+  bind:open={deleteDocOpen}
+  title="Delete Document"
+  description="Are you sure you want to remove this document from the knowledge base?"
+>
+  {#snippet icon()}<Trash2 class="size-4" />{/snippet}
+  
+  <div class="text-sm text-slate-400">
+    <p>This will permanently delete the document and its chunks from the vector store. This action cannot be undone.</p>
+  </div>
+
+  {#snippet footer()}
+    <button class="btn btn-ghost flex-1" onclick={() => (deleteDocOpen = false)}>Cancel</button>
+    <button class="btn btn-danger flex-1" onclick={executeRemove}>Delete</button>
+  {/snippet}
+</ConfigSheet>
