@@ -429,6 +429,33 @@ func TestSelectAgent(t *testing.T) {
 	}
 }
 
+// TestEscapeFinalDecodesArrowKeys proves both terminal encodings of an arrow
+// key are decoded, including one with parameters, and that a non-escape byte is
+// rejected instead of being mistaken for an arrow. The leading ESC is already
+// consumed by the caller, so the inputs start after it.
+func TestEscapeFinalDecodesArrowKeys(t *testing.T) {
+	cases := []struct {
+		in   string
+		want byte
+		ok   bool
+	}{
+		{"[B", 'B', true},    // CSI down (normal cursor mode)
+		{"[A", 'A', true},    // CSI up
+		{"OB", 'B', true},    // SS3 down (application cursor mode)
+		{"OA", 'A', true},    // SS3 up
+		{"[1;2B", 'B', true}, // CSI with parameters (modified key)
+		{"[Z", 'Z', true},    // other final bytes are returned as-is
+		{"x", 0, false},      // a plain byte is not a sequence
+		{"", 0, false},       // a lone ESC has nothing to decode
+	}
+	for _, c := range cases {
+		got, ok := escapeFinal(strings.NewReader(c.in))
+		if ok != c.ok || (ok && got != c.want) {
+			t.Fatalf("escapeFinal(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 func TestShortHashAndHistoryText(t *testing.T) {
 	if got := shortHash("short"); got != "short" {
 		t.Fatalf("shortHash short = %q", got)

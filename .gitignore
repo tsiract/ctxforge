@@ -26,6 +26,9 @@ web/playwright-report/
 # Local UI screenshots captured for review; never committed.
 .preview/
 
+# macOS Finder metadata; never committed.
+.DS_Store
+
 # AI tool directories populated by `ctxforge init` / `make contributor`.
 # Generated skills are local to each contributor and never committed.
 /.claude/

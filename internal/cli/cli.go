@@ -777,13 +777,16 @@ func selectAgentInteractive(in io.Reader, out io.Writer, choices []agent.Adapter
 		case 3: // Ctrl+C aborts the whole command.
 			fmt.Fprint(out, "\x1b[?25h")
 			return agent.Adapter{}, true, fmt.Errorf("selection cancelled")
-		case 0x1b: // Escape: read an arrow-key sequence, ignore anything else.
-			if next, _ := readByte(in); next == '[' {
-				if code, _ := readByte(in); code == 'A' && idx > 0 {
-					idx--
-				} else if code == 'B' && idx < len(choices)-1 {
-					idx++
-				}
+		case 0x1b: // Escape: decode an arrow key, ignore anything else.
+			// Both encodings are handled: the normal CSI form (ESC [ B) and
+			// the application-cursor form (ESC O B) a terminal sends after a
+			// program that enabled it. Missing the SS3 form made the arrow
+			// keys silently do nothing, so the list looked frozen.
+			switch code, ok := escapeFinal(in); {
+			case ok && code == 'A' && idx > 0:
+				idx--
+			case ok && code == 'B' && idx < len(choices)-1:
+				idx++
 			}
 		case 'k', 'K':
 			if idx > 0 {
@@ -799,6 +802,34 @@ func selectAgentInteractive(in io.Reader, out io.Writer, choices []agent.Adapter
 		}
 		draw()
 	}
+}
+
+// escapeFinal decodes a terminal escape sequence that begins with ESC and
+// returns its final byte, so an arrow key is recognised whether the terminal
+// uses the CSI form (ESC [ B) or the application-cursor form (ESC O B), and
+// with any parameters in between (for example ESC [ 1 ; 2 B). It reports
+// ok=false when the bytes are not a sequence ctxforge understands, so a stray
+// key is ignored rather than acted on. It never blocks: a non-escape byte is
+// returned as-is.
+func escapeFinal(in io.Reader) (byte, bool) {
+	b, err := readByte(in)
+	if err != nil {
+		return 0, false
+	}
+	if b != '[' && b != 'O' {
+		return 0, false
+	}
+	// Skip parameter and intermediate bytes; the final byte is 0x40..0x7E.
+	for i := 0; i < 8; i++ {
+		c, err := readByte(in)
+		if err != nil {
+			return 0, false
+		}
+		if c >= 0x40 && c <= 0x7E {
+			return c, true
+		}
+	}
+	return 0, false
 }
 
 // readByte reads exactly one byte, returning an error only when the stream ends
@@ -871,7 +902,10 @@ func runSetup(verb string, args []string, in io.Reader, out, errOut io.Writer) i
 
 	// The preparation steps live in internal/setup so the CLI and the local
 	// server initialize a project identically; only the prompts and the
-	// progress printing stay here.
+	// progress printing stay here. The setup ends with a bounded scan of the
+	// project, which is silent for a large repository, so say it is working
+	// before it starts rather than leaving the terminal looking frozen.
+	fmt.Fprintf(out, "Preparing %s (scanning files; a large repository takes longer)...\n", root)
 	res, err := setuppkg.Run(root, a, version)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
