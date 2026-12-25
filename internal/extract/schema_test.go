@@ -32,10 +32,18 @@ func TestExtractTablesFrameworks(t *testing.T) {
 	}
 
 	for _, want := range []struct{ framework, name string }{
-		{"sql-ddl", "users"}, {"sql-ddl", "orders"},
-		{"prisma", "Post"}, {"django-orm", "Profile"}, {"sqlalchemy", "accounts"},
-		{"rails-ar", "widgets"}, {"laravel", "invoices"}, {"sequelize", "sessions"},
-		{"knex", "logs"}, {"typeorm", "Article"}, {"ecto", "comments"}, {"gorm", "gorm_items"},
+		{"sql-ddl", "users"},
+		{"sql-ddl", "orders"},
+		{"prisma", "Post"},
+		{"django-orm", "Profile"},
+		{"sqlalchemy", "accounts"},
+		{"rails-ar", "widgets"},
+		{"laravel", "invoices"},
+		{"sequelize", "sessions"},
+		{"knex", "logs"},
+		{"typeorm", "Article"},
+		{"ecto", "comments"},
+		{"gorm", "gorm_items"},
 	} {
 		if !found[want.framework+"\x00"+want.name] {
 			t.Errorf("missing table %q (%s)", want.name, want.framework)

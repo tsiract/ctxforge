@@ -156,9 +156,7 @@ func environmentFrom(f extract.Facts, version, now string) Environment {
 		Bytes:           f.Totals.Bytes,
 		Truncated:       f.Totals.Truncated,
 	}
-	for _, l := range f.Languages {
-		e.Languages = append(e.Languages, l)
-	}
+	e.Languages = append(e.Languages, f.Languages...)
 	for _, p := range f.Platforms {
 		e.Platforms = append(e.Platforms, p.ID)
 	}
