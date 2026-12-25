@@ -529,7 +529,7 @@
               </label>
 
               <label class="block space-y-1.5">
-                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Area</span>
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ticket area</span>
                 <select class="field" bind:value={ticketArea}>
                   <option value="">Select an area (optional)</option>
                   <option value="backend">backend</option>
