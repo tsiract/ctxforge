@@ -101,8 +101,8 @@
   {#if data.dir}
     <div class="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
       <span>
-        Questions live in the project at <code class="rounded bg-[var(--surface-2)] px-1">{data.dir}</code> — the same files the
-        CLI and the skill use.
+        Questions live in the project at <code class="rounded bg-[var(--surface-2)] px-1">{data.dir}</code> — the same files
+        the CLI and the skill use.
       </span>
     </div>
   {/if}
@@ -143,25 +143,26 @@
 
             <div class="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
               <label class="block space-y-1.5">
-                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Your answer <span class="text-danger">*</span></span>
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Your answer <span class="text-danger">*</span>
+                </span>
                 <textarea
                   class="field h-24 resize-y"
                   bind:value={drafts[q.id]}
-                  placeholder="Provide the context or clarification requested…"
-                ></textarea>
+                  placeholder="Provide the context or clarification requested…"></textarea>
               </label>
-              
+
               <div class="flex flex-wrap items-end gap-3">
                 <label class="block flex-1 space-y-1.5 sm:max-w-[14rem]">
                   <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Respondent name</span>
                   <input class="field" bind:value={respondents[q.id]} placeholder="Optional" />
                 </label>
-                
+
                 <button class="btn btn-primary" onclick={() => answer(q)} disabled={busy === q.id}>
                   {busy === q.id ? 'Saving…' : q.answer ? 'Update answer' : 'Record answer'}
                 </button>
               </div>
-              
+
               {#if q.date}
                 <div class="text-xs text-slate-400">
                   Answered {q.date}{q.respondent ? ` · ${q.respondent}` : ''}

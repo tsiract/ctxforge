@@ -23,6 +23,37 @@ func TestVersionCommand(t *testing.T) {
 	if code := Run([]string{"version", "extra"}, &out, &errout); code != 2 {
 		t.Fatalf("version with extra args should be a usage error, got %d", code)
 	}
+	out.Reset()
+	if code := Run([]string{"--version"}, &out, &errout); code != 0 {
+		t.Fatalf("--version: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), "0.1.0-dev") {
+		t.Fatalf("--version output missing the version string: %s", out.String())
+	}
+}
+
+func TestVersionStringUsesBuildMetadata(t *testing.T) {
+	// A plain build has no injected metadata and reports the semantic version.
+	if got := versionString(); got != version {
+		t.Fatalf("versionString without metadata = %q, want %q", got, version)
+	}
+	oldRef, oldHash := buildRef, buildHash
+	defer func() { buildRef, buildHash = oldRef, oldHash }()
+
+	buildRef, buildHash = "main", "1a2b3c4"
+	if got := versionString(); got != "main-1a2b3c4" {
+		t.Fatalf("versionString = %q, want main-1a2b3c4", got)
+	}
+	// An unnamed detached HEAD and a missing hash still produce a usable label.
+	buildRef, buildHash = "HEAD", ""
+	if got := versionString(); got != "detached-unknown" {
+		t.Fatalf("versionString = %q, want detached-unknown", got)
+	}
+	// A tag is used verbatim, like a branch.
+	buildRef, buildHash = "v0.2.0", "abc1234"
+	if got := versionString(); got != "v0.2.0-abc1234" {
+		t.Fatalf("versionString = %q, want v0.2.0-abc1234", got)
+	}
 }
 
 func TestPromptShow(t *testing.T) {

@@ -158,9 +158,23 @@ func hasStatus(results []Result, path, status string) bool {
 	return false
 }
 
-func TestPlanUnknownTargetErrors(t *testing.T) {
-	if _, _, err := Plan(t.TempDir(), "codex", "project", DefaultConfig()); err == nil {
-		t.Fatalf("planning a non-native target must error")
+func TestPlanNonNativeTargetWritesPortableOnly(t *testing.T) {
+	root := t.TempDir()
+	results, sup, err := Plan(root, "codex", "project", DefaultConfig())
+	if err != nil {
+		t.Fatalf("planning a non-native target must not error: %v", err)
+	}
+	if sup.Native {
+		t.Fatalf("codex should not be native: %+v", sup)
+	}
+	if !hasStatus(results, ConfigPath(root), "would write") {
+		t.Fatalf("config should be planned as written; got %+v", results)
+	}
+	if !hasStatus(results, PortablePath(root), "would create") {
+		t.Fatalf("portable contract should be planned; got %+v", results)
+	}
+	if len(results) != 2 {
+		t.Fatalf("a non-native target writes only the config and the portable contract; got %+v", results)
 	}
 }
 

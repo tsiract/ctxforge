@@ -171,7 +171,7 @@ func TestShareSkillStoresNothing(t *testing.T) {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		data, readErr := os.ReadFile(path)
+		data, readErr := os.ReadFile(path) //nolint:gosec // test walks a throwaway t.TempDir tree
 		if readErr != nil {
 			return readErr
 		}

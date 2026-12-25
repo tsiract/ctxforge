@@ -175,7 +175,7 @@
     }
   }
 
-  async function remove() {
+  function remove() {
     deleteSkillOpen = true
   }
 
@@ -361,7 +361,9 @@
               spellcheck="false"></textarea>
           {/if}
           {#if mode !== 'edit'}
-            <div class="min-h-0 h-full overflow-y-auto border-[var(--border)] p-4 {mode === 'split' ? 'md:border-l' : ''}">
+            <div
+              class="min-h-0 h-full overflow-y-auto border-[var(--border)] p-4 {mode === 'split' ? 'md:border-l' : ''}"
+            >
               <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown() escapes all HTML -->
               <article class="md">{@html preview}</article>
             </div>
@@ -378,7 +380,7 @@
   description={`Are you sure you want to delete ${selected}?`}
 >
   {#snippet icon()}<Trash2 class="size-4" />{/snippet}
-  
+
   <div class="text-sm text-slate-400">
     <p>This will permanently delete the file from the disk. This action cannot be undone.</p>
   </div>

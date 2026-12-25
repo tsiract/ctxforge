@@ -187,10 +187,6 @@
     }
   }
 
-  async function remove(id: string) {
-    confirmRemove(id)
-  }
-
   async function runQuery() {
     if (!queryText.trim()) return
     querying = true
@@ -227,7 +223,9 @@
     <h2 class="mb-4 font-semibold">Scope & Context</h2>
     <div class="grid gap-4 md:grid-cols-3">
       <label class="space-y-1.5">
-        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Scope ID <span class="text-danger">*</span></span>
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Scope ID <span class="text-danger">*</span>
+        </span>
         <input class="field" bind:value={scopeId} placeholder="default" />
       </label>
       <label class="space-y-1.5">
@@ -512,7 +510,7 @@
   description="Are you sure you want to remove this document from the knowledge base?"
 >
   {#snippet icon()}<Trash2 class="size-4" />{/snippet}
-  
+
   <div class="text-sm text-slate-400">
     <p>This will permanently delete the document and its chunks from the vector store. This action cannot be undone.</p>
   </div>

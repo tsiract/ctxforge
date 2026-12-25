@@ -310,9 +310,9 @@ func argsFor(a Adapter, model, effort, prompt string) ([]string, error) {
 		// `cline "<prompt>"` runs a single one-shot turn in yolo mode.
 		args = append(args, prompt)
 	case "zed":
-		return nil, fmt.Errorf("Zed has no headless prompt; open its Agent Panel")
+		return nil, fmt.Errorf("zed has no headless prompt; open its Agent Panel")
 	case "warp":
-		return nil, fmt.Errorf("Warp has no documented one-shot prompt; use the Warp agent or the Oz CLI")
+		return nil, fmt.Errorf("warp has no documented one-shot prompt; use the Warp agent or the Oz CLI")
 	default:
 		return nil, fmt.Errorf("%s has no documented CLI launch in this registry; open its chat and ask it to use ctxforge-analyze", a.Name)
 	}

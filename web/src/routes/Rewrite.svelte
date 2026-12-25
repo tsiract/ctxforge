@@ -10,7 +10,6 @@
   import { Badge } from '$lib/components/ui/badge'
   import * as Card from '$lib/components/ui/card'
   import * as Tabs from '$lib/components/ui/tabs'
-  import * as Dialog from '$lib/components/ui/dialog'
 
   import Sparkles from '@lucide/svelte/icons/sparkles'
   import Gauge from '@lucide/svelte/icons/gauge'
@@ -520,15 +519,17 @@
                 Adding a ticket while a planned one is still open can alter the original rewriting plan.
               </p>
             {/if}
-            
+
             <div class="space-y-4 py-2">
               <label class="block space-y-1.5">
-                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ticket title <span class="text-danger">*</span></span>
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Ticket title <span class="text-danger">*</span>
+                </span>
                 <input class="field" placeholder="e.g. Migrate authentication to JWT" bind:value={ticketTitle} />
               </label>
-              
+
               <label class="block space-y-1.5">
-                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Area</span>
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ticket area</span>
                 <select class="field" bind:value={ticketArea}>
                   <option value="">Select an area (optional)</option>
                   <option value="backend">backend</option>
@@ -539,10 +540,14 @@
                   <option value="desktop">desktop</option>
                 </select>
               </label>
-              
+
               <label class="block space-y-1.5">
                 <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Detail</span>
-                <textarea class="field" rows="3" placeholder="Additional context or requirements (optional)" bind:value={ticketNote}></textarea>
+                <textarea
+                  class="field"
+                  rows="3"
+                  placeholder="Additional context or requirements (optional)"
+                  bind:value={ticketNote}></textarea>
               </label>
             </div>
 
@@ -715,21 +720,24 @@
   description="Say what went wrong. The scheduler picks the ticket up and re-runs the pipeline."
 >
   {#snippet icon()}<RotateCcw class="size-4" />{/snippet}
-  
+
   <div class="space-y-4 py-2">
     <label class="block space-y-1.5">
-      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Problem description <span class="text-danger">*</span></span>
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        Problem description <span class="text-danger">*</span>
+      </span>
       <textarea
         class="field"
         rows="4"
         placeholder="e.g. The new header overflows on mobile screens..."
-        bind:value={reopenComment}
-      ></textarea>
+        bind:value={reopenComment}></textarea>
     </label>
-    
+
     <label class="block space-y-1.5">
       <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Attach screenshots</span>
-      <div class="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-4 text-center transition hover:border-brand-500/50">
+      <div
+        class="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-4 text-center transition hover:border-brand-500/50"
+      >
         <input
           type="file"
           accept="image/*"
@@ -743,7 +751,7 @@
 
   {#if reopenImages.length > 0}
     <div class="flex flex-wrap gap-2 mt-4">
-      {#each reopenImages as img}
+      {#each reopenImages as img, i (i)}
         <div class="relative h-16 w-16 overflow-hidden rounded-lg border border-[var(--border)] shadow-sm">
           <img src={img.data} alt={img.name} class="h-full w-full object-cover" />
         </div>

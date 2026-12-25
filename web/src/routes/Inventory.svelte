@@ -113,10 +113,6 @@
       busy = false
     }
   }
-
-  async function remove(entry: InventoryEntry) {
-    confirmRemove(entry)
-  }
 </script>
 
 <div class="space-y-6">
@@ -167,7 +163,9 @@
           {/if}
 
           {#if entry.note}
-            <p class="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2 text-xs text-slate-400">{entry.note}</p>
+            <p class="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2 text-xs text-slate-400">
+              {entry.note}
+            </p>
           {:else}
             <p class="text-xs text-slate-500 italic">No note yet — add one to record how this should be handled.</p>
           {/if}
@@ -238,7 +236,7 @@
   description="Are you sure you want to remove this service from the inventory?"
 >
   {#snippet icon()}<Trash2 class="size-4" />{/snippet}
-  
+
   <div class="text-sm text-slate-400">
     <p>This will permanently remove this service record. This action cannot be undone.</p>
   </div>

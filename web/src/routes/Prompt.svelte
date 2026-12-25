@@ -95,7 +95,7 @@
 
   let supportsRun = $derived.by(() => {
     if (engine === 'llm') return true
-    const t = agentTools.find(x => x.id === runModel)
+    const t = agentTools.find((x) => x.id === runModel)
     return !!t?.cli
   })
 
@@ -335,10 +335,6 @@
     await copy(text)
   }
 
-  async function removeVersion(id: string) {
-    confirmRemoveVersion(id)
-  }
-
   function stamp(iso: string) {
     if (!iso) return ''
     const d = new Date(iso)
@@ -389,7 +385,8 @@
           {:else}
             <p>The prompt below is ready.</p>
             <p class="text-amber-500 mt-2">
-              <strong>{label}</strong> does not support background CLI execution. Copy the prompt and paste it directly into your IDE.
+              <strong>{label}</strong> does not support background CLI execution. Copy the prompt and paste it directly into
+              your IDE.
             </p>
           {/if}
         </div>
@@ -468,7 +465,8 @@
     </label>
     <label class="block space-y-1.5">
       <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Extra instructions</span>
-      <textarea class="field h-24 resize-none" bind:value={vars.extra} placeholder="Anything specific to emphasize…"></textarea>
+      <textarea class="field h-24 resize-none" bind:value={vars.extra} placeholder="Anything specific to emphasize…"
+      ></textarea>
     </label>
   </section>
 
@@ -479,7 +477,11 @@
     </div>
     <ul class="space-y-2">
       {#each features as f (f.id)}
-        <li class="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 transition {f.supported ? 'hover:border-brand-500/50 cursor-pointer' : 'opacity-70'}">
+        <li
+          class="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 transition {f.supported
+            ? 'hover:border-brand-500/50 cursor-pointer'
+            : 'opacity-70'}"
+        >
           <input
             type="checkbox"
             class="mt-1 h-4 w-4"
@@ -530,7 +532,9 @@
   {:else}
     <ul class="space-y-2">
       {#each history as rec (rec.id)}
-        <li class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
+        <li
+          class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50"
+        >
           <div class="flex flex-wrap items-center gap-2">
             <span class="chip">{rec.subject || recInfo(rec).tool || 'prompt'}</span>
             <span
@@ -561,7 +565,7 @@
   description="Are you sure you want to delete this prompt from the history?"
 >
   {#snippet icon()}<Trash2 class="size-4" />{/snippet}
-  
+
   <div class="text-sm text-slate-400">
     <p>This will permanently remove this record from the audit log. This action cannot be undone.</p>
   </div>

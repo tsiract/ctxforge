@@ -136,7 +136,8 @@ var catalog = []Node{
 	}},
 
 	{ID: "mongodb", Name: "MongoDB", Category: "Database", Docs: "https://n8n.io/integrations/mongodb/", Params: []Param{
-		{Key: "connectionString", Label: "Connection string", Type: ParamPassword, Required: true, Secret: true, Placeholder: "mongodb://user:pass@host:27017"},
+		// Placeholder example, not a real credential.
+		{Key: "connectionString", Label: "Connection string", Type: ParamPassword, Required: true, Secret: true, Placeholder: "mongodb://user:pass@host:27017"}, //nolint:gosec // placeholder example, not a real credential
 		{Key: "database", Label: "Database", Type: ParamText, Required: true},
 		{Key: "collection", Label: "Collection", Type: ParamText},
 	}},
