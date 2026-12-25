@@ -51,12 +51,10 @@ import (
 	"github.com/tsiract/ctxforge/internal/vector"
 )
 
-const (
-	version = "0.1.0-dev"
-	help    = `Context Forge: reverse-engineering context for AI coding agents
+const help = `Context Forge: reverse-engineering context for AI coding agents
 
 Usage:
-  ctxforge version
+  ctxforge version | --version
   ctxforge skill list|inspect|export ...
   ctxforge skills list|inspect|suggest ... [DIRECTORY]
   ctxforge agents list|inspect|detect|install|validate|update|repair|uninstall ...
@@ -124,7 +122,34 @@ install and authorize each.
 Commands send data only to services you configure.
 Agent launch may transmit project data; confirmation is required.
 `
+
+// version is the semantic fallback reported when the build carries no git
+// metadata. buildRef and buildHash are injected at build time with -ldflags so a
+// release build reports its branch or tag and the short commit hash, e.g.
+// "main-1a2b3c4".
+var (
+	version   = "0.1.0-dev"
+	buildRef  = ""
+	buildHash = ""
 )
+
+// versionString is what `ctxforge version` and `ctxforge --version` report. It
+// prefers the build's git metadata; a plain `go run`/`go test` build has none
+// and falls back to the semantic version.
+func versionString() string {
+	if buildRef == "" && buildHash == "" {
+		return version
+	}
+	ref := buildRef
+	if ref == "" || ref == "HEAD" {
+		ref = "detached"
+	}
+	hash := buildHash
+	if hash == "" {
+		hash = "unknown"
+	}
+	return ref + "-" + hash
+}
 
 func Run(args []string, out, errOut io.Writer) int {
 	return RunWithInput(args, strings.NewReader(""), out, errOut)
@@ -142,12 +167,12 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 	case "help", "--help", "-h":
 		fmt.Fprint(out, help)
 		return 0
-	case "version":
+	case "version", "--version":
 		if len(args) != 1 {
 			fmt.Fprintln(errOut, "version accepts no arguments")
 			return 2
 		}
-		fmt.Fprintln(out, version)
+		fmt.Fprintln(out, versionString())
 		return 0
 	case "skill":
 		return skillCommand(args[1:], out, errOut)
@@ -683,6 +708,11 @@ func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Ad
 	if len(choices) == 0 {
 		return agent.Adapter{}, fmt.Errorf("no supported agent CLI found on PATH")
 	}
+	if a, done, err := selectAgentInteractive(in, out, choices); done {
+		return a, err
+	}
+	// Non-terminal fallback: print the list and read a typed name, so a piped
+	// or scripted run still works.
 	fmt.Fprintln(out, "Available agents:")
 	for _, a := range choices {
 		fmt.Fprintf(out, "  %s\n", a.Name)
@@ -697,6 +727,92 @@ func selectAgent(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Ad
 		}
 	}
 	return agent.Adapter{}, fmt.Errorf("unsupported selection %q", name)
+}
+
+// selectAgentInteractive renders a keyboard-driven list with a highlighted
+// cursor (move with the arrow keys or j/k, confirm with Enter), in the spirit of
+// a bubbletea select. It returns done=false when in is not a terminal so the
+// caller can fall back to a typed answer. The terminal is only put in raw mode
+// on this path, so piped input is never swallowed.
+func selectAgentInteractive(in io.Reader, out io.Writer, choices []agent.Adapter) (agent.Adapter, bool, error) {
+	f, ok := in.(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return agent.Adapter{}, false, nil
+	}
+	fd := int(f.Fd())
+	old, err := term.MakeRaw(fd)
+	if err != nil {
+		return agent.Adapter{}, false, nil
+	}
+	defer func() { _ = term.Restore(fd, old) }()
+
+	fmt.Fprint(out, "Select an agent (↑/↓ or j/k, Enter):\n")
+	fmt.Fprint(out, "\x1b[?25l") // hide the cursor while the list is drawn
+
+	idx := 0
+	first := true
+	draw := func() {
+		if !first {
+			// Return to the top of the list before repainting every row.
+			fmt.Fprintf(out, "\x1b[%dA", len(choices))
+		}
+		first = false
+		for i, a := range choices {
+			marker, color := "  ", ""
+			if i == idx {
+				marker, color = "> ", "\x1b[36m"
+			}
+			fmt.Fprintf(out, "\r\x1b[2K%s%s%s\x1b[0m\n", color, marker, a.Name)
+		}
+	}
+	draw()
+
+	for {
+		b, err := readByte(in)
+		if err != nil {
+			fmt.Fprint(out, "\x1b[?25h")
+			return agent.Adapter{}, true, err
+		}
+		switch b {
+		case 3: // Ctrl+C aborts the whole command.
+			fmt.Fprint(out, "\x1b[?25h")
+			return agent.Adapter{}, true, fmt.Errorf("selection cancelled")
+		case 0x1b: // Escape: read an arrow-key sequence, ignore anything else.
+			if next, _ := readByte(in); next == '[' {
+				if code, _ := readByte(in); code == 'A' && idx > 0 {
+					idx--
+				} else if code == 'B' && idx < len(choices)-1 {
+					idx++
+				}
+			}
+		case 'k', 'K':
+			if idx > 0 {
+				idx--
+			}
+		case 'j', 'J':
+			if idx < len(choices)-1 {
+				idx++
+			}
+		case '\r', '\n':
+			fmt.Fprint(out, "\x1b[?25h")
+			return choices[idx], true, nil
+		}
+		draw()
+	}
+}
+
+// readByte reads exactly one byte, returning an error only when the stream ends
+// or truly makes no progress.
+func readByte(r io.Reader) (byte, error) {
+	var b [1]byte
+	n, err := r.Read(b[:])
+	if n > 0 {
+		return b[0], nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return 0, io.ErrNoProgress
 }
 
 func initSkill(args []string, in io.Reader, out, errOut io.Writer) int {

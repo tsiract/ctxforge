@@ -170,13 +170,38 @@ func nativeModel(target, value string) string {
 	return v
 }
 
+// resolveTarget resolves a target and scope to the effective root, the role
+// directory and the support descriptor. A target with no documented native
+// format is still supported: it receives the portable role contract only, so
+// resolveTarget does not error on it. Only a user-scope request for a target
+// without a documented user directory is rejected.
+func resolveTarget(root, target, scope string) (generator, bool, string, string, Support, error) {
+	g, native := generatorFor(target)
+	effRoot, dir := root, g.projectDir
+	if scope == "user" {
+		if !native || g.userDir == "" {
+			return g, native, root, "", SupportFor(target),
+				fmt.Errorf("%s has no documented user-scope subagent directory; use project scope", target)
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return g, native, root, "", SupportFor(target), err
+		}
+		effRoot, dir = home, g.userDir
+	}
+	return g, native, effRoot, dir, SupportFor(target), nil
+}
+
 // computeFiles builds the full file list for an effective root and role
 // directory. The configuration and the portable document are always produced;
-// native role files are produced for the generator's target.
-func computeFiles(g generator, root, dir string, cfg Config) []File {
+// native role files are produced only when the target has a native format.
+func computeFiles(g generator, native bool, root, dir string, cfg Config) []File {
 	files := []File{
 		{Path: ConfigPath(root), Data: mustJSON(cfg)},
 		{Path: PortablePath(root), Data: []byte(portableDoc(cfg))},
+	}
+	if !native {
+		return files
 	}
 	for _, r := range Roles() {
 		files = append(files, File{
@@ -187,43 +212,33 @@ func computeFiles(g generator, root, dir string, cfg Config) []File {
 	return files
 }
 
-// Install writes the configuration, the portable contract and, for a native
-// target, one file per role. The configuration is replaced; role files are
-// created only when absent, so a user's edits are preserved.
+// Install writes the configuration and the portable role contract for every
+// target; a native target additionally gets one file per role. The
+// configuration is replaced; role files are created only when absent, so a
+// user's edits are preserved. A target without a native format never fails.
 func Install(root, target, scope string, cfg Config) ([]Result, Support, error) {
-	g, ok := generatorFor(target)
-	if !ok {
-		return nil, SupportFor(target), fmt.Errorf("unknown subagent target %q", target)
+	g, native, effRoot, dir, sup, err := resolveTarget(root, target, scope)
+	if err != nil {
+		return nil, sup, err
 	}
-	effRoot := root
-	dir := g.projectDir
-	if scope == "user" {
-		if g.userDir == "" {
-			return nil, g.support(), fmt.Errorf("%s has no documented user-scope subagent directory; use project scope", target)
+	if native {
+		if err := os.MkdirAll(filepath.Join(effRoot, dir), 0o700); err != nil {
+			return nil, sup, err
 		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, g.support(), err
-		}
-		effRoot = home
-		dir = g.userDir
 	}
-	files := computeFiles(g, effRoot, dir, cfg)
-	if err := os.MkdirAll(filepath.Join(effRoot, dir), 0o700); err != nil {
-		return nil, g.support(), err
-	}
+	files := computeFiles(g, native, effRoot, dir, cfg)
 	results := make([]Result, 0, len(files))
 	for _, f := range files {
 		if f.Path == ConfigPath(effRoot) {
 			if err := SaveConfig(effRoot, cfg); err != nil {
-				return nil, g.support(), err
+				return nil, sup, err
 			}
 			results = append(results, Result{Path: f.Path, Status: "written"})
 			continue
 		}
 		created, err := writeNew(f.Path, f.Data)
 		if err != nil {
-			return nil, g.support(), err
+			return nil, sup, err
 		}
 		status := "created"
 		if !created {
@@ -231,29 +246,16 @@ func Install(root, target, scope string, cfg Config) ([]Result, Support, error) 
 		}
 		results = append(results, Result{Path: f.Path, Status: status})
 	}
-	return results, g.support(), nil
+	return results, sup, nil
 }
 
 // Plan reports what Install would do without writing anything.
 func Plan(root, target, scope string, cfg Config) ([]Result, Support, error) {
-	g, ok := generatorFor(target)
-	if !ok {
-		return nil, SupportFor(target), fmt.Errorf("unknown subagent target %q", target)
+	g, native, effRoot, dir, sup, err := resolveTarget(root, target, scope)
+	if err != nil {
+		return nil, sup, err
 	}
-	effRoot := root
-	dir := g.projectDir
-	if scope == "user" {
-		if g.userDir == "" {
-			return nil, g.support(), fmt.Errorf("%s has no documented user-scope subagent directory; use project scope", target)
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, g.support(), err
-		}
-		effRoot = home
-		dir = g.userDir
-	}
-	files := computeFiles(g, effRoot, dir, cfg)
+	files := computeFiles(g, native, effRoot, dir, cfg)
 	results := make([]Result, 0, len(files))
 	for _, f := range files {
 		status := "would create"
@@ -272,7 +274,7 @@ func Plan(root, target, scope string, cfg Config) ([]Result, Support, error) {
 		}
 		results = append(results, Result{Path: f.Path, Status: status})
 	}
-	return results, g.support(), nil
+	return results, sup, nil
 }
 
 func capStrings(caps []Capability) []string {

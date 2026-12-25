@@ -20,6 +20,14 @@ endif
 NVM_NODE_BIN := $(lastword $(sort $(wildcard $(HOME)/.nvm/versions/node/*/bin)))
 export PATH := $(GOBIN):$(if $(NVM_NODE_BIN),$(NVM_NODE_BIN):)$(PATH)
 
+# Release identity: stamp the git ref (the tag when HEAD is tagged, otherwise the
+# branch) and the short commit hash into the binary so `ctxforge --version`
+# reports the exact build it came from, e.g. "main-1a2b3c4".
+GIT_HASH := $(shell git rev-parse --short HEAD 2>/dev/null)
+GIT_REF := $(shell git describe --tags --exact-match 2>/dev/null || git rev-parse --abbrev-ref HEAD 2>/dev/null)
+VERSION_PKG := github.com/tsiract/ctxforge/internal/cli
+LDFLAGS := -X $(VERSION_PKG).buildRef=$(GIT_REF) -X $(VERSION_PKG).buildHash=$(GIT_HASH)
+
 GOLANGCI_LINT ?= $(GOBIN)/golangci-lint
 DEADCODE ?= $(GOBIN)/deadcode
 GOVULNCHECK ?= $(GOBIN)/govulncheck
@@ -109,7 +117,7 @@ build: web build-go
 
 build-go:
 	mkdir -p build
-	$(GO) build -trimpath -o build/ctxforge ./cmd/ctxforge
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o build/ctxforge ./cmd/ctxforge
 
 # Build the Svelte UI into internal/webui/dist for embedding.
 web:
@@ -194,7 +202,7 @@ release: web
 	mkdir -p build/release
 	@set -e; for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do \
 	  os=$${target%/*}; arch=$${target#*/}; suffix=''; [ "$$os" != windows ] || suffix='.exe'; \
-	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -o build/release/ctxforge-$$os-$$arch$$suffix ./cmd/ctxforge; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o build/release/ctxforge-$$os-$$arch$$suffix ./cmd/ctxforge; \
 	done
 
 clean:

@@ -175,8 +175,23 @@ func TestInstallUserScopeUsesHome(t *testing.T) {
 	}
 }
 
-func TestInstallUnknownTarget(t *testing.T) {
-	if _, _, err := Install(t.TempDir(), "codex", "project", DefaultConfig()); err == nil {
-		t.Fatal("expected error for non-native target install")
+func TestInstallNonNativeTargetWritesPortableOnly(t *testing.T) {
+	root := t.TempDir()
+	results, sup, err := Install(root, "codex", "project", DefaultConfig())
+	if err != nil {
+		t.Fatalf("installing a non-native target must not error: %v", err)
+	}
+	if sup.Native {
+		t.Fatalf("codex should not be native: %+v", sup)
+	}
+	// The config and the portable contract are the only files written.
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want only config and portable contract", results)
+	}
+	if _, err := os.Stat(ConfigPath(root)); err != nil {
+		t.Fatalf("config not written: %v", err)
+	}
+	if doc := readFile(t, PortablePath(root)); !strings.Contains(doc, "ctxforge agent roles") {
+		t.Fatal("portable roles document missing")
 	}
 }
