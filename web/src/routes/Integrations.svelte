@@ -1,7 +1,6 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { app } from '../lib/app.svelte'
-  import * as Dialog from '$lib/components/ui/dialog'
   import { Switch } from '$lib/components/ui/switch'
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import Plug from '@lucide/svelte/icons/plug'
@@ -9,7 +8,6 @@
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import Eye from '@lucide/svelte/icons/eye'
   import EyeOff from '@lucide/svelte/icons/eye-off'
-  import X from '@lucide/svelte/icons/x'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import { SvelteMap } from 'svelte/reactivity'
   import type { N8nInstance, N8nNode, N8nView } from '../lib/types'
@@ -240,7 +238,7 @@
   description={editing ? `${editing.category}${editing.params.length ? ` · ${paramSummary(editing)}` : ''}` : ''}
 >
   {#snippet icon()}<Plug class="size-4" />{/snippet}
-  
+
   {#snippet headerActions()}
     {#if editing}
       <a class="sheet-x" href={editing.docs} target="_blank" rel="noreferrer" aria-label={`${editing.name} docs`}>

@@ -9,14 +9,7 @@
 
   type SettingsForm = Pick<
     Settings,
-    | 'llmUrl'
-    | 'embeddingModel'
-    | 'chatModel'
-    | 'ocrEngine'
-    | 'ocrModel'
-    | 'ocrCloudUrl'
-    | 'ocrCloudModel'
-    | 'n8nUrl'
+    'llmUrl' | 'embeddingModel' | 'chatModel' | 'ocrEngine' | 'ocrModel' | 'ocrCloudUrl' | 'ocrCloudModel' | 'n8nUrl'
   >
   type OcrMeta = Pick<Settings, 'plainOcrReady' | 'plainOcrNote' | 'cloudOcrReady' | 'hasOcrCloudKey'>
 
@@ -105,8 +98,8 @@
 
   function saveWaySheet() {
     if (editingWayId) {
-      const idx = ways.findIndex(w => w.id === editingWayId)
-      if (idx !== -1) ways[idx] = { ...ways[idx], ...wayForm } as AiWay
+      const idx = ways.findIndex((w) => w.id === editingWayId)
+      if (idx !== -1) ways[idx] = { ...ways[idx], ...wayForm }
     } else {
       const id = uniqueWayId()
       ways = [...ways, { ...wayForm, id } as AiWay]
@@ -129,7 +122,7 @@
     for (const [action, way] of Object.entries(mapping)) if (way !== id) next[action] = way
     mapping = next
     if (defaultWay === id) defaultWay = ways[0]?.id ?? ''
-    
+
     deleteWayId = null
     deleteWayOpen = false
   }
@@ -252,7 +245,12 @@
 
   // setRoles parses the comma-separated role field into a clean list.
   function setRoles(action: string, text: string) {
-    setAction(action, { roles: text.split(',').map((r) => r.trim()).filter(Boolean) })
+    setAction(action, {
+      roles: text
+        .split(',')
+        .map((r) => r.trim())
+        .filter(Boolean)
+    })
   }
 
   // A prompt-idiom or re-write mapping only offers agent ways.
@@ -316,7 +314,9 @@
 
           <ul class="mt-4 grid gap-3 sm:grid-cols-2">
             {#each ways as w (w.id)}
-              <li class="relative flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
+              <li
+                class="relative flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50"
+              >
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <h3 class="font-medium text-slate-200">{w.name}</h3>
@@ -324,7 +324,7 @@
                       {#if w.kind === 'llm'}
                         Local LLM &middot; {w.chatModel || 'default chat'}
                       {:else}
-                        Agent &middot; {agentTools.find(t => t.id === w.tool)?.label || 'unknown tool'}
+                        Agent &middot; {agentTools.find((t) => t.id === w.tool)?.label || 'unknown tool'}
                       {/if}
                     </p>
                   </div>
@@ -337,7 +337,10 @@
                     Edit
                   </button>
                   {#if defaultWay !== w.id}
-                    <button class="btn btn-ghost text-xs flex-1 bg-[var(--surface)]" onclick={() => (defaultWay = w.id)}>
+                    <button
+                      class="btn btn-ghost text-xs flex-1 bg-[var(--surface)]"
+                      onclick={() => (defaultWay = w.id)}
+                    >
                       Set Default
                     </button>
                   {/if}
@@ -352,7 +355,9 @@
             <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Map actions to ways</span>
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {#each ACTIONS as a (a.id)}
-                <div class="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50">
+                <div
+                  class="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 transition hover:border-brand-500/50"
+                >
                   <div class="flex items-center justify-between gap-2 text-sm font-medium">
                     <span>{a.label}</span>
                     {#if a.agentOnly}<span class="text-xs font-normal text-slate-500">agent only</span>{/if}
@@ -399,7 +404,9 @@
                       </label>
                       {#if actions[a.id]?.rag}
                         <label class="block space-y-1.5">
-                          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Retrieval query</span>
+                          <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            Retrieval query
+                          </span>
                           <input
                             class="field bg-[var(--surface-2)]"
                             value={actions[a.id]?.query ?? ''}
@@ -417,8 +424,7 @@
                           />
                         </label>
                         <p class="text-xs text-slate-500">
-                          Uses the <strong>Default embedding model</strong> below. Empty roles mean the whole knowledge
-                          base.
+                          Uses the <strong>Default embedding model</strong> below. Empty roles mean the whole knowledge base.
                         </p>
                       {/if}
                     </div>
@@ -427,9 +433,9 @@
               {/each}
             </div>
             <p class="text-xs text-slate-500">
-              Each action runs with its own reasoning effort; only <strong>analyze</strong> can augment its prompt with
-              the knowledge base. Questions and Skills take no AI way — you answer the questions and edit the skills in
-              your tool's own folder.
+              Each action runs with its own reasoning effort; only <strong>analyze</strong> can augment its prompt with the
+              knowledge base. Questions and Skills take no AI way — you answer the questions and edit the skills in your tool's
+              own folder.
             </p>
           </div>
         </section>
@@ -591,7 +597,6 @@
       </div>
     </div>
   {/if}
-
 </div>
 
 {#if !loading && dirty}
@@ -609,13 +614,12 @@
   </div>
 {/if}
 
-<ConfigSheet
-  bind:open={waySheetOpen}
-  title={editingWayId ? 'Edit AI Way' : 'Add AI Way'}
->
+<ConfigSheet bind:open={waySheetOpen} title={editingWayId ? 'Edit AI Way' : 'Add AI Way'}>
   <div class="space-y-4 py-2">
     <label class="block space-y-1.5">
-      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">Name <span class="text-danger">*</span></span>
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        Name <span class="text-danger">*</span>
+      </span>
       <input class="field" bind:value={wayForm.name} placeholder="e.g. Local LLM" />
     </label>
     <label class="block space-y-1.5">
@@ -664,8 +668,10 @@
                 class="ml-1 text-brand-400 hover:underline"
                 href={selectedTool.install}
                 target="_blank"
-                rel="noreferrer">Install ↗</a
+                rel="noreferrer"
               >
+                Install ↗
+              </a>
             {/if}
           </p>
         {/if}
@@ -691,7 +697,7 @@
   description="Are you sure you want to remove this AI Way? This action cannot be undone."
 >
   {#snippet icon()}<Trash2 class="size-4" />{/snippet}
-  
+
   <div class="text-sm text-slate-400">
     <p>If this way is mapped to any actions, those actions will fall back to the default way.</p>
   </div>

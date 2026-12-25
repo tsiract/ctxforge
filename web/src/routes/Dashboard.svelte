@@ -7,7 +7,6 @@
   import InfoTooltip from '../components/InfoTooltip.svelte'
   import { Button } from '$lib/components/ui/button'
   import * as Card from '$lib/components/ui/card'
-  import * as Dialog from '$lib/components/ui/dialog'
 
   import FileStack from '@lucide/svelte/icons/file-stack'
   import Library from '@lucide/svelte/icons/library'
@@ -108,7 +107,7 @@
         description="Installs the ctxforge-analyze skill into the detected AI tool and scaffolds ctxforge.config.json. Identical to running ctxforge init in the project."
       >
         {#snippet icon()}<FileStack class="size-4" />{/snippet}
-        
+
         <div class="text-sm text-slate-400">
           <p>This action will set up the workspace for Context Forge to extract facts properly.</p>
         </div>
