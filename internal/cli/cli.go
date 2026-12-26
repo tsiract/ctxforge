@@ -82,6 +82,8 @@ Usage:
   ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL] [--root DIR]
   ctxforge rag usage [--day YYYY-MM-DD] [--days N] [--json]
+  ctxforge rag quota [--store FILE] [--root DIR] [--json]
+  ctxforge rag delete (--id ID | --source PATH | --source-prefix PREFIX) [--yes] [--root DIR]
   ctxforge serve [--host HOST] [--port N] [--key KEY] [--store FILE] [DIRECTORY]
   ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]
 
@@ -2391,7 +2393,7 @@ func embedAccountID(provider string) string {
 
 func ragCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync|usage ...")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync|delete|usage|quota ...")
 		return 2
 	}
 	switch args[0] {
@@ -2411,8 +2413,12 @@ func ragCommand(args []string, out, errOut io.Writer) int {
 		return ragQuery(args[1:], out, errOut)
 	case "sync":
 		return ragSync(args[1:], out, errOut)
+	case "delete":
+		return ragDelete(args[1:], out, errOut)
 	case "usage":
 		return ragUsage(args[1:], out, errOut)
+	case "quota":
+		return ragQuota(args[1:], out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unsupported rag command %q\n", args[0])
 		return 2
@@ -2480,6 +2486,18 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	defer st.Close()
+	// Halt before spending a call when a configured provider has reached its
+	// daily guard, so a batch cannot tip a shared free tier over its cap.
+	config.LoadEnvFile(".")
+	cfg, cfgErr := config.Load(".")
+	if cfgErr != nil {
+		fmt.Fprintln(errOut, cfgErr)
+		return 2
+	}
+	if qerr := guardEmbeddingQuota(st, cfg.Embedding); qerr != nil {
+		fmt.Fprintln(errOut, qerr)
+		return 1
+	}
 	opts := rag.DefaultBuildOptions()
 	opts.EmbeddingModel = pipeline.EmbeddingModel()
 	if *model != "" {
@@ -2879,6 +2897,160 @@ func ragSync(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// ragDelete removes documents — and their vectors — so retired content stops
+// answering queries. It is a dry run unless --yes is given: without it, it prints
+// exactly what it would remove and exits. Matching is by explicit --id, or by
+// --source / --source-prefix, so a whole retired subtree (e.g. a decommissioned
+// service's spec folder) can be dropped in one pass. Deletion regenerates nothing,
+// so it spends no embedding calls.
+func ragDelete(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag delete", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	idList := flags.String("id", "", "comma-separated document ids to remove")
+	sourceList := flags.String("source", "", "comma-separated exact source paths to remove")
+	sourcePrefix := flags.String("source-prefix", "", "remove every document whose source starts with this prefix")
+	yes := flags.Bool("yes", false, "apply the deletion (default: print what would be removed)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag delete (--id ID | --source PATH | --source-prefix PREFIX) [--yes] [--store FILE] [--root DIR]")
+		fmt.Fprintln(errOut, "Removes documents and their Qdrant vectors so retired content stops answering queries; dry run without --yes.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	ids := splitCSV(*idList)
+	sources := splitCSV(*sourceList)
+	prefix := strings.TrimSpace(*sourcePrefix)
+	if len(ids) == 0 && len(sources) == 0 && prefix == "" {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag delete (--id ID | --source PATH | --source-prefix PREFIX) [--yes] [--store FILE] [--root DIR]")
+		return 2
+	}
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	docs, err := st.ListDocuments()
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	idSet := map[string]bool{}
+	for _, v := range ids {
+		idSet[v] = true
+	}
+	srcSet := map[string]bool{}
+	for _, v := range sources {
+		srcSet[v] = true
+	}
+	var matched []store.DocumentInfo
+	for _, d := range docs {
+		if idSet[d.ID] || srcSet[d.Source] || (prefix != "" && strings.HasPrefix(d.Source, prefix)) {
+			matched = append(matched, d)
+		}
+	}
+	if len(matched) == 0 {
+		fmt.Fprintln(out, "No documents matched; nothing to remove.")
+		return 0
+	}
+	if !*yes {
+		fmt.Fprintf(out, "Would remove %d document(s) (dry run — pass --yes to apply):\n", len(matched))
+		for _, d := range matched {
+			fmt.Fprintf(out, "  %s  <-  %s\n", d.ID, d.Source)
+		}
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	vec, verr := openVectorStore(cfg.Qdrant)
+	if verr != nil {
+		fmt.Fprintln(errOut, verr)
+		return 1
+	}
+	if vec == nil {
+		// Qdrant is disabled: there is no vector index to clean, so drop the
+		// SQLite rows and report that the store held the only copy.
+		removed := 0
+		for _, d := range matched {
+			if derr := st.DeleteDocument(d.ID); derr != nil {
+				fmt.Fprintf(errOut, "  failed %s: %v\n", d.ID, derr)
+				continue
+			}
+			removed++
+		}
+		fmt.Fprintf(out, "Removed %d/%d document(s) from SQLite (Qdrant disabled).\n", removed, len(matched))
+		if removed != len(matched) {
+			return 1
+		}
+		return 0
+	}
+	defer vec.Close()
+	// Resolve the same collection the searcher and `rag sync` use, and prime it,
+	// so a document's Qdrant points are addressed and can be filtered away.
+	modelName := ""
+	if v, kerr := st.GetKV("embeddingModel", ""); kerr == nil {
+		modelName = v
+	}
+	if modelName == "" {
+		modelName = "nomic-embed-text"
+	}
+	searcher := retrieval.NewSearcher(st, vec, cfg.Retrieval.Pipeline(), func() string { return modelName })
+	coll, ok := searcher.Collection()
+	if !ok {
+		// No stored embeddings means there are no vectors to clean either; drop
+		// the SQLite rows and stop.
+		removed := 0
+		for _, d := range matched {
+			if derr := st.DeleteDocument(d.ID); derr != nil {
+				fmt.Fprintf(errOut, "  failed %s: %v\n", d.ID, derr)
+				continue
+			}
+			removed++
+		}
+		fmt.Fprintf(out, "Removed %d/%d document(s) (no vector collection to clean).\n", removed, len(matched))
+		if removed != len(matched) {
+			return 1
+		}
+		return 0
+	}
+	// DeleteDocument removes the vectors before the SQLite rows, so the index
+	// never references content that no longer exists.
+	sy := rag.NewSync(st, vec, coll)
+	if eerr := sy.Ensure(ctx); eerr != nil {
+		fmt.Fprintln(errOut, "reach Qdrant: ", eerr)
+		return 1
+	}
+	removed := 0
+	for _, d := range matched {
+		if derr := sy.DeleteDocument(ctx, d.ID); derr != nil {
+			fmt.Fprintf(errOut, "  failed %s: %v\n", d.ID, derr)
+			continue
+		}
+		removed++
+	}
+	fmt.Fprintf(out, "Removed %d/%d document(s).\n", removed, len(matched))
+	if removed != len(matched) {
+		return 1
+	}
+	return 0
+}
+
 // ragUsage reports embedding daily usage. It merges the local ledger — the
 // count ctxforge keeps of its own calls, the only figure available for the
 // providers that expose no usage API — with the provider's own authoritative
@@ -2945,6 +3117,120 @@ func ragUsage(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// ragQuota reports, per configured provider, how much of its daily embedding
+// allowance is spent and whether ctxforge would halt. It is the read-only view
+// of the guard every embedding command enforces: it exits 1 when any provider is
+// blocked, so a script (or the ctxforge-embed-run skill) can branch on it.
+func ragQuota(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag quota", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	asJSON := flags.Bool("json", false, "emit the status as JSON")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag quota [--store FILE] [--root DIR] [--json]")
+		fmt.Fprintln(errOut, "Reports each embedding provider's daily allowance and the 95% guard; exits 1 when any provider is blocked.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+
+	statuses := embeddingQuotaStatuses(st, cfg.Embedding)
+	if *asJSON {
+		if err := emitJSON(out, statuses); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	} else {
+		printQuotaStatuses(out, statuses)
+	}
+	for _, s := range statuses {
+		if s.Blocked {
+			return 1
+		}
+	}
+	return 0
+}
+
+// guardEmbeddingQuota halts an embedding run when any configured provider has
+// reached the daily guard. It returns the first *rag.QuotaError, or nil, so an
+// embedding command refuses to start rather than spend past the threshold.
+func guardEmbeddingQuota(st *store.Store, emb config.Embedding) error {
+	for _, s := range embeddingQuotaStatuses(st, emb) {
+		if err := s.Guard(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// embeddingQuotaStatuses returns one provider's daily allowance picture for
+// every provider in the configured chain, reading the provider's authoritative
+// numbers where they exist (Cloudflare) and the local ledger otherwise.
+func embeddingQuotaStatuses(st *store.Store, emb config.Embedding) []rag.QuotaStatus {
+	chain, err := embedChain(emb)
+	if err != nil {
+		return nil
+	}
+	today := time.Now().UTC()
+	rep := buildUsageReport(st, emb, today, today)
+	byProvider := map[string]rag.UsageStat{}
+	if len(rep.Days) > 0 {
+		for _, p := range rep.Days[0].Providers {
+			byProvider[p.Provider] = p
+		}
+	}
+	out := make([]rag.QuotaStatus, 0, len(chain))
+	for _, c := range chain {
+		stat, ok := byProvider[c.Provider]
+		if !ok {
+			stat = rag.UsageStat{Provider: c.Provider, Day: today.Format("2006-01-02"), Source: "local-ledger"}
+		}
+		out = append(out, rag.QuotaStatusFor(c.Provider, stat, emb.DailyLimit[c.Provider]))
+	}
+	return out
+}
+
+// printQuotaStatuses writes the human-readable `rag quota` table.
+func printQuotaStatuses(out io.Writer, statuses []rag.QuotaStatus) {
+	fmt.Fprintf(out, "Embedding daily allowance (UTC), guard at %.0f%%\n", rag.QuotaThreshold*100)
+	if len(statuses) == 0 {
+		fmt.Fprintln(out, "No embedding provider configured.")
+		return
+	}
+	for _, s := range statuses {
+		state := "ok"
+		switch {
+		case s.Blocked:
+			state = "HALTED"
+		case s.Limit <= 0:
+			state = "no cap"
+		}
+		fmt.Fprintf(out, "  %-11s %s  %-6s  %.0f/%.0f %s (%.1f%%), remaining %.0f %s\n",
+			s.Provider, s.Day, state, s.Used, s.Limit, s.Unit, s.Fraction*100, s.Remaining, s.Unit)
+	}
+}
+
 // usageReport is the machine-readable form of `rag usage`.
 type usageReport struct {
 	From string     `json:"from"`
@@ -2984,6 +3270,13 @@ func buildUsageReport(st *store.Store, emb config.Embedding, start, end time.Tim
 		for _, row := range rows {
 			stat := ensure(row.Day, row.Provider)
 			stat.Requests += int64(row.Requests)
+			// Keep a local neuron estimate for Cloudflare from our own token
+			// ledger. The provider's Analytics API is eventually consistent and
+			// lags by minutes, so this is the only *timely* figure the guard can
+			// use to stop a fast batch before it crosses the daily allowance.
+			if row.Provider == rag.ProviderCloudflare && row.Tokens > 0 {
+				stat.Neurons += rag.NeuronsFromTokens(int64(row.Tokens))
+			}
 			addUsageModel(stat, row.Model, int64(row.Requests), 0)
 		}
 	}
@@ -2994,6 +3287,12 @@ func buildUsageReport(st *store.Store, emb config.Embedding, start, end time.Tim
 					continue
 				}
 				stat := ensure(s.Day, rag.ProviderCloudflare)
+				// Never let a lagging provider figure *under-count*: keep the
+				// larger of the provider total and the local estimate.
+				if stat.Neurons > s.Neurons {
+					s.Neurons = stat.Neurons
+					s.Source = "local-ledger"
+				}
 				*stat = s
 			}
 		}

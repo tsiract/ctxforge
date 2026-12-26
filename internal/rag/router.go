@@ -144,6 +144,10 @@ func (r *routerEmbedder) order() []int {
 }
 
 // withinBudget reports whether a provider may serve another request today.
+//
+// The cap fires at QuotaThreshold (95%) of the configured daily limit, not at
+// 100%, so a chain rotates away from a nearly-spent provider before it runs dry
+// and the run stops short of the provider's own hard quota.
 func (r *routerEmbedder) withinBudget(idx int) bool {
 	lim := r.limits[r.chain[idx].Provider]
 	if lim <= 0 {
@@ -151,7 +155,7 @@ func (r *routerEmbedder) withinBudget(idx int) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.used[r.chain[idx].Provider] < lim
+	return float64(r.used[r.chain[idx].Provider]) < float64(lim)*QuotaThreshold
 }
 
 // modelFor picks the model for one provider: a caller-supplied hint when there
@@ -266,7 +270,7 @@ func (r *routerEmbedder) exhausted(lastErr error) error {
 	if lastErr != nil {
 		return lastErr
 	}
-	return fmt.Errorf("embedding: every provider in the chain is over its daily budget")
+	return fmt.Errorf("embedding halted: every provider in the chain has reached the %.0f%% daily guard; embedding stops until the allowance resets at 00:00 UTC", QuotaThreshold*100)
 }
 
 // utcToday is today's date in UTC, the boundary the providers' daily quotas and

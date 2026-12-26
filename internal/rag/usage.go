@@ -16,6 +16,24 @@ import (
 // budget the Cloudflare usage checker measures against.
 const CloudflareDefaultDailyNeurons = 10000
 
+// CloudflareTokensPerNeuron converts inference tokens to neurons for a local
+// estimate. Cloudflare bills Workers AI in neurons derived from tokens; the
+// exact rate is model-specific and not published per model, so this is the
+// empirical rate for the BGE text-embedding models (measured against the
+// account's own analytics). It exists so the guard has a *timely* floor: the
+// Analytics API is daily-granular and eventually consistent, so today's figure
+// lags by minutes and cannot stop a fast batch on its own.
+const CloudflareTokensPerNeuron = 112.0
+
+// NeuronsFromTokens estimates Cloudflare neurons from a token count. It is an
+// approximation used only as a lower bound alongside the provider's own figure.
+func NeuronsFromTokens(tokens int64) float64 {
+	if tokens <= 0 {
+		return 0
+	}
+	return float64(tokens) / CloudflareTokensPerNeuron
+}
+
 // UsageModel is one model's slice of a provider's daily usage.
 type UsageModel struct {
 	Model    string  `json:"model"`
