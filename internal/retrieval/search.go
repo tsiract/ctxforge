@@ -78,6 +78,23 @@ func (s *Searcher) resolvedCollection() (vector.Collection, bool) {
 // Collection returns the resolved embedding collection.
 func (s *Searcher) Collection() (vector.Collection, bool) { return s.resolvedCollection() }
 
+// Ensure primes the vector collection (creates it when missing, verifies it
+// when present) so a subsequent Search uses the dense index instead of
+// degrading to the SQLite path. It is a no-op when the vector store is disabled
+// or no collection can be resolved yet (nothing embedded). A failure is not
+// fatal: Search still degrades and reports it, so callers may treat this as
+// best-effort priming.
+func (s *Searcher) Ensure(ctx context.Context) error {
+	if s.vec == nil {
+		return nil
+	}
+	coll, ok := s.resolvedCollection()
+	if !ok {
+		return nil
+	}
+	return s.vec.Ensure(ctx, coll)
+}
+
 // DropDocument removes a document's vectors so a deleted document leaves no
 // stale points. It is a no-op when the vector store is disabled.
 func (s *Searcher) DropDocument(ctx context.Context, documentID string) error {

@@ -173,6 +173,15 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.pipeline = pipeline
 	s.searcher = retrieval.NewSearcher(st, vec, cfg.Retrieval, s.embeddingModel)
+	if vec != nil {
+		// Prime the vector collection so the first query uses the dense index
+		// instead of degrading to SQLite. Best-effort and bounded: an
+		// unreachable Qdrant must not stall startup, and each query reports its
+		// own degradation.
+		pctx, pcancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = s.searcher.Ensure(pctx)
+		pcancel()
+	}
 	s.mcp = mcpserver.NewWithStore(st, mcpserver.Config{
 		LLMURL:          llmURL,
 		APIBase:         mcpBase,

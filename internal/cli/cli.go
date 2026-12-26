@@ -74,13 +74,13 @@ Usage:
   ctxforge symbols [DIRECTORY]
   ctxforge validate --inventory FILE [DIRECTORY]
   ctxforge prompt show [--tool NAME] [--json] [DIRECTORY]
-  ctxforge rag upload --file PATH [--type TYPE] [--scope ID:ROLE,...] [--ollama URL]
+  ctxforge rag upload --file PATH [--type TYPE] [--id ID] [--source PATH] [--scope ID:ROLE,...] [--ollama URL]
   ctxforge rag jira --key KEY [--scope ID:ROLE,...] [--ollama URL]
   ctxforge rag confluence --id ID [--scope ID:ROLE,...] [--ollama URL]
   ctxforge rag github --ref OWNER/REPO#N [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag gitlab --ref GROUP/PROJECT#IID [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
-  ctxforge rag query --text TEXT [--roles ROLE,...] [--ollama URL]
+  ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL] [--root DIR]
   ctxforge rag usage [--day YYYY-MM-DD] [--days N] [--json]
   ctxforge serve [--host HOST] [--port N] [--key KEY] [--store FILE] [DIRECTORY]
   ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]
@@ -2425,9 +2425,11 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	file := flags.String("file", "", "path to file")
 	docType := flags.String("type", "", "text, pdf, or image (auto-detected by default)")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
+	id := flags.String("id", "", "document id (default: the file's base name)")
+	source := flags.String("source", "", "source path recorded for provenance (default: the file path)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
-	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	model := flags.String("model", "", "embedding model (default: the configured model)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2435,7 +2437,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if strings.TrimSpace(*file) == "" {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag upload --file PATH [--type TYPE] [--scope ID:ROLE,...] [--store FILE] [--ollama URL]")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload --file PATH [--type TYPE] [--id ID] [--source PATH] [--scope ID:ROLE,...] [--store FILE] [--ollama URL]")
 		return 2
 	}
 	data, err := os.ReadFile(*file)
@@ -2447,9 +2449,20 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	if resolved == "" {
 		resolved = detectDocType(*file)
 	}
+	// --id and --source let a caller set a stable, collision-free identity and
+	// the real provenance path instead of defaulting to the (often duplicated)
+	// base name and the on-disk path they happened to read the file from.
+	docID := strings.TrimSpace(*id)
+	if docID == "" {
+		docID = filepath.Base(*file)
+	}
+	docSource := strings.TrimSpace(*source)
+	if docSource == "" {
+		docSource = *file
+	}
 	doc := &rag.Document{
-		ID:     filepath.Base(*file),
-		Source: *file,
+		ID:     docID,
+		Source: docSource,
 		Type:   resolved,
 		Scope:  parseScope(*scopeStr),
 	}
@@ -2468,6 +2481,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	}
 	defer st.Close()
 	opts := rag.DefaultBuildOptions()
+	opts.EmbeddingModel = pipeline.EmbeddingModel()
 	if *model != "" {
 		opts.EmbeddingModel = *model
 	}
@@ -2647,6 +2661,12 @@ func ragTicket(args []string, out, errOut io.Writer, provider string) int {
 	return 0
 }
 
+// ragQuery answers a query against the project's context. It embeds the query
+// through the configured provider chain and then searches the same way the
+// server and MCP paths do: hybrid retrieval over the Qdrant vector store when
+// one is configured, degrading explicitly to the SQLite brute-force path when
+// Qdrant is disabled or unreachable. A degraded answer is reported on stderr so
+// a caller never mistakes it for a vector search.
 func ragQuery(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("rag query", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -2655,7 +2675,8 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	limit := flags.Int("limit", 5, "maximum hits")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
-	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	model := flags.String("model", "", "embedding model (default: the configured model)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2663,18 +2684,40 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if strings.TrimSpace(*text) == "" || *limit <= 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL]")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL] [--root DIR]")
 		return 2
 	}
-	st, pipeline, err := openRAG(*stPath, *llmURL)
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
 	defer st.Close()
+	llm := *llmURL
+	if llm == "" {
+		llm = os.Getenv("OLLAMA_URL")
+	}
+	if llm == "" {
+		llm = "http://localhost:11434"
+	}
+	pipeline, err := ragPipeline(st, llm, *root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
 	embedModel := *model
 	if embedModel == "" {
-		embedModel = "nomic-embed-text"
+		embedModel = pipeline.EmbeddingModel()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -2683,10 +2726,39 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
-	hits, err := st.Search(vec, splitCSV(*rolesStr), *limit)
+	vstore, err := openVectorStore(cfg.Qdrant)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
+	}
+	if vstore != nil {
+		defer vstore.Close()
+	}
+	searcher := retrieval.NewSearcher(st, vstore, cfg.Retrieval.Pipeline(), func() string { return embedModel })
+	// Prime the collection so the query uses the dense index instead of
+	// degrading; a failure is reported below and the search falls back.
+	unavailable := ""
+	if vstore != nil {
+		if err := searcher.Ensure(ctx); err != nil {
+			unavailable = err.Error()
+		}
+	}
+	hits, degraded, err := searcher.Search(ctx, retrieval.Request{
+		Vector: vec,
+		Text:   *text,
+		Roles:  splitCSV(*rolesStr),
+		Limit:  *limit,
+	})
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	if degraded {
+		if unavailable != "" {
+			fmt.Fprintln(errOut, "vector store unavailable:", unavailable)
+		} else {
+			fmt.Fprintln(errOut, "vector store unavailable: answered from the SQLite brute-force path")
+		}
 	}
 	if err := emitJSON(out, hits); err != nil {
 		fmt.Fprintln(errOut, err)
@@ -3252,7 +3324,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	apiBase := flags.String("api", cfg.BaseURL(), "Context API base URL advertised to clients")
 	llmURL := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Local LLM URL (an Ollama-compatible HTTP API; default $OLLAMA_URL or http://localhost:11434)")
-	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	model := flags.String("model", "", "embedding model (default: the configured model)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]")
 		flags.PrintDefaults()

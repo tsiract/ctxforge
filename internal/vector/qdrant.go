@@ -45,6 +45,11 @@ func NewQdrant(cfg QdrantConfig) (*Qdrant, error) {
 		Port:   cfg.Port,
 		APIKey: cfg.APIKey,
 		UseTLS: cfg.UseTLS,
+		// The go-client cannot read its own version in a dev build, so it would
+		// log "client version is not compatible" on every run even against a
+		// matching server. The pinned client and server versions are compatible,
+		// so skip the (purely advisory) check to keep the CLI output clean.
+		SkipCompatibilityCheck: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("connect qdrant: %w", err)
