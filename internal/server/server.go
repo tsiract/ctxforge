@@ -65,6 +65,13 @@ type Config struct {
 	// Retrieval tunes the hybrid pipeline (candidate limits, fusion weights,
 	// context budget). The zero value uses the package defaults.
 	Retrieval retrieval.Config
+
+	// EmbedChain / EmbedStrategy / EmbedDailyLimit select the embedding
+	// provider chain, mirroring the "embedding" block of ctxforge.config.json.
+	// An empty chain keeps the built-in local Ollama path.
+	EmbedChain      []rag.EmbedConfig
+	EmbedStrategy   string
+	EmbedDailyLimit map[string]int
 }
 
 // Server holds the runtime state for both faces of the application.
@@ -147,17 +154,33 @@ func New(cfg Config) (*Server, error) {
 		apiKey:   cfg.APIKey,
 		version:  cfg.Version,
 		store:    st,
-		pipeline: rag.NewPipeline(llmURL),
 		vec:      vec,
 		dist:     dist,
 		sessions: map[string]time.Time{},
 	}
+	// Embeddings run through the configured provider chain, with the store as
+	// the usage ledger. An empty chain resolves to local Ollama, so a default
+	// install behaves exactly as before.
+	pipeline, perr := rag.NewPipelineWithRouter(rag.RouterConfig{
+		Chain:      cfg.EmbedChain,
+		Strategy:   cfg.EmbedStrategy,
+		Store:      st,
+		DailyLimit: cfg.EmbedDailyLimit,
+	}, llmURL)
+	if perr != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("configure embedding: %w", perr)
+	}
+	s.pipeline = pipeline
 	s.searcher = retrieval.NewSearcher(st, vec, cfg.Retrieval, s.embeddingModel)
 	s.mcp = mcpserver.NewWithStore(st, mcpserver.Config{
-		LLMURL:   llmURL,
-		APIBase:  mcpBase,
-		Root:     cfg.Root,
-		Searcher: s.searcher,
+		LLMURL:          llmURL,
+		APIBase:         mcpBase,
+		Root:            cfg.Root,
+		Searcher:        s.searcher,
+		EmbedChain:      cfg.EmbedChain,
+		EmbedStrategy:   cfg.EmbedStrategy,
+		EmbedDailyLimit: cfg.EmbedDailyLimit,
 	})
 	// The process-ledger runner drains queued UI jobs (prompt submissions)
 	// whose due time has elapsed; the rewrite scheduler drives the tickets a

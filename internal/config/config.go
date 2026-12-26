@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tsiract/ctxforge/internal/rag"
 	"github.com/tsiract/ctxforge/internal/retrieval"
 )
 
@@ -49,6 +50,37 @@ type Config struct {
 	E2EPort   int       `json:"e2ePort"`
 	Qdrant    Qdrant    `json:"qdrant"`
 	Retrieval Retrieval `json:"retrieval"`
+	Embedding Embedding `json:"embedding"`
+}
+
+// Embedding selects the embedding backend and how a chain of them is used. It
+// holds only the non-secret part of the selection: the provider(s), the model(s)
+// and the strategy. Selecting a hosted provider means the embeddings leave the
+// machine, so the API key — a secret — is read from the environment (and
+// ctxforge.env) rather than from this file. An empty provider keeps the built-in
+// local Ollama path, so a clean checkout and CI behave exactly as before.
+type Embedding struct {
+	// Provider is the primary backend: one of ollama (the default), cloudflare,
+	// gemini, jina or openai (any OpenAI-compatible endpoint).
+	Provider string `json:"provider"`
+	// Model overrides the primary provider's model. Empty uses Models[provider],
+	// or the provider's built-in "best" default.
+	Model string `json:"model"`
+	// Fallback lists further providers, in priority order, to use when the
+	// primary fails or exhausts its daily budget. Every provider in the chain
+	// must produce the same embedding model and dimension, because they share
+	// one vector collection.
+	Fallback []string `json:"fallback"`
+	// Models overrides the recommended model per provider (the "best model" to
+	// use). An omitted provider keeps its built-in default.
+	Models map[string]string `json:"models"`
+	// Strategy selects how a chain of providers is used: "first" (the default)
+	// always uses the primary and only moves on when it fails or is over budget;
+	// "round-robin" rotates the starting provider across calls.
+	Strategy string `json:"strategy"`
+	// DailyLimit caps requests per provider per UTC day so the router can steer
+	// around an exhausted free tier. An omitted or zero entry means no local cap.
+	DailyLimit map[string]int `json:"dailyLimit"`
 }
 
 // Retrieval carries the hybrid-retrieval knobs (candidate limits, fusion
@@ -199,7 +231,23 @@ func Defaults() Config {
 			NeighborRadius: 1,
 			ContextBudget:  8000,
 		},
+		Embedding: Embedding{
+			Provider: "ollama",
+			Strategy: "first",
+			Models:   recommendedModels(),
+		},
 	}
+}
+
+// recommendedModels is the "best model" default for each embedding provider, so
+// the config carries one explicit choice per provider even before it is edited.
+// It reads the providers' own defaults so the two never drift.
+func recommendedModels() map[string]string {
+	m := make(map[string]string, len(rag.KnownProviders()))
+	for _, p := range rag.KnownProviders() {
+		m[p] = rag.DefaultModel(p)
+	}
+	return m
 }
 
 // Load reads <root>/ctxforge.config.json over Defaults. A missing file is not
@@ -241,7 +289,41 @@ func (c Config) normalized() Config {
 	if !validPort(c.Qdrant.Port) {
 		c.Qdrant.Port = d.Qdrant.Port
 	}
+	c.Embedding = c.Embedding.normalized()
 	return c
+}
+
+// normalized folds the embedding selection into one canonical form: a known
+// provider id, a known strategy and lower-cased fallback names, so the rest of
+// the code compares plain strings.
+func (e Embedding) normalized() Embedding {
+	e.Provider = strings.ToLower(strings.TrimSpace(e.Provider))
+	if e.Provider == "" {
+		e.Provider = "ollama"
+	}
+	switch strings.ToLower(strings.TrimSpace(e.Strategy)) {
+	case "round-robin", "roundrobin", "round_robin":
+		e.Strategy = "round-robin"
+	default:
+		e.Strategy = "first"
+	}
+	fallback := make([]string, 0, len(e.Fallback))
+	for _, f := range e.Fallback {
+		if v := strings.ToLower(strings.TrimSpace(f)); v != "" {
+			fallback = append(fallback, v)
+		}
+	}
+	// Fold an empty slice/map to nil so a scaffolded file (which writes an empty
+	// "fallback":[] / "dailyLimit":{}) loads back to exactly the defaults.
+	if len(fallback) == 0 {
+		e.Fallback = nil
+	} else {
+		e.Fallback = fallback
+	}
+	if len(e.DailyLimit) == 0 {
+		e.DailyLimit = nil
+	}
+	return e
 }
 
 func validPort(p int) bool { return p >= 1 && p <= 65535 }

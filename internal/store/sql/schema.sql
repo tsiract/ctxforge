@@ -64,3 +64,22 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_status ON events(status);
+
+-- usage_events is a local, day-bucketed ledger of embedding calls. It gives a
+-- determinable "how much did we use today" total for every provider, including
+-- the ones that expose no usage API of their own. It is flat like the rest of
+-- the schema: one row per (day, provider, model, kind), accumulated in place so
+-- a concurrent embedder is a single atomic upsert with no join. All times are
+-- UTC; `day` is YYYY-MM-DD so a daily rollup is a direct key lookup.
+CREATE TABLE IF NOT EXISTS usage_events (
+  day        TEXT NOT NULL DEFAULT '',
+  provider   TEXT NOT NULL DEFAULT '',
+  model      TEXT NOT NULL DEFAULT '',
+  kind       TEXT NOT NULL DEFAULT 'embed',
+  requests   INTEGER NOT NULL DEFAULT 0,
+  inputs     INTEGER NOT NULL DEFAULT 0,
+  chars      INTEGER NOT NULL DEFAULT 0,
+  tokens     INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (day, provider, model, kind)
+);

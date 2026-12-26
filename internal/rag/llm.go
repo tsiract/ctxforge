@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -28,17 +27,22 @@ const (
 // of failing the whole run.
 var errEmbedBatchUnsupported = errors.New("local LLM: batch embeddings endpoint unavailable")
 
-// LLMClient is a minimal client for a local LLM server that speaks the Ollama
-// HTTP API (Ollama itself, or any project that implements the same
-// /api/embeddings, /api/embed, /api/generate and /api/tags endpoints).
+// LLMClient is a client for an embedding backend plus the local Ollama HTTP
+// API. Embedding calls are delegated to the configured provider (see
+// EmbedConfig in embed.go); the chat, vision-OCR and model-listing endpoints
+// remain Ollama-only, because a hosted embedding provider does not serve them.
 type LLMClient struct {
 	BaseURL    string
 	HTTPClient *http.Client
+	// embed is the configured embedding backend. When nil the built-in Ollama
+	// backend using BaseURL is used, which keeps NewLLMClient and direct
+	// construction backward compatible.
+	embed embedder
 }
 
-// NewLLMClient builds a client. The shared HTTP client carries no global
-// timeout so a long streamed generation is not cut off; the embedding calls
-// apply their own per-request deadline instead.
+// NewLLMClient builds a client for a local Ollama-compatible server. The shared
+// HTTP client carries no global timeout so a long streamed generation is not
+// cut off; the embedding calls apply their own per-request deadline instead.
 func NewLLMClient(baseURL string) *LLMClient {
 	if baseURL == "" {
 		baseURL = "http://localhost:11434"
@@ -47,6 +51,15 @@ func NewLLMClient(baseURL string) *LLMClient {
 		BaseURL:    strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{Timeout: 0},
 	}
+}
+
+// backend returns the embedder to use: the configured provider, or the built-in
+// Ollama backend when none was configured.
+func (c *LLMClient) backend() embedder {
+	if c.embed != nil {
+		return c.embed
+	}
+	return &ollamaEmbedder{baseURL: c.BaseURL, http: c.HTTPClient}
 }
 
 type embeddingResponse struct {
@@ -58,11 +71,32 @@ type embedBatchResponse struct {
 	Error      string      `json:"error"`
 }
 
-// Embed returns the embedding vector for a prompt, using the given model. A
-// transient failure is retried with bounded backoff; each attempt has an
-// explicit timeout.
+// Embed returns the embedding vector for a prompt, using the given model, via
+// the configured provider. A transient failure is retried with bounded
+// backoff; each attempt has an explicit timeout.
 func (c *LLMClient) Embed(ctx context.Context, model, prompt string) ([]float32, error) {
-	data, _, err := c.postJSON(ctx, "/api/embeddings", map[string]any{"model": model, "prompt": prompt}, embedTimeout)
+	return c.backend().Embed(ctx, model, prompt)
+}
+
+// EmbedBatch embeds several inputs in one request through the configured
+// provider. The local Ollama path returns errEmbedBatchUnsupported when the
+// server lacks the batch endpoint so the caller can fall back to Embed; the
+// cloud providers always batch natively. The number of returned vectors always
+// equals the number of inputs.
+func (c *LLMClient) EmbedBatch(ctx context.Context, model string, inputs []string) ([][]float32, error) {
+	return c.backend().EmbedBatch(ctx, model, inputs)
+}
+
+// ollamaEmbedder talks to a local Ollama-compatible HTTP API through
+// /api/embeddings and /api/embed.
+type ollamaEmbedder struct {
+	baseURL string
+	http    *http.Client
+}
+
+func (o *ollamaEmbedder) Embed(ctx context.Context, model, prompt string) ([]float32, error) {
+	data, _, err := postJSONURL(ctx, o.http, o.baseURL+"/api/embeddings", nil,
+		map[string]any{"model": model, "prompt": prompt}, embedTimeout, "local LLM /api/embeddings")
 	if err != nil {
 		return nil, err
 	}
@@ -73,15 +107,12 @@ func (c *LLMClient) Embed(ctx context.Context, model, prompt string) ([]float32,
 	return res.Embedding, nil
 }
 
-// EmbedBatch embeds several inputs in one request through the /api/embed
-// endpoint. When the server does not implement it, it returns
-// errEmbedBatchUnsupported so the caller can fall back to Embed. The number of
-// returned vectors always equals the number of inputs.
-func (c *LLMClient) EmbedBatch(ctx context.Context, model string, inputs []string) ([][]float32, error) {
+func (o *ollamaEmbedder) EmbedBatch(ctx context.Context, model string, inputs []string) ([][]float32, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
-	data, status, err := c.postJSON(ctx, "/api/embed", map[string]any{"model": model, "input": inputs}, embedTimeout)
+	data, status, err := postJSONURL(ctx, o.http, o.baseURL+"/api/embed", nil,
+		map[string]any{"model": model, "input": inputs}, embedTimeout, "local LLM /api/embed")
 	if err != nil {
 		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
 			return nil, errEmbedBatchUnsupported
@@ -106,66 +137,6 @@ func (c *LLMClient) EmbedBatch(ctx context.Context, model string, inputs []strin
 		return nil, fmt.Errorf("local LLM: batch embed returned %d vectors for %d inputs", len(res.Embeddings), len(inputs))
 	}
 	return res.Embeddings, nil
-}
-
-// postJSON sends a JSON body and returns the reply and the last HTTP status. It
-// retries a transient failure (a transport error, 429, or 5xx) with bounded
-// backoff and stops immediately on a non-retryable status. A request that
-// cannot even be constructed is returned straight away.
-func (c *LLMClient) postJSON(ctx context.Context, path string, payload any, timeout time.Duration) ([]byte, int, error) {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return nil, 0, err
-	}
-	var lastErr error
-	status := 0
-	for attempt := 0; attempt < embedMaxAttempts; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, status, ctx.Err()
-			case <-time.After(embedBaseBackoff << (attempt - 1)):
-			}
-		}
-		reqCtx, cancel := ctx, func() {}
-		if timeout > 0 {
-			reqCtx, cancel = context.WithTimeout(ctx, timeout)
-		}
-		req, rerr := http.NewRequestWithContext(reqCtx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
-		if rerr != nil {
-			cancel()
-			return nil, 0, rerr
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, derr := c.do(req)
-		if derr != nil {
-			cancel()
-			if ctx.Err() != nil {
-				return nil, status, ctx.Err()
-			}
-			lastErr = derr
-			continue
-		}
-		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxEmbedResponse))
-		_ = resp.Body.Close()
-		cancel()
-		status = resp.StatusCode
-		if rerr != nil {
-			lastErr = rerr
-			continue
-		}
-		if resp.StatusCode == http.StatusOK {
-			return data, status, nil
-		}
-		lastErr = fmt.Errorf("local LLM %s: %s", path, resp.Status)
-		if !retryableStatus(resp.StatusCode) {
-			return nil, status, lastErr
-		}
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("local LLM %s: request failed", path)
-	}
-	return nil, status, lastErr
 }
 
 // retryableStatus reports whether an HTTP status is worth a bounded retry:

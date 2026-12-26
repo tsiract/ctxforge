@@ -129,9 +129,25 @@ func (s *Server) cloudOCR() rag.CloudOCRConfig {
 // set once in Settings, so the Integrations page never asks per integration.
 func (s *Server) n8nURL() string { return s.setting("n8nUrl", "http://localhost:5678") }
 
-func (s *Server) embeddingModel() string { return s.setting("embeddingModel", "nomic-embed-text") }
-func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava") }
-func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
+// embeddingModel is the model retrieval embeds and addresses its collection
+// with. The recorded setting — what the stored chunks were actually embedded
+// with — wins when present, so a provider change never reads the wrong
+// collection. Before anything is indexed it falls back to the configured
+// pipeline's model, then to the local default.
+func (s *Server) embeddingModel() string {
+	if v := s.setting("embeddingModel", ""); v != "" {
+		return v
+	}
+	if s.pipeline != nil {
+		if m := s.pipeline.EmbeddingModel(); m != "" {
+			return m
+		}
+	}
+	return "nomic-embed-text"
+}
+
+func (s *Server) ocrModel() string  { return s.setting("ocrModel", "llava") }
+func (s *Server) ocrEngine() string { return s.setting("ocrEngine", "plain") }
 
 type settingsPayload struct {
 	LLMURL         string                     `json:"llmUrl"`

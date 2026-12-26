@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -11,7 +12,8 @@ func TestLoadMissingFileUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg != Defaults() {
+	// Embedding carries a map, so the structs are not comparable with ==.
+	if !reflect.DeepEqual(cfg, Defaults()) {
 		t.Fatalf("expected defaults, got %+v", cfg)
 	}
 }
@@ -105,7 +107,7 @@ func TestScaffoldWritesOnlyMissingFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load scaffolded config: %v", err)
 	}
-	if cfg != Defaults() {
+	if !reflect.DeepEqual(cfg, Defaults()) {
 		t.Fatalf("scaffolded config is not the default, got %+v", cfg)
 	}
 	// A second run must not overwrite an edited file.

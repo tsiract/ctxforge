@@ -35,6 +35,7 @@ Context Forge is mainly a **context-creation** project, and mainly a **reverse-e
 - **Reverse-engineering pattern (REA-aligned).** Every claim is labeled observed, inferred or unknown, and traced through a finding ledger and an index/wiring layer. It covers a source repository or a **shipped build with no source** — executables, libraries, installers and game archives — including bringing an **Xbox Series title to PC** through a compatibility layer such as LarpCity. The reconstruction catalog is a floor, not a ceiling: a topic that outgrows one readable document keeps its top-level file as the stable entry point and splits into `product-overview/{N}-{title}.md`, and `progress` counts and lists each expansion so a large project is never capped.
 - **Deterministic facts.** `extract` reports languages, frameworks, manifests, platforms, declared routes and the declared database schema — tables with their columns, types, keys and constraints read from raw SQL DDL and Prisma models — plus source-less artifacts, without ever running project code; `search` and `pack` turn that into a bounded, citeable reading set.
 - **Hybrid code RAG with citations.** Index files, PDFs, images (plain OCR by default; local vision and cloud vision opt-in), Go symbols and Jira/Confluence/GitHub/GitLab/Trello tickets into one local store. Retrieval fuses dense vectors with lexical BM25 (Reciprocal Rank Fusion), is **role-scoped**, expands with surrounding context, and carries provenance on every hit. Vectors use an optional local **Qdrant**; SQLite stays authoritative, so a query still answers — visibly degraded — when Qdrant is down.
+- **Pluggable embeddings with a daily ledger.** Embeddings run on a local **Ollama** by default; a single `"embedding"` block in `ctxforge.config.json` switches to **Cloudflare Workers AI**, **Google Gemini**, **Jina AI** or any **OpenAI-compatible** endpoint, and carries the "best" model to use per provider. Providers can be chained with a `first` or `round-robin` strategy, and `ctxforge rag usage` reports each provider's daily usage — read back from Cloudflare's analytics API where one exists, and from a local ledger everywhere else. Secrets stay in `ctxforge.env`.
 - **One server, three faces.** `ctxforge serve` serves the web UI (`/api` + SPA), the machine Context API (`/v1`) and **MCP over HTTP (`/mcp`)** from one process and one SQLite connection; `ctxforge mcp` serves the same MCP dispatcher over stdio for a client that launches the process itself.
 - **External skills, not more skills.** Context Forge ships one skill and recommends the rest. `ctxforge skills suggest` detects when a project needs a source-less reverse (**REA**), a **Rust port** (**Rust Anything**), a **Figma** read, live **Jira/Confluence/GitHub** access, or an editor bridge for a **Unity**, **Unreal**, **Godot** or **Qt** app, and points you at the third-party skill or MCP server to install. It installs and runs none of them.
 - **Contribute findings back.** When an analysis turns up a pattern Context Forge did not know, the agent can generalize it and open a GitHub issue with `ctxforge share-skill`: a redacted digest read on stdin, never stored on the user's machine, and submitted only with `--submit` once `gh` is authenticated. A fail-closed check refuses any digest that still names the user's own environment.
@@ -117,6 +118,13 @@ Context Forge builds on the work of others.
 - [Ollama](https://github.com/ollama/ollama) and any project that speaks its
   HTTP API — the **local LLM** for embeddings, chat and vision, all on your
   machine.
+- [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/),
+  [Google Gemini](https://ai.google.dev/) and [Jina AI](https://jina.ai/) — the
+  optional **hosted embedding** providers, plus any OpenAI-compatible endpoint;
+  a project stays local unless you select one.
+- [Bubble Tea](https://github.com/charmbracelet/bubbletea) and
+  [Lip Gloss](https://github.com/charmbracelet/lipgloss) — the animated intro
+  banner on a bare `ctxforge`.
 - [Qdrant](https://qdrant.tech/) (optional, self-hosted via
   [go-client](https://github.com/qdrant/go-client)) — the local vector index for
   hybrid retrieval. Keep SQLite as the authoritative store; no cloud vectors.
