@@ -37,6 +37,12 @@ type Config struct {
 	EmbeddingModel string
 	APIBase        string // external Context API base URL, surfaced by the context_api tool
 	Root           string
+	// EmbedChain / EmbedStrategy / EmbedDailyLimit select the embedding
+	// provider chain, mirroring the "embedding" block of ctxforge.config.json.
+	// An empty chain keeps the built-in local Ollama path.
+	EmbedChain      []rag.EmbedConfig
+	EmbedStrategy   string
+	EmbedDailyLimit map[string]int
 	// Searcher is the shared retrieval pipeline. When set (serve reuses one
 	// searcher for the UI, /api, /v1 and MCP), search_context routes through it;
 	// when nil the MCP server falls back to the SQLite brute-force path, which
@@ -92,9 +98,22 @@ func newServer(st *store.Store, cfg Config) *Server {
 	if base == "" {
 		base = "http://127.0.0.1:7717"
 	}
+	// Embeddings run through the configured provider chain, with the store as
+	// the daily usage ledger. An empty chain resolves to local Ollama; the
+	// CLI validates the chain before construction, so the fallback keeps a
+	// standalone or direct-construction server working without error plumbing.
+	pipeline, perr := rag.NewPipelineWithRouter(rag.RouterConfig{
+		Chain:      cfg.EmbedChain,
+		Strategy:   cfg.EmbedStrategy,
+		Store:      st,
+		DailyLimit: cfg.EmbedDailyLimit,
+	}, llmURL)
+	if perr != nil {
+		pipeline = rag.NewPipeline(llmURL)
+	}
 	return &Server{
 		store:      st,
-		pipeline:   rag.NewPipeline(llmURL),
+		pipeline:   pipeline,
 		embedModel: model,
 		apiBase:    strings.TrimRight(base, "/"),
 		root:       cfg.Root,
@@ -314,14 +333,16 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.LLM.Embed(ctx, s.embedModel, args.Query)
-	if err != nil {
-		return toolError("embedding query failed: " + err.Error())
+	vec, embedErr := s.pipeline.LLM.Embed(ctx, s.embedModel, args.Query)
+	if embedErr != nil {
+		// The corpus is already embedded, so only the query embedding failed.
+		// Answer lexically rather than failing the tool call.
+		vec = nil
 	}
 	// Prefer the shared hybrid pipeline; fall back to the SQLite brute-force
 	// path when this server was constructed without a searcher.
 	if s.searcher != nil {
-		hits, _, serr := s.searcher.Search(ctx, retrieval.Request{
+		hits, degraded, serr := s.searcher.Search(ctx, retrieval.Request{
 			Vector: vec,
 			Text:   args.Query,
 			Roles:  args.Roles,
@@ -330,7 +351,17 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 		if serr != nil {
 			return toolError(serr.Error())
 		}
-		return textResult(formatHits(hits))
+		var note string
+		switch {
+		case embedErr != nil:
+			note = fmt.Sprintf("[degraded: query embedding unavailable (%v); results are lexical-only]\n", embedErr)
+		case degraded:
+			note = "[degraded: vector store unavailable; answered from the SQLite index]\n"
+		}
+		return textResult(note + formatHits(hits))
+	}
+	if embedErr != nil {
+		return toolError("embedding query failed: " + embedErr.Error())
 	}
 	hits, err := s.store.Search(vec, args.Roles, args.Limit)
 	if err != nil {

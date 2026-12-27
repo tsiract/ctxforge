@@ -38,10 +38,10 @@ is the distribution artifact and carries no `dev`/`build` commands.
 
 These are non-negotiable. If a task seems to conflict with one, stop and ask.
 
-1. **Local only, no third-party cloud.** The UI, database, embeddings and
-   analysis run on the user's machine. Data leaves the machine only to services
-   the user explicitly configures (e.g. a local LLM server, or a tracker they
-   signed into).
+1. **Local by default, no third-party cloud unless chosen.** The UI, database
+   and analysis run on the user's machine, and embeddings do too (a local LLM).
+   Data leaves the machine only to services the user explicitly configures — a
+   tracker they signed into, or a hosted embedding provider they selected.
 2. **Flat database, no joins.** Every SQLite table is flattened for performance;
    provenance is denormalized onto each row. Every query touches a **single
    table**. No `JOIN`, no foreign keys. See §5.
@@ -134,8 +134,10 @@ rebuilds `web/` first, so the binary works without a Node toolchain.
   reports facts (languages, frameworks, manifests) that the skill cites.
 - **Skill is data.** The reverse-engineering procedure is Markdown in
   `skills/ctxforge-analyze/`, embedded into the binary and installed per tool.
-- **Embedding & chat are external but local.** A local LLM at a configurable URL
-  is the default provider (Ollama and any project that speaks its HTTP API);
+- **Embedding & chat are external but local by default.** A local LLM at a
+  configurable URL is the default provider (Ollama and any project that speaks
+  its HTTP API); hosted embedding providers (Cloudflare Workers AI, Gemini, Jina,
+  any OpenAI-compatible endpoint) are opt-in via the `embedding` config, and
   nothing is hard-coded to a cloud.
 - **Prefer stdlib.** `net/http` `ServeMux` method+path patterns, `embed.FS`,
   `os/exec` for PDF/OCR tools. Avoid adding dependencies; justify each one.

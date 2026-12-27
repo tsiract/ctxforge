@@ -83,6 +83,27 @@ Three fields answer "what is this project?" without reading code:
 - `frameworks` lists declared frameworks and toolchains per ecosystem, with the manifest path. Example: `django` from `requirements.txt`, `spring-boot` from `pom.xml`, `efcore` from a `.csproj`.
 - `languages` counts files per extension label.
 
+### The clarification loop and the two document packages
+
+The analysis is not a one-shot document generator; it has a feedback loop and two
+output tracks.
+
+- **Questions.** Where the evidence cannot settle a behavior, the analysis raises
+  a question instead of guessing. The list lives under `.ai-context/questions/`
+  and is managed with `ctxforge questions list | add | answer`; a critical
+  unresolved unknown blocks a readiness claim and is recorded as an explicit
+  unknown, never invented. The `clarification-interview` workflow is the
+  structured form of that loop.
+- **Clean-room rebuild package.** The default output under
+  `.ai-context/reconstruction/` is behavior only — no source code, no
+  implementation-derived pseudocode — so another team can rebuild the system
+  without seeing the original.
+- **Deep-dive code model.** When you want a self-sufficient model of the *code*
+  (module dossiers, the application call graph, design rationale, controlled
+  pseudocode, front-end styling and motion), the `code-structure-deep-dive`
+  workflow writes a second package under `.ai-context/deep-dive/`. The two
+  packages are kept separate and never mixed into the same hand-off.
+
 ## RAG, the Context API, MCP and the local web UI
 
 `extract`, `search` and `pack` read the repository. The other face of the tool
@@ -108,6 +129,91 @@ ranking are fused with Reciprocal Rank Fusion, then filtered by scope,
 deduplicated and expanded with neighbouring chunks (bounded by a context
 budget). Exact identifier matches get a deterministic nudge so a symbol lookup
 such as `DeleteDocument` beats a fuzzy one. No LLM runs during retrieval.
+
+### Embedding providers, models and daily usage
+
+Embeddings do not have to stay local. Every backend plugs into one embedding
+interface, so switching is a config change, not a rebuild. Five providers ship:
+
+| Provider | `provider` | Default "best" model | Endpoint | Daily usage |
+| --- | --- | --- | --- | --- |
+| Local Ollama | `ollama` (default) | `nomic-embed-text` | `http://localhost:11434` | local, uncapped |
+| Cloudflare Workers AI | `cloudflare` | `@cf/baai/bge-base-en-v1.5` | `https://api.cloudflare.com/client/v4` | **queryable** (GraphQL analytics) |
+| Google Gemini | `gemini` | `text-embedding-004` | `https://generativelanguage.googleapis.com` | local ledger |
+| Jina AI | `jina` | `jina-embeddings-v3` | `https://api.jina.ai` | local ledger |
+| OpenAI-compatible | `openai` | `text-embedding-3-small` | `https://api.openai.com` | local ledger |
+
+The **`"embedding"`** block in `ctxforge.config.json` holds the non-secret
+selection — the primary provider, an optional model override, the per-provider
+"best" model map, the `first`/`round-robin` strategy, an optional provider chain
+and per-provider daily caps. `ctxforge init` scaffolds it:
+
+```json
+{
+  "embedding": {
+    "provider": "ollama",
+    "model": "",
+    "strategy": "first",
+    "fallback": [],
+    "models": {
+      "ollama": "nomic-embed-text",
+      "cloudflare": "@cf/baai/bge-base-en-v1.5",
+      "gemini": "text-embedding-004",
+      "jina": "jina-embeddings-v3",
+      "openai": "text-embedding-3-small"
+    },
+    "dailyLimit": {}
+  }
+}
+```
+
+- `provider` — the primary backend. `model` overrides its model (empty uses
+  `models[provider]`, then the built-in default). `models` is the "best model to
+  use" per provider, so the config carries one explicit choice each.
+- `fallback` — further providers, in priority order, tried when the primary
+  fails or is over budget. Every provider in a chain must produce the **same
+  model and dimension**, because the vectors share one collection.
+- `strategy` — **`first`** (the default) always starts at the primary and only
+  moves on when it fails or hits its cap; **`round-robin`** rotates the starting
+  provider across calls to spread the load.
+- `dailyLimit` — a per-provider request cap per UTC day so the router steers
+  around a spent free tier. An omitted or zero entry means no local cap.
+
+**Secrets never live in the config file.** The API key and the Cloudflare
+account id come from `ctxforge.env` (or the real environment, which wins):
+`CTXFORGE_EMBED_API_KEY` (with `GEMINI_API_KEY`/`GOOGLE_API_KEY`,
+`CLOUDFLARE_API_TOKEN`, `JINA_API_KEY`, `OPENAI_API_KEY` accepted as
+provider-specific fallbacks), `CTXFORGE_EMBED_PROVIDER`, `CTXFORGE_EMBED_MODEL`,
+`CTXFORGE_EMBED_BASE_URL`, `CTXFORGE_EMBED_STRATEGY` and
+`CTXFORGE_CF_ACCOUNT_ID` (Cloudflare only).
+
+**What the embed API key is — and why setting it is best.**
+`CTXFORGE_EMBED_API_KEY` is the credential ctxforge sends to a *hosted* provider
+(Cloudflare, Gemini, Jina or an OpenAI-compatible endpoint) to turn text into
+vectors. Those vectors are what the dense index searches, so the key is what
+turns on **semantic** retrieval. It is optional: with no key ctxforge runs fully
+local, and when no provider in the chain can serve — the key is missing, or every
+provider is capped or offline — queries still answer, but from the **lexical
+BM25** ranking instead (keyword, not semantic), and ctxforge says so rather than
+failing. A hosted provider with no key is simply skipped, and `ctxforge serve`
+and `ctxforge mcp` print a one-line notice at startup when the primary provider
+has none. To get the best results, set the key; it is a secret, so it lives in
+`ctxforge.env`, never in `ctxforge.config.json`.
+
+**Daily usage.** Only Cloudflare Workers AI exposes a usage API, so it is read
+back server-side via the GraphQL Analytics API (`aiInferenceAdaptiveGroups`,
+`sum.totalNeurons`; the free allocation is 10,000 neurons/day per account,
+resetting at 00:00 UTC). That query needs a token with **Account Analytics:
+Read** in addition to Workers AI: Read. Gemini and Jina publish no usage API, so
+their per-day usage is measured from a **local ledger** that counts ctxforge's
+own calls in the same SQLite store. `rag usage` reports both, per provider:
+
+```sh
+ctxforge rag usage                      # today
+ctxforge rag usage --days 7             # the last week
+ctxforge rag usage --day 2026-01-31     # one day
+ctxforge rag usage --json               # machine-readable
+```
 
 ### Vector index: Qdrant (optional)
 
@@ -318,8 +424,9 @@ The catalogue fixes the top-level entry points, not the ceiling. A topic that
 outgrows one readable document keeps its top-level file as the stable entry point
 and splits into a sibling folder of numbered sub-documents —
 `product-overview.md` → `product-overview/{N}-{title}.md` — so no knowledge is
-crammed into a fixed set of files. `ctxforge progress` lists each expansion (a
-document's `children`) and counts the total.
+crammed into a fixed set of files. The web UI's **Progress & gaps** view (the
+`/progress` page) lists each expansion (a document's `children`) and counts the
+total.
 
 When the analysis finds a third-party service it is recorded in the project's
 service inventory (`.ai-context/inventory/services.json`, the `/inventory` view).

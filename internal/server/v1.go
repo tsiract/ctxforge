@@ -151,8 +151,10 @@ func (s *Server) handleV1Search(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	vec, err := s.pipeline.LLM.Embed(ctx, s.embeddingModel(), body.Text)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, err)
-		return
+		// Only the query embedding failed; the corpus is already embedded, so
+		// answer lexically instead of rejecting the request.
+		s.record("query.embed_unavailable", "query embedding unavailable; answering lexically", "error", truncate(body.Text, 80), err.Error())
+		vec = nil
 	}
 	hits, err := s.searchKnowledge(ctx, body.Text, vec, body.Roles, body.ScopeID, body.Limit)
 	if err != nil {

@@ -579,7 +579,7 @@ func TestModelsOllamaUnreachable(t *testing.T) {
 // ---- query / add text / upload ----
 
 // TestQueryDefaultLimit covers handleQuery when no limit is supplied, and the
-// embedding error path when the backend is unreachable.
+// lexical-degradation path when the embedder is unreachable.
 func TestQueryDefaultLimit(t *testing.T) {
 	srv := newEmbeddingServer(t)
 	rec := serve(srv, http.MethodPost, "/api/knowledge/query", `{"text":"hello"}`)
@@ -590,8 +590,8 @@ func TestQueryDefaultLimit(t *testing.T) {
 	dead := newTestServer(t, t.TempDir(), "127.0.0.1:7717", "")
 	dead.pipeline.LLM.BaseURL = deadOllamaURL(t)
 	rec = serve(dead, http.MethodPost, "/api/knowledge/query", `{"text":"hello"}`)
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("embed error status = %d, want 502: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("an unreachable embedder should degrade to 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

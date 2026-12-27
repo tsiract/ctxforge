@@ -129,9 +129,25 @@ func (s *Server) cloudOCR() rag.CloudOCRConfig {
 // set once in Settings, so the Integrations page never asks per integration.
 func (s *Server) n8nURL() string { return s.setting("n8nUrl", "http://localhost:5678") }
 
-func (s *Server) embeddingModel() string { return s.setting("embeddingModel", "nomic-embed-text") }
-func (s *Server) ocrModel() string       { return s.setting("ocrModel", "llava") }
-func (s *Server) ocrEngine() string      { return s.setting("ocrEngine", "plain") }
+// embeddingModel is the model retrieval embeds and addresses its collection
+// with. The recorded setting — what the stored chunks were actually embedded
+// with — wins when present, so a provider change never reads the wrong
+// collection. Before anything is indexed it falls back to the configured
+// pipeline's model, then to the local default.
+func (s *Server) embeddingModel() string {
+	if v := s.setting("embeddingModel", ""); v != "" {
+		return v
+	}
+	if s.pipeline != nil {
+		if m := s.pipeline.EmbeddingModel(); m != "" {
+			return m
+		}
+	}
+	return "nomic-embed-text"
+}
+
+func (s *Server) ocrModel() string  { return s.setting("ocrModel", "llava") }
+func (s *Server) ocrEngine() string { return s.setting("ocrEngine", "plain") }
 
 type settingsPayload struct {
 	LLMURL         string                     `json:"llmUrl"`
@@ -451,9 +467,10 @@ type queryRequest struct {
 
 // searchKnowledge runs the unified retrieval pipeline: the Qdrant-backed
 // hybrid index when it is enabled and reachable, and the SQLite brute-force
-// path otherwise. A degraded answer (the vector store was configured but
+// path otherwise. A degraded answer (the dense vector index did not contribute
+// — the embedder was unavailable, or the vector store was configured but
 // unreachable) is recorded as an event rather than being hidden, so retrieval
-// never silently pretends the vector index answered.
+// never silently pretends the dense index answered.
 func (s *Server) searchKnowledge(ctx context.Context, text string, vec []float32, roles []string, scopeID string, limit int) ([]store.Hit, error) {
 	hits, degraded, err := s.searcher.Search(ctx, retrieval.Request{
 		Vector:  vec,
@@ -466,7 +483,11 @@ func (s *Server) searchKnowledge(ctx context.Context, text string, vec []float32
 		return nil, err
 	}
 	if degraded {
-		s.record("vector.unavailable", "vector search degraded to SQLite", "error", truncate(text, 80), "qdrant unreachable")
+		reason := "qdrant unreachable"
+		if len(vec) == 0 {
+			reason = "embedder unavailable; lexical-only"
+		}
+		s.record("vector.unavailable", "retrieval degraded without the dense index", "error", truncate(text, 80), reason)
 	}
 	return hits, nil
 }
@@ -488,8 +509,10 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	vec, err := s.pipeline.LLM.Embed(ctx, s.embeddingModel(), body.Text)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("embedding query: %w", err))
-		return
+		// Only the query embedding failed; the corpus is already embedded, so
+		// answer lexically instead of rejecting the request.
+		s.record("query.embed_unavailable", "query embedding unavailable; answering lexically", "error", truncate(body.Text, 80), err.Error())
+		vec = nil
 	}
 	hits, err := s.searchKnowledge(ctx, body.Text, vec, body.Roles, body.ScopeID, body.Limit)
 	if err != nil {
