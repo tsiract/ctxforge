@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/tsiract/ctxforge/internal/store"
@@ -57,7 +56,7 @@ type routerEmbedder struct {
 	// runtime (the settings API, or a test stub) steers embeddings too.
 	localURL func() string
 
-	rr atomic.Uint64 // round-robin cursor
+	rr int // round-robin cursor (guarded by mu)
 
 	mu   sync.Mutex
 	day  string
@@ -134,7 +133,10 @@ func (r *routerEmbedder) order() []int {
 	n := len(r.chain)
 	start := 0
 	if r.strategy == StrategyRoundRobin {
-		start = int((r.rr.Add(1) - 1) % uint64(n))
+		r.mu.Lock()
+		start = r.rr % n
+		r.rr++
+		r.mu.Unlock()
 	}
 	out := make([]int, 0, n)
 	for i := 0; i < n; i++ {
