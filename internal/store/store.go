@@ -649,3 +649,75 @@ func (s *Store) DeleteEvent(id string) error {
 func (s *Store) ClearEvents() error {
 	return s.q.ClearEvents(context.Background())
 }
+
+// ---- embed usage ledger ----
+
+// UsageRow is one accumulated embedding-usage bucket: how many calls were made
+// to one provider and model on one UTC day, and how big the inputs were. It is
+// the local answer to "how much did we use today", which matters for the free
+// providers that expose no usage API of their own.
+type UsageRow struct {
+	Day       string `json:"day"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	Kind      string `json:"kind"`
+	Requests  int    `json:"requests"`
+	Inputs    int    `json:"inputs"`
+	Chars     int    `json:"chars"`
+	Tokens    int    `json:"tokens"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// RecordUsage accumulates one embedding call into its day bucket. The single
+// upsert is atomic, so concurrent embed workers cannot lose a count. These
+// three ledger methods are hand-written rather than sqlc-generated because the
+// usage table is additive and sqlc is not part of every build environment; they
+// still touch this one table, like every generated query.
+func (s *Store) RecordUsage(r UsageRow) error {
+	if r.Kind == "" {
+		r.Kind = "embed"
+	}
+	_, err := s.db.Exec(`INSERT INTO usage_events (day, provider, model, kind, requests, inputs, chars, tokens, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(day, provider, model, kind) DO UPDATE SET
+  requests = requests + excluded.requests,
+  inputs = inputs + excluded.inputs,
+  chars = chars + excluded.chars,
+  tokens = tokens + excluded.tokens,
+  updated_at = excluded.updated_at`,
+		r.Day, r.Provider, r.Model, r.Kind, r.Requests, r.Inputs, r.Chars, r.Tokens, r.UpdatedAt)
+	return err
+}
+
+// UsageOn returns every usage bucket for one UTC day (YYYY-MM-DD), ordered for
+// a stable report.
+func (s *Store) UsageOn(day string) ([]UsageRow, error) {
+	return s.usageQuery(
+		`SELECT day, provider, model, kind, requests, inputs, chars, tokens, updated_at
+FROM usage_events WHERE day = ? ORDER BY provider ASC, model ASC, kind ASC`, day)
+}
+
+// UsageSince returns usage buckets for the inclusive day range [from, to],
+// oldest first, so a report can show a rolling window.
+func (s *Store) UsageSince(from, to string) ([]UsageRow, error) {
+	return s.usageQuery(
+		`SELECT day, provider, model, kind, requests, inputs, chars, tokens, updated_at
+FROM usage_events WHERE day >= ? AND day <= ? ORDER BY day ASC, provider ASC, model ASC, kind ASC`, from, to)
+}
+
+func (s *Store) usageQuery(query string, args ...any) ([]UsageRow, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UsageRow
+	for rows.Next() {
+		var r UsageRow
+		if err := rows.Scan(&r.Day, &r.Provider, &r.Model, &r.Kind, &r.Requests, &r.Inputs, &r.Chars, &r.Tokens, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

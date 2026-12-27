@@ -1,4 +1,4 @@
-.PHONY: install dev ctxforge kill check build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
+.PHONY: install dev ctxforge kill check gate build build-go web web-dev web-test web-coverage e2e contributor test lint lint-web audit-web fmt deadcode vuln tools release clean qdrant-up qdrant-down
 GO ?= go
 NPM ?= npm
 

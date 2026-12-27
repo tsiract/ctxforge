@@ -74,13 +74,16 @@ Usage:
   ctxforge symbols [DIRECTORY]
   ctxforge validate --inventory FILE [DIRECTORY]
   ctxforge prompt show [--tool NAME] [--json] [DIRECTORY]
-  ctxforge rag upload --file PATH [--type TYPE] [--scope ID:ROLE,...] [--ollama URL]
+  ctxforge rag upload --file PATH [--type TYPE] [--id ID] [--source PATH] [--scope ID:ROLE,...] [--ollama URL]
   ctxforge rag jira --key KEY [--scope ID:ROLE,...] [--ollama URL]
   ctxforge rag confluence --id ID [--scope ID:ROLE,...] [--ollama URL]
   ctxforge rag github --ref OWNER/REPO#N [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag gitlab --ref GROUP/PROJECT#IID [--token TOKEN] [--scope ID:ROLE,...]
   ctxforge rag trello --card ID [--key KEY] [--token TOKEN] [--scope ID:ROLE,...]
-  ctxforge rag query --text TEXT [--roles ROLE,...] [--ollama URL]
+  ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL] [--root DIR]
+  ctxforge rag usage [--day YYYY-MM-DD] [--days N] [--json]
+  ctxforge rag quota [--store FILE] [--root DIR] [--json]
+  ctxforge rag delete (--id ID | --source PATH | --source-prefix PREFIX) [--yes] [--root DIR]
   ctxforge serve [--host HOST] [--port N] [--key KEY] [--store FILE] [DIRECTORY]
   ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]
 
@@ -103,6 +106,10 @@ Pack writes one bounded context document; it runs no project code.
 Inventory emits JSON or creates FILE without overwriting it.
 Rag indexes files, tickets and pages for retrieval (local LLM). Ticket
 connectors label each item epic/parent/subtask so containers are distinguishable.
+Embeddings come from the provider set in ctxforge.config.json ("embedding"):
+ollama (the default), Cloudflare Workers AI, Google Gemini, Jina AI, or any
+OpenAI-compatible endpoint. A chain may fall back across providers and rotate
+(strategy "first" or "round-robin"); rag usage reports the daily ledger.
 Serve runs the server: the web UI, the human API, the machine Context API (/v1)
 and MCP over HTTP (/mcp) from one process. To develop the tooling UI or build
 from source, use the Makefile (make dev, make build); this binary is the
@@ -160,6 +167,7 @@ func RunWithInput(args []string, in io.Reader, out, errOut io.Writer) int {
 	// available to every command. Real environment variables win over the file.
 	config.LoadEnvFile(".")
 	if len(args) == 0 {
+		showWelcome(out, in, versionString())
 		fmt.Fprint(out, help)
 		return 0
 	}
@@ -2251,12 +2259,161 @@ func openRAG(storePath, llmURL string) (*store.Store, *rag.Pipeline, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return st, rag.NewPipeline(llmURL), nil
+	pipeline, err := ragPipeline(st, llmURL, ".")
+	if err != nil {
+		_ = st.Close()
+		return nil, nil, err
+	}
+	return st, pipeline, nil
+}
+
+// ragPipeline builds the embedding pipeline for a project root: the provider
+// chain selected in ctxforge.config.json (with secrets and overrides read from
+// the environment), and the open store as the daily usage ledger.
+func ragPipeline(st *store.Store, llmURL, root string) (*rag.Pipeline, error) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := routerConfig(cfg.Embedding, st)
+	if err != nil {
+		return nil, err
+	}
+	return rag.NewPipelineWithRouter(rc, llmURL)
+}
+
+// routerConfig turns the "embedding" configuration block into a router selection
+// that carries the open store as the usage ledger.
+func routerConfig(e config.Embedding, st *store.Store) (rag.RouterConfig, error) {
+	chain, err := embedChain(e)
+	if err != nil {
+		return rag.RouterConfig{}, err
+	}
+	return rag.RouterConfig{
+		Chain:      chain,
+		Strategy:   resolveEmbedStrategy(e),
+		Store:      st,
+		DailyLimit: e.DailyLimit,
+	}, nil
+}
+
+// embedChain turns the non-secret "embedding" configuration block into an
+// ordered provider chain, filling the secrets and endpoint overrides from the
+// environment (ctxforge.env is already loaded). It is the one place the shared
+// config and the per-machine secrets are combined, so the CLI, `serve` and
+// `mcp` all resolve the same chain.
+//
+// The primary provider is CTXFORGE_EMBED_PROVIDER when set, else the config's
+// provider, else Ollama; its model and base URL honour CTXFORGE_EMBED_MODEL and
+// CTXFORGE_EMBED_BASE_URL, then the config, then the provider default. Fallback
+// providers use the config's per-provider "models" map and their own defaults.
+func embedChain(e config.Embedding) ([]rag.EmbedConfig, error) {
+	primary := strings.ToLower(firstNonEmpty(os.Getenv("CTXFORGE_EMBED_PROVIDER"), e.Provider, rag.ProviderOllama))
+	providers := []string{primary}
+	seen := map[string]bool{primary: true}
+	for _, f := range e.Fallback {
+		p := strings.ToLower(strings.TrimSpace(f))
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		providers = append(providers, p)
+	}
+	modelOverride := strings.TrimSpace(os.Getenv("CTXFORGE_EMBED_MODEL"))
+	baseOverride := strings.TrimSpace(os.Getenv("CTXFORGE_EMBED_BASE_URL"))
+	chain := make([]rag.EmbedConfig, 0, len(providers))
+	for i, p := range providers {
+		model := firstNonEmpty(e.Models[p], rag.DefaultModel(p))
+		base := ""
+		if i == 0 {
+			model = firstNonEmpty(modelOverride, e.Model, model)
+			base = baseOverride
+		}
+		c := rag.EmbedConfig{
+			Provider:  p,
+			Model:     model,
+			BaseURL:   base,
+			APIKey:    embedAPIKey(p),
+			AccountID: embedAccountID(p),
+		}.Normalize()
+		if err := c.Validate(); err != nil {
+			return nil, err
+		}
+		chain = append(chain, c)
+	}
+	return chain, nil
+}
+
+// resolveEmbedStrategy returns the chain strategy, letting the environment
+// override the configured one so a one-off run can switch to round-robin.
+func resolveEmbedStrategy(e config.Embedding) string {
+	if v := strings.TrimSpace(os.Getenv("CTXFORGE_EMBED_STRATEGY")); v != "" {
+		switch strings.ToLower(v) {
+		case "round-robin", "roundrobin", "round_robin":
+			return rag.StrategyRoundRobin
+		default:
+			return rag.StrategyFirst
+		}
+	}
+	if e.Strategy == rag.StrategyRoundRobin {
+		return rag.StrategyRoundRobin
+	}
+	return rag.StrategyFirst
+}
+
+// embedAPIKey resolves the API key for a provider. One CTXFORGE_EMBED_API_KEY
+// covers every hosted provider; each provider's conventional variable is the
+// fallback. The key is a secret, so it never comes from ctxforge.config.json.
+func embedAPIKey(provider string) string {
+	if v := strings.TrimSpace(os.Getenv("CTXFORGE_EMBED_API_KEY")); v != "" {
+		return v
+	}
+	switch provider {
+	case rag.ProviderGemini:
+		return firstNonEmpty(os.Getenv("GEMINI_API_KEY"), os.Getenv("GOOGLE_API_KEY"))
+	case rag.ProviderCloudflare:
+		return firstNonEmpty(os.Getenv("CLOUDFLARE_API_TOKEN"), os.Getenv("CF_API_TOKEN"))
+	case rag.ProviderJina:
+		return os.Getenv("JINA_API_KEY")
+	case rag.ProviderOpenAI:
+		return firstNonEmpty(os.Getenv("OPENAI_API_KEY"), os.Getenv("EMBEDDINGS_API_KEY"))
+	default:
+		return ""
+	}
+}
+
+// embedAccountID resolves Cloudflare's account id, which is part of the Workers
+// AI request path and is a secret. Any other provider returns "".
+func embedAccountID(provider string) string {
+	if provider != rag.ProviderCloudflare {
+		return ""
+	}
+	return firstNonEmpty(os.Getenv("CTXFORGE_CF_ACCOUNT_ID"), os.Getenv("CLOUDFLARE_ACCOUNT_ID"))
+}
+
+// embedKeyNotice returns a one-line startup warning when the primary embedding
+// provider is hosted but has no API key on this machine. The key is what turns
+// on dense (semantic) retrieval; without it queries still answer, but from the
+// lexical BM25 index. The notice says so and points at the setting, so a user
+// who wants the best results knows exactly what to add. It returns "" when
+// nothing needs saying — a local primary, or a hosted primary whose key is set.
+func embedKeyNotice(chain []rag.EmbedConfig) string {
+	if len(chain) == 0 {
+		return ""
+	}
+	primary := chain[0]
+	if !primary.IsCloud() || strings.TrimSpace(primary.APIKey) != "" {
+		return ""
+	}
+	return fmt.Sprintf(
+		"embedding: primary provider %q has no API key, so it is skipped; retrieval falls back through the chain and, failing that, to the lexical (BM25) index.\n"+
+			"  Set CTXFORGE_EMBED_API_KEY in ctxforge.env for dense (semantic) results — see HOWTO.md → \"Embedding providers, models and daily usage\".",
+		primary.Provider)
 }
 
 func ragCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync ...")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync|delete|usage|quota ...")
 		return 2
 	}
 	switch args[0] {
@@ -2276,6 +2433,12 @@ func ragCommand(args []string, out, errOut io.Writer) int {
 		return ragQuery(args[1:], out, errOut)
 	case "sync":
 		return ragSync(args[1:], out, errOut)
+	case "delete":
+		return ragDelete(args[1:], out, errOut)
+	case "usage":
+		return ragUsage(args[1:], out, errOut)
+	case "quota":
+		return ragQuota(args[1:], out, errOut)
 	default:
 		fmt.Fprintf(errOut, "unsupported rag command %q\n", args[0])
 		return 2
@@ -2288,9 +2451,11 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	file := flags.String("file", "", "path to file")
 	docType := flags.String("type", "", "text, pdf, or image (auto-detected by default)")
 	scopeStr := flags.String("scope", "", "ID:ROLE,ROLE")
+	id := flags.String("id", "", "document id (default: the file's base name)")
+	source := flags.String("source", "", "source path recorded for provenance (default: the file path)")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
-	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	model := flags.String("model", "", "embedding model (default: the configured model)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2298,7 +2463,7 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if strings.TrimSpace(*file) == "" {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag upload --file PATH [--type TYPE] [--scope ID:ROLE,...] [--store FILE] [--ollama URL]")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag upload --file PATH [--type TYPE] [--id ID] [--source PATH] [--scope ID:ROLE,...] [--store FILE] [--ollama URL]")
 		return 2
 	}
 	data, err := os.ReadFile(*file)
@@ -2310,9 +2475,20 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 	if resolved == "" {
 		resolved = detectDocType(*file)
 	}
+	// --id and --source let a caller set a stable, collision-free identity and
+	// the real provenance path instead of defaulting to the (often duplicated)
+	// base name and the on-disk path they happened to read the file from.
+	docID := strings.TrimSpace(*id)
+	if docID == "" {
+		docID = filepath.Base(*file)
+	}
+	docSource := strings.TrimSpace(*source)
+	if docSource == "" {
+		docSource = *file
+	}
 	doc := &rag.Document{
-		ID:     filepath.Base(*file),
-		Source: *file,
+		ID:     docID,
+		Source: docSource,
 		Type:   resolved,
 		Scope:  parseScope(*scopeStr),
 	}
@@ -2330,7 +2506,20 @@ func ragUpload(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 	defer st.Close()
+	// Halt before spending a call when a configured provider has reached its
+	// daily guard, so a batch cannot tip a shared free tier over its cap.
+	config.LoadEnvFile(".")
+	cfg, cfgErr := config.Load(".")
+	if cfgErr != nil {
+		fmt.Fprintln(errOut, cfgErr)
+		return 2
+	}
+	if qerr := guardEmbeddingQuota(st, cfg.Embedding); qerr != nil {
+		fmt.Fprintln(errOut, qerr)
+		return 1
+	}
 	opts := rag.DefaultBuildOptions()
+	opts.EmbeddingModel = pipeline.EmbeddingModel()
 	if *model != "" {
 		opts.EmbeddingModel = *model
 	}
@@ -2510,6 +2699,12 @@ func ragTicket(args []string, out, errOut io.Writer, provider string) int {
 	return 0
 }
 
+// ragQuery answers a query against the project's context. It embeds the query
+// through the configured provider chain and then searches the same way the
+// server and MCP paths do: hybrid retrieval over the Qdrant vector store when
+// one is configured, degrading explicitly to the SQLite brute-force path when
+// Qdrant is disabled or unreachable. A degraded answer is reported on stderr so
+// a caller never mistakes it for a vector search.
 func ragQuery(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("rag query", flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -2518,7 +2713,8 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	limit := flags.Int("limit", 5, "maximum hits")
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	llmURL := flags.String("ollama", "", "Local LLM URL (Ollama-compatible HTTP API)")
-	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	model := flags.String("model", "", "embedding model (default: the configured model)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2526,30 +2722,86 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if strings.TrimSpace(*text) == "" || *limit <= 0 {
-		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL]")
+		fmt.Fprintln(errOut, "Usage: ctxforge rag query --text TEXT [--roles ROLE,...] [--limit N] [--store FILE] [--ollama URL] [--root DIR]")
 		return 2
 	}
-	st, pipeline, err := openRAG(*stPath, *llmURL)
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
 	defer st.Close()
+	llm := *llmURL
+	if llm == "" {
+		llm = os.Getenv("OLLAMA_URL")
+	}
+	if llm == "" {
+		llm = "http://localhost:11434"
+	}
+	pipeline, err := ragPipeline(st, llm, *root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
 	embedModel := *model
 	if embedModel == "" {
-		embedModel = "nomic-embed-text"
+		embedModel = pipeline.EmbeddingModel()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	vec, err := pipeline.LLM.Embed(ctx, embedModel, *text)
+	lexicalOnly := false
+	if err != nil {
+		// The corpus is already embedded, so only the query embedding failed.
+		// Degrade to the lexical index instead of failing the whole query, so a
+		// dead or offline embedding provider still yields keyword results.
+		fmt.Fprintf(errOut, "query embedding unavailable (%v); answering from the lexical (BM25) index — dense results omitted\n", err)
+		vec = nil
+		lexicalOnly = true
+	}
+	vstore, err := openVectorStore(cfg.Qdrant)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
-	hits, err := st.Search(vec, splitCSV(*rolesStr), *limit)
+	if vstore != nil {
+		defer vstore.Close()
+	}
+	searcher := retrieval.NewSearcher(st, vstore, cfg.Retrieval.Pipeline(), func() string { return embedModel })
+	// Prime the collection so the query uses the dense index instead of
+	// degrading; a failure is reported below and the search falls back.
+	unavailable := ""
+	if vstore != nil {
+		if err := searcher.Ensure(ctx); err != nil {
+			unavailable = err.Error()
+		}
+	}
+	hits, degraded, err := searcher.Search(ctx, retrieval.Request{
+		Vector: vec,
+		Text:   *text,
+		Roles:  splitCSV(*rolesStr),
+		Limit:  *limit,
+	})
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
+	}
+	if degraded && !lexicalOnly {
+		if unavailable != "" {
+			fmt.Fprintln(errOut, "vector store unavailable:", unavailable)
+		} else {
+			fmt.Fprintln(errOut, "vector store unavailable: answered from the SQLite brute-force path")
+		}
 	}
 	if err := emitJSON(out, hits); err != nil {
 		fmt.Fprintln(errOut, err)
@@ -2670,6 +2922,487 @@ func ragSync(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// ragDelete removes documents — and their vectors — so retired content stops
+// answering queries. It is a dry run unless --yes is given: without it, it prints
+// exactly what it would remove and exits. Matching is by explicit --id, or by
+// --source / --source-prefix, so a whole retired subtree (e.g. a decommissioned
+// service's spec folder) can be dropped in one pass. Deletion regenerates nothing,
+// so it spends no embedding calls.
+func ragDelete(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag delete", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	idList := flags.String("id", "", "comma-separated document ids to remove")
+	sourceList := flags.String("source", "", "comma-separated exact source paths to remove")
+	sourcePrefix := flags.String("source-prefix", "", "remove every document whose source starts with this prefix")
+	yes := flags.Bool("yes", false, "apply the deletion (default: print what would be removed)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag delete (--id ID | --source PATH | --source-prefix PREFIX) [--yes] [--store FILE] [--root DIR]")
+		fmt.Fprintln(errOut, "Removes documents and their Qdrant vectors so retired content stops answering queries; dry run without --yes.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	ids := splitCSV(*idList)
+	sources := splitCSV(*sourceList)
+	prefix := strings.TrimSpace(*sourcePrefix)
+	if len(ids) == 0 && len(sources) == 0 && prefix == "" {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag delete (--id ID | --source PATH | --source-prefix PREFIX) [--yes] [--store FILE] [--root DIR]")
+		return 2
+	}
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+	docs, err := st.ListDocuments()
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	idSet := map[string]bool{}
+	for _, v := range ids {
+		idSet[v] = true
+	}
+	srcSet := map[string]bool{}
+	for _, v := range sources {
+		srcSet[v] = true
+	}
+	var matched []store.DocumentInfo
+	for _, d := range docs {
+		if idSet[d.ID] || srcSet[d.Source] || (prefix != "" && strings.HasPrefix(d.Source, prefix)) {
+			matched = append(matched, d)
+		}
+	}
+	if len(matched) == 0 {
+		fmt.Fprintln(out, "No documents matched; nothing to remove.")
+		return 0
+	}
+	if !*yes {
+		fmt.Fprintf(out, "Would remove %d document(s) (dry run — pass --yes to apply):\n", len(matched))
+		for _, d := range matched {
+			fmt.Fprintf(out, "  %s  <-  %s\n", d.ID, d.Source)
+		}
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	vec, verr := openVectorStore(cfg.Qdrant)
+	if verr != nil {
+		fmt.Fprintln(errOut, verr)
+		return 1
+	}
+	if vec == nil {
+		// Qdrant is disabled: there is no vector index to clean, so drop the
+		// SQLite rows and report that the store held the only copy.
+		removed := 0
+		for _, d := range matched {
+			if derr := st.DeleteDocument(d.ID); derr != nil {
+				fmt.Fprintf(errOut, "  failed %s: %v\n", d.ID, derr)
+				continue
+			}
+			removed++
+		}
+		fmt.Fprintf(out, "Removed %d/%d document(s) from SQLite (Qdrant disabled).\n", removed, len(matched))
+		if removed != len(matched) {
+			return 1
+		}
+		return 0
+	}
+	defer vec.Close()
+	// Resolve the same collection the searcher and `rag sync` use, and prime it,
+	// so a document's Qdrant points are addressed and can be filtered away.
+	modelName := ""
+	if v, kerr := st.GetKV("embeddingModel", ""); kerr == nil {
+		modelName = v
+	}
+	if modelName == "" {
+		modelName = "nomic-embed-text"
+	}
+	searcher := retrieval.NewSearcher(st, vec, cfg.Retrieval.Pipeline(), func() string { return modelName })
+	coll, ok := searcher.Collection()
+	if !ok {
+		// No stored embeddings means there are no vectors to clean either; drop
+		// the SQLite rows and stop.
+		removed := 0
+		for _, d := range matched {
+			if derr := st.DeleteDocument(d.ID); derr != nil {
+				fmt.Fprintf(errOut, "  failed %s: %v\n", d.ID, derr)
+				continue
+			}
+			removed++
+		}
+		fmt.Fprintf(out, "Removed %d/%d document(s) (no vector collection to clean).\n", removed, len(matched))
+		if removed != len(matched) {
+			return 1
+		}
+		return 0
+	}
+	// DeleteDocument removes the vectors before the SQLite rows, so the index
+	// never references content that no longer exists.
+	sy := rag.NewSync(st, vec, coll)
+	if eerr := sy.Ensure(ctx); eerr != nil {
+		fmt.Fprintln(errOut, "reach Qdrant: ", eerr)
+		return 1
+	}
+	removed := 0
+	for _, d := range matched {
+		if derr := sy.DeleteDocument(ctx, d.ID); derr != nil {
+			fmt.Fprintf(errOut, "  failed %s: %v\n", d.ID, derr)
+			continue
+		}
+		removed++
+	}
+	fmt.Fprintf(out, "Removed %d/%d document(s).\n", removed, len(matched))
+	if removed != len(matched) {
+		return 1
+	}
+	return 0
+}
+
+// ragUsage reports embedding daily usage. It merges the local ledger — the
+// count ctxforge keeps of its own calls, the only figure available for the
+// providers that expose no usage API — with the provider's own authoritative
+// numbers where they exist (Cloudflare Workers AI).
+func ragUsage(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag usage", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	day := flags.String("day", "", "UTC day YYYY-MM-DD (default: today)")
+	days := flags.Int("days", 1, "number of UTC days to report, ending at --day/today")
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	asJSON := flags.Bool("json", false, "emit the report as JSON")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag usage [--day YYYY-MM-DD] [--days N] [--store FILE] [--root DIR] [--json]")
+		fmt.Fprintln(errOut, "Shows the local embedding ledger, overlaid with Cloudflare Workers AI's own totals when it is configured.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	end := time.Now().UTC()
+	if strings.TrimSpace(*day) != "" {
+		parsed, perr := time.Parse("2006-01-02", strings.TrimSpace(*day))
+		if perr != nil {
+			fmt.Fprintf(errOut, "invalid --day %q (want YYYY-MM-DD)\n", *day)
+			return 2
+		}
+		end = parsed
+	}
+	if *days < 1 {
+		*days = 1
+	}
+	start := end.AddDate(0, 0, -(*days - 1))
+
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+
+	report := buildUsageReport(st, cfg.Embedding, start, end)
+	if *asJSON {
+		if err := emitJSON(out, report); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		return 0
+	}
+	printUsageReport(out, report)
+	return 0
+}
+
+// ragQuota reports, per configured provider, how much of its daily embedding
+// allowance is spent and whether ctxforge would halt. It is the read-only view
+// of the guard every embedding command enforces: it exits 1 when any provider is
+// blocked, so a script (or the ctxforge-embed-run skill) can branch on it.
+func ragQuota(args []string, out, errOut io.Writer) int {
+	flags := flag.NewFlagSet("rag quota", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
+	root := flags.String("root", ".", "project root holding ctxforge.config.json")
+	asJSON := flags.Bool("json", false, "emit the status as JSON")
+	flags.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: ctxforge rag quota [--store FILE] [--root DIR] [--json]")
+		fmt.Fprintln(errOut, "Reports each embedding provider's daily allowance and the 95% guard; exits 1 when any provider is blocked.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	cfg, err := config.Load(*root)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	config.LoadEnvFile(*root)
+	storePath := *stPath
+	if storePath == "" {
+		storePath = defaultStorePath(*root)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	defer st.Close()
+
+	statuses := embeddingQuotaStatuses(st, cfg.Embedding)
+	if *asJSON {
+		if err := emitJSON(out, statuses); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+	} else {
+		printQuotaStatuses(out, statuses)
+	}
+	for _, s := range statuses {
+		if s.Blocked {
+			return 1
+		}
+	}
+	return 0
+}
+
+// guardEmbeddingQuota halts an embedding run when any configured provider has
+// reached the daily guard. It returns the first *rag.QuotaError, or nil, so an
+// embedding command refuses to start rather than spend past the threshold.
+func guardEmbeddingQuota(st *store.Store, emb config.Embedding) error {
+	for _, s := range embeddingQuotaStatuses(st, emb) {
+		if err := s.Guard(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// embeddingQuotaStatuses returns one provider's daily allowance picture for
+// every provider in the configured chain, reading the provider's authoritative
+// numbers where they exist (Cloudflare) and the local ledger otherwise.
+func embeddingQuotaStatuses(st *store.Store, emb config.Embedding) []rag.QuotaStatus {
+	chain, err := embedChain(emb)
+	if err != nil {
+		return nil
+	}
+	today := time.Now().UTC()
+	rep := buildUsageReport(st, emb, today, today)
+	byProvider := map[string]rag.UsageStat{}
+	if len(rep.Days) > 0 {
+		for _, p := range rep.Days[0].Providers {
+			byProvider[p.Provider] = p
+		}
+	}
+	out := make([]rag.QuotaStatus, 0, len(chain))
+	for _, c := range chain {
+		stat, ok := byProvider[c.Provider]
+		if !ok {
+			stat = rag.UsageStat{Provider: c.Provider, Day: today.Format("2006-01-02"), Source: "local-ledger"}
+		}
+		out = append(out, rag.QuotaStatusFor(c.Provider, stat, emb.DailyLimit[c.Provider]))
+	}
+	return out
+}
+
+// printQuotaStatuses writes the human-readable `rag quota` table.
+func printQuotaStatuses(out io.Writer, statuses []rag.QuotaStatus) {
+	fmt.Fprintf(out, "Embedding daily allowance (UTC), guard at %.0f%%\n", rag.QuotaThreshold*100)
+	if len(statuses) == 0 {
+		fmt.Fprintln(out, "No embedding provider configured.")
+		return
+	}
+	for _, s := range statuses {
+		state := "ok"
+		switch {
+		case s.Blocked:
+			state = "HALTED"
+		case s.Limit <= 0:
+			state = "no cap"
+		}
+		fmt.Fprintf(out, "  %-11s %s  %-6s  %.0f/%.0f %s (%.1f%%), remaining %.0f %s\n",
+			s.Provider, s.Day, state, s.Used, s.Limit, s.Unit, s.Fraction*100, s.Remaining, s.Unit)
+	}
+}
+
+// usageReport is the machine-readable form of `rag usage`.
+type usageReport struct {
+	From string     `json:"from"`
+	To   string     `json:"to"`
+	Days []usageDay `json:"days"`
+}
+
+type usageDay struct {
+	Day       string          `json:"day"`
+	Providers []rag.UsageStat `json:"providers"`
+}
+
+// buildUsageReport merges the local ledger with Cloudflare's own totals. The
+// ledger is read for the whole inclusive UTC range; Cloudflare's authoritative
+// figure, when it is configured and reachable, replaces the ledger entry for
+// that provider and day.
+func buildUsageReport(st *store.Store, emb config.Embedding, start, end time.Time) usageReport {
+	fromStr := start.Format("2006-01-02")
+	toStr := end.Format("2006-01-02")
+	byDay := map[string]map[string]*rag.UsageStat{}
+	var order []string
+	ensure := func(day, provider string) *rag.UsageStat {
+		m, ok := byDay[day]
+		if !ok {
+			m = map[string]*rag.UsageStat{}
+			byDay[day] = m
+			order = append(order, day)
+		}
+		stat, ok := m[provider]
+		if !ok {
+			stat = &rag.UsageStat{Provider: provider, Day: day, Source: "local-ledger"}
+			m[provider] = stat
+		}
+		return stat
+	}
+	if rows, err := st.UsageSince(fromStr, toStr); err == nil {
+		for _, row := range rows {
+			stat := ensure(row.Day, row.Provider)
+			stat.Requests += int64(row.Requests)
+			// Keep a local neuron estimate for Cloudflare from our own token
+			// ledger. The provider's Analytics API is eventually consistent and
+			// lags by minutes, so this is the only *timely* figure the guard can
+			// use to stop a fast batch before it crosses the daily allowance.
+			if row.Provider == rag.ProviderCloudflare && row.Tokens > 0 {
+				stat.Neurons += rag.NeuronsFromTokens(int64(row.Tokens))
+			}
+			addUsageModel(stat, row.Model, int64(row.Requests), 0)
+		}
+	}
+	if cf, ok := cloudflareForUsage(emb); ok {
+		if stats, err := rag.CloudflareUsageRange(context.Background(), cf.BaseURL, cf.AccountID, cf.APIKey, start, end); err == nil {
+			for _, s := range stats {
+				if strings.TrimSpace(s.Day) == "" {
+					continue
+				}
+				stat := ensure(s.Day, rag.ProviderCloudflare)
+				// Never let a lagging provider figure *under-count*: keep the
+				// larger of the provider total and the local estimate.
+				if stat.Neurons > s.Neurons {
+					s.Neurons = stat.Neurons
+					s.Source = "local-ledger"
+				}
+				*stat = s
+			}
+		}
+	}
+	sort.Strings(order)
+	rep := usageReport{From: fromStr, To: toStr}
+	for _, d := range order {
+		m := byDay[d]
+		provs := make([]rag.UsageStat, 0, len(m))
+		for _, p := range m {
+			sort.Slice(p.Models, func(i, j int) bool { return p.Models[i].Requests > p.Models[j].Requests })
+			provs = append(provs, *p)
+		}
+		sort.Slice(provs, func(i, j int) bool { return provs[i].Provider < provs[j].Provider })
+		rep.Days = append(rep.Days, usageDay{Day: d, Providers: provs})
+	}
+	return rep
+}
+
+// cloudflareForUsage reports the Cloudflare embedding selection when the
+// configured chain uses it, so `rag usage` can query the provider's own totals.
+func cloudflareForUsage(emb config.Embedding) (rag.EmbedConfig, bool) {
+	primary := strings.ToLower(firstNonEmpty(os.Getenv("CTXFORGE_EMBED_PROVIDER"), emb.Provider, rag.ProviderOllama))
+	if primary == rag.ProviderCloudflare {
+		return rag.EmbedConfig{
+			Provider:  rag.ProviderCloudflare,
+			BaseURL:   strings.TrimSpace(os.Getenv("CTXFORGE_EMBED_BASE_URL")),
+			APIKey:    embedAPIKey(rag.ProviderCloudflare),
+			AccountID: embedAccountID(rag.ProviderCloudflare),
+		}.Normalize(), true
+	}
+	for _, f := range emb.Fallback {
+		if strings.ToLower(strings.TrimSpace(f)) == rag.ProviderCloudflare {
+			return rag.EmbedConfig{
+				Provider:  rag.ProviderCloudflare,
+				APIKey:    embedAPIKey(rag.ProviderCloudflare),
+				AccountID: embedAccountID(rag.ProviderCloudflare),
+			}.Normalize(), true
+		}
+	}
+	return rag.EmbedConfig{}, false
+}
+
+// addUsageModel merges one model's counts into a usage stat.
+func addUsageModel(stat *rag.UsageStat, model string, requests int64, neurons float64) {
+	if strings.TrimSpace(model) == "" {
+		return
+	}
+	for i := range stat.Models {
+		if stat.Models[i].Model == model {
+			stat.Models[i].Requests += requests
+			stat.Models[i].Neurons += neurons
+			return
+		}
+	}
+	stat.Models = append(stat.Models, rag.UsageModel{Model: model, Requests: requests, Neurons: neurons})
+}
+
+// printUsageReport writes the human-readable `rag usage` table.
+func printUsageReport(out io.Writer, rep usageReport) {
+	fmt.Fprintf(out, "Embedding usage (UTC) %s..%s\n", rep.From, rep.To)
+	printed := 0
+	for _, d := range rep.Days {
+		if len(d.Providers) == 0 {
+			continue
+		}
+		fmt.Fprintf(out, "\n%s\n", d.Day)
+		for _, p := range d.Providers {
+			fmt.Fprintf(out, "  %-11s %-20s %6d requests", p.Provider, p.Source, p.Requests)
+			if p.Neurons > 0 {
+				pct := p.Neurons / float64(rag.CloudflareDefaultDailyNeurons) * 100
+				fmt.Fprintf(out, "  %.0f neurons (%.1f%% of %d/day)", p.Neurons, pct, rag.CloudflareDefaultDailyNeurons)
+			}
+			fmt.Fprintln(out)
+			for _, m := range p.Models {
+				fmt.Fprintf(out, "      %s: %d\n", m.Model, m.Requests)
+			}
+			printed++
+		}
+	}
+	if printed == 0 {
+		fmt.Fprintln(out, "\nNo embedding usage recorded for this range.")
+	}
+}
+
 // detectDocType guesses a document type from a file extension.
 func detectDocType(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -2774,6 +3507,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 	// the project rather than the working directory.
 	qCfg := cfg.Qdrant
 	rCfg := cfg.Retrieval
+	eCfg := cfg.Embedding
 	if root != "." {
 		projCfg, perr := config.Load(root)
 		if perr != nil {
@@ -2788,6 +3522,7 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		qCfg = projCfg.Qdrant
 		rCfg = projCfg.Retrieval
+		eCfg = projCfg.Embedding
 		config.LoadEnvFile(root)
 	}
 	// The API key may come from the project's ctxforge.env, loaded just above, so
@@ -2830,20 +3565,31 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
+	embedChainList, err := embedChain(eCfg)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	if notice := embedKeyNotice(embedChainList); notice != "" {
+		fmt.Fprintln(errOut, notice)
+	}
 	srv, err := server.New(server.Config{
-		Root:          root,
-		Addr:          addr,
-		PIN:           pin,
-		APIKey:        strings.TrimSpace(*key),
-		LLMURL:        *llmURL,
-		StorePath:     storePath,
-		Version:       version,
-		QdrantEnabled: qCfg.Enabled,
-		QdrantHost:    qCfg.Host,
-		QdrantPort:    qCfg.Port,
-		QdrantTLS:     qCfg.TLS,
-		QdrantAPIKey:  qdrantAPIKey(),
-		Retrieval:     rCfg.Pipeline(),
+		Root:            root,
+		Addr:            addr,
+		PIN:             pin,
+		APIKey:          strings.TrimSpace(*key),
+		LLMURL:          *llmURL,
+		StorePath:       storePath,
+		Version:         version,
+		QdrantEnabled:   qCfg.Enabled,
+		QdrantHost:      qCfg.Host,
+		QdrantPort:      qCfg.Port,
+		QdrantTLS:       qCfg.TLS,
+		QdrantAPIKey:    qdrantAPIKey(),
+		Retrieval:       rCfg.Pipeline(),
+		EmbedChain:      embedChainList,
+		EmbedStrategy:   resolveEmbedStrategy(eCfg),
+		EmbedDailyLimit: eCfg.DailyLimit,
 	})
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -2905,7 +3651,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	stPath := flags.String("store", "", "SQLite store file (default .ai-context/ctxforge.db)")
 	apiBase := flags.String("api", cfg.BaseURL(), "Context API base URL advertised to clients")
 	llmURL := flags.String("ollama", os.Getenv("OLLAMA_URL"), "Local LLM URL (an Ollama-compatible HTTP API; default $OLLAMA_URL or http://localhost:11434)")
-	model := flags.String("model", "", "embedding model (default nomic-embed-text)")
+	model := flags.String("model", "", "embedding model (default: the configured model)")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: ctxforge mcp [--store FILE] [--api URL] [--ollama URL] [--model NAME] [DIRECTORY]")
 		flags.PrintDefaults()
@@ -2927,6 +3673,7 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	// The project owns its own ctxforge.config.json; when a DIRECTORY is given
 	// its advertised Context API base becomes the default (unless --api was set
 	// explicitly) and its ctxforge.env is loaded too.
+	eCfg := cfg.Embedding
 	if root != "." {
 		projCfg, perr := config.Load(root)
 		if perr != nil {
@@ -2936,18 +3683,30 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 		if !flagSet(flags, "api") {
 			*apiBase = projCfg.BaseURL()
 		}
+		eCfg = projCfg.Embedding
 		config.LoadEnvFile(root)
 	}
 	storePath := *stPath
 	if storePath == "" {
 		storePath = defaultStorePath(root)
 	}
+	embedChainList, err := embedChain(eCfg)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	if notice := embedKeyNotice(embedChainList); notice != "" {
+		fmt.Fprintln(errOut, notice)
+	}
 	srv, err := mcpserver.New(mcpserver.Config{
-		StorePath:      storePath,
-		LLMURL:         *llmURL,
-		EmbeddingModel: *model,
-		APIBase:        *apiBase,
-		Root:           root,
+		StorePath:       storePath,
+		LLMURL:          *llmURL,
+		EmbeddingModel:  *model,
+		APIBase:         *apiBase,
+		Root:            root,
+		EmbedChain:      embedChainList,
+		EmbedStrategy:   resolveEmbedStrategy(eCfg),
+		EmbedDailyLimit: eCfg.DailyLimit,
 	})
 	if err != nil {
 		fmt.Fprintln(errOut, err)

@@ -186,6 +186,56 @@ func TestSearcherDegradesWhenVectorStoreNotReady(t *testing.T) {
 	}
 }
 
+func TestSearcherAnswersLexicallyWithoutQueryVector(t *testing.T) {
+	st := openStore(t)
+	saveDoc(t, st, "code", store.Scope{ID: "repo"},
+		store.Chunk{ID: "code#0", Content: "func DeleteDocument removes a document point_id", Embedding: []float32{1, 0}},
+	)
+	mem := vector.NewMem()
+	coll := testCollection()
+	if err := mem.Ensure(context.Background(), coll); err != nil {
+		t.Fatal(err)
+	}
+	if err := mem.Upsert(context.Background(), []vector.Point{
+		{ID: vector.PointID("code#0"), Vector: []float32{1, 0}, Payload: vector.Payload{ChunkID: "code#0", DocumentID: "code", ScopeID: "repo"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	searcher := NewSearcher(st, mem, DefaultConfig(), func() string { return "test" })
+
+	// No query vector — the embedder was unavailable — must still answer from
+	// the lexical index rather than failing the query.
+	hits, degraded, err := searcher.Search(context.Background(), Request{Text: "DeleteDocument", Limit: 5})
+	if err != nil {
+		t.Fatalf("a vectorless query should answer lexically, not error: %v", err)
+	}
+	if !degraded {
+		t.Fatal("a lexical-only answer must be reported as degraded")
+	}
+	if len(hits) == 0 || hits[0].ChunkID != "code#0" {
+		t.Fatalf("expected the lexical hit, got %+v", hits)
+	}
+}
+
+func TestSearcherAnswersLexicallyWithoutVectorStore(t *testing.T) {
+	st := openStore(t)
+	saveDoc(t, st, "code", store.Scope{ID: "repo"},
+		store.Chunk{ID: "code#0", Content: "func DeleteDocument removes a document", Embedding: []float32{1, 0}},
+	)
+	// No vector store at all: a vectorless query must still be answerable.
+	searcher := NewSearcher(st, nil, DefaultConfig(), func() string { return "test" })
+	hits, degraded, err := searcher.Search(context.Background(), Request{Text: "DeleteDocument", Limit: 5})
+	if err != nil {
+		t.Fatalf("a vectorless query should answer lexically, not error: %v", err)
+	}
+	if !degraded {
+		t.Fatal("a lexical-only answer must be reported as degraded")
+	}
+	if len(hits) == 0 || hits[0].ChunkID != "code#0" {
+		t.Fatalf("expected the lexical hit, got %+v", hits)
+	}
+}
+
 // ---- retrieval quality metrics -------------------------------------------------
 
 // recallAt, precisionAt, mrr and ndcg measure a ranked result against the

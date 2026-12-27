@@ -57,14 +57,77 @@ type Chunk struct {
 	Metadata   map[string]string
 }
 
-// Pipeline turns documents into embedded chunks using a local LLM server.
+// Pipeline turns documents into embedded chunks using the configured embedding
+// backend.
 type Pipeline struct {
 	LLM *LLMClient
+	// embedCfg is the resolved embedding selection. It supplies the default
+	// model when a caller does not pass one; the zero value keeps the local
+	// Ollama default.
+	embedCfg EmbedConfig
 }
 
-// NewPipeline builds a pipeline rooted at a local LLM URL.
+// NewPipeline builds a pipeline rooted at a local LLM URL (the Ollama path).
 func NewPipeline(llmURL string) *Pipeline {
 	return &Pipeline{LLM: NewLLMClient(llmURL)}
+}
+
+// NewPipelineWithEmbed builds a pipeline whose embedding calls go to the
+// configured provider (Ollama, Gemini, Cloudflare Workers AI, Jina AI or any
+// OpenAI-compatible endpoint).
+func NewPipelineWithEmbed(cfg EmbedConfig) *Pipeline {
+	cfg = cfg.Normalize()
+	return &Pipeline{LLM: NewLLMClientEmbed(cfg), embedCfg: cfg}
+}
+
+// NewPipelineWithRouter builds a pipeline whose embeddings are dispatched
+// across an ordered chain of providers, with the configured strategy and a
+// usage ledger. llmURL is the local Ollama URL also used for the chat,
+// vision-OCR and model-listing endpoints; a local Ollama chain entry with no
+// base URL of its own inherits it, so --ollama / OLLAMA_URL steers local
+// embeddings too and a stub server keeps working in tests.
+func NewPipelineWithRouter(rc RouterConfig, llmURL string) (*Pipeline, error) {
+	if strings.TrimSpace(llmURL) == "" {
+		llmURL = ollamaDefaultURL
+	}
+	chain := append([]EmbedConfig(nil), rc.Chain...)
+	if len(chain) == 0 {
+		chain = []EmbedConfig{{Provider: ProviderOllama, BaseURL: llmURL}}
+	} else {
+		for i := range chain {
+			p := strings.ToLower(strings.TrimSpace(chain[i].Provider))
+			if p != "" && p != ProviderOllama {
+				continue
+			}
+			// Normalize may already have filled the Ollama default; treat that
+			// as "unset" so the resolved OLLAMA_URL applies, while still
+			// honouring an explicit endpoint override.
+			if b := strings.TrimSpace(chain[i].BaseURL); b == "" || b == ollamaDefaultURL {
+				chain[i].BaseURL = llmURL
+			}
+		}
+	}
+	rc.Chain = chain
+	embedder, err := newRouterEmbedder(rc)
+	if err != nil {
+		return nil, err
+	}
+	p := &Pipeline{LLM: NewLLMClientWith(llmURL, embedder)}
+	// A local Ollama chain entry follows the client's live base URL, so a
+	// runtime change to the LLM endpoint (the settings API, or a test stub)
+	// steers embeddings too, not just the chat/OCR endpoints.
+	embedder.localURL = func() string { return p.LLM.BaseURL }
+	p.embedCfg = chain[0].Normalize()
+	return p, nil
+}
+
+// EmbeddingModel is the model the pipeline embeds with when a caller does not
+// override it. It is the configured model, or the local Ollama default.
+func (p *Pipeline) EmbeddingModel() string {
+	if p.embedCfg.Model != "" {
+		return p.embedCfg.Model
+	}
+	return ollamaDefaultModel
 }
 
 // BuildOptions tune extraction and chunking.
