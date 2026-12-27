@@ -2391,6 +2391,26 @@ func embedAccountID(provider string) string {
 	return firstNonEmpty(os.Getenv("CTXFORGE_CF_ACCOUNT_ID"), os.Getenv("CLOUDFLARE_ACCOUNT_ID"))
 }
 
+// embedKeyNotice returns a one-line startup warning when the primary embedding
+// provider is hosted but has no API key on this machine. The key is what turns
+// on dense (semantic) retrieval; without it queries still answer, but from the
+// lexical BM25 index. The notice says so and points at the setting, so a user
+// who wants the best results knows exactly what to add. It returns "" when
+// nothing needs saying — a local primary, or a hosted primary whose key is set.
+func embedKeyNotice(chain []rag.EmbedConfig) string {
+	if len(chain) == 0 {
+		return ""
+	}
+	primary := chain[0]
+	if !primary.IsCloud() || strings.TrimSpace(primary.APIKey) != "" {
+		return ""
+	}
+	return fmt.Sprintf(
+		"embedding: primary provider %q has no API key, so it is skipped; retrieval falls back through the chain and, failing that, to the lexical (BM25) index.\n"+
+			"  Set CTXFORGE_EMBED_API_KEY in ctxforge.env for dense (semantic) results — see HOWTO.md → \"Embedding providers, models and daily usage\".",
+		primary.Provider)
+}
+
 func ragCommand(args []string, out, errOut io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(errOut, "Usage: ctxforge rag upload|jira|confluence|github|gitlab|trello|query|sync|delete|usage|quota ...")
@@ -3550,6 +3570,9 @@ func serve(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, err)
 		return 2
 	}
+	if notice := embedKeyNotice(embedChainList); notice != "" {
+		fmt.Fprintln(errOut, notice)
+	}
 	srv, err := server.New(server.Config{
 		Root:            root,
 		Addr:            addr,
@@ -3671,6 +3694,9 @@ func mcp(args []string, in io.Reader, out, errOut io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 2
+	}
+	if notice := embedKeyNotice(embedChainList); notice != "" {
+		fmt.Fprintln(errOut, notice)
 	}
 	srv, err := mcpserver.New(mcpserver.Config{
 		StorePath:       storePath,

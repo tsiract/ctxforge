@@ -166,6 +166,19 @@ provider-specific fallbacks), `CTXFORGE_EMBED_PROVIDER`, `CTXFORGE_EMBED_MODEL`,
 `CTXFORGE_EMBED_BASE_URL`, `CTXFORGE_EMBED_STRATEGY` and
 `CTXFORGE_CF_ACCOUNT_ID` (Cloudflare only).
 
+**What the embed API key is — and why setting it is best.**
+`CTXFORGE_EMBED_API_KEY` is the credential ctxforge sends to a *hosted* provider
+(Cloudflare, Gemini, Jina or an OpenAI-compatible endpoint) to turn text into
+vectors. Those vectors are what the dense index searches, so the key is what
+turns on **semantic** retrieval. It is optional: with no key ctxforge runs fully
+local, and when no provider in the chain can serve — the key is missing, or every
+provider is capped or offline — queries still answer, but from the **lexical
+BM25** ranking instead (keyword, not semantic), and ctxforge says so rather than
+failing. A hosted provider with no key is simply skipped, and `ctxforge serve`
+and `ctxforge mcp` print a one-line notice at startup when the primary provider
+has none. To get the best results, set the key; it is a secret, so it lives in
+`ctxforge.env`, never in `ctxforge.config.json`.
+
 **Daily usage.** Only Cloudflare Workers AI exposes a usage API, so it is read
 back server-side via the GraphQL Analytics API (`aiInferenceAdaptiveGroups`,
 `sum.totalNeurons`; the free allocation is 10,000 neurons/day per account,

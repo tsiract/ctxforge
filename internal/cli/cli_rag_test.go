@@ -6,7 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/tsiract/ctxforge/internal/rag"
 )
 
 // initGitRepo creates a temporary Git repository with one committed file and
@@ -256,5 +259,34 @@ func TestInventoryDirOutputAndUsage(t *testing.T) {
 	errout.Reset()
 	if code := Run([]string{"inventory", "a", "b"}, &out, &errout); code != 2 {
 		t.Fatalf("inventory with too many args should be 2, got %d", code)
+	}
+}
+
+// TestEmbedKeyNotice checks the startup warning fires only when the primary
+// provider is hosted and keyless, and that it names the provider and the setting
+// the user must add to restore dense retrieval.
+func TestEmbedKeyNotice(t *testing.T) {
+	cases := []struct {
+		name  string
+		chain []rag.EmbedConfig
+		want  bool // whether a notice is expected
+	}{
+		{"hosted without key", []rag.EmbedConfig{{Provider: rag.ProviderCloudflare}}, true},
+		{"hosted with key", []rag.EmbedConfig{{Provider: rag.ProviderCloudflare, APIKey: "k"}}, false},
+		{"local primary", []rag.EmbedConfig{{Provider: rag.ProviderOllama}}, false},
+		{"empty chain", nil, false},
+	}
+	for _, tc := range cases {
+		got := embedKeyNotice(tc.chain)
+		if (got != "") != tc.want {
+			t.Errorf("%s: embedKeyNotice = %q, want non-empty=%v", tc.name, got, tc.want)
+		}
+	}
+
+	notice := embedKeyNotice([]rag.EmbedConfig{{Provider: rag.ProviderCloudflare}})
+	for _, want := range []string{rag.ProviderCloudflare, "CTXFORGE_EMBED_API_KEY"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("notice should mention %q:\n%s", want, notice)
+		}
 	}
 }
