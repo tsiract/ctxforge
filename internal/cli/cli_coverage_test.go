@@ -176,7 +176,7 @@ func TestRAGQueryWithStub(t *testing.T) {
 	}
 }
 
-func TestRAGQueryEmbedError(t *testing.T) {
+func TestRAGQueryEmbedErrorDegradesToLexical(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -185,8 +185,12 @@ func TestRAGQueryEmbedError(t *testing.T) {
 	if code := Run([]string{
 		"rag", "query", "--text", "hi",
 		"--store", filepath.Join(t.TempDir(), "q.db"), "--ollama", bad.URL,
-	}, &out, &errout); code != 1 {
-		t.Fatalf("rag query with a failing Ollama should be 1, got %d %s", code, errout.String())
+	}, &out, &errout); code != 0 {
+		t.Fatalf("rag query with a failing embedder should degrade to 0, got %d %s", code, errout.String())
+	}
+	// The degradation must be announced, never silent.
+	if !strings.Contains(errout.String(), "lexical") {
+		t.Fatalf("expected a lexical-fallback note, got %q", errout.String())
 	}
 }
 

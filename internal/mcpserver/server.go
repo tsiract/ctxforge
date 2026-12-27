@@ -333,14 +333,16 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	vec, err := s.pipeline.LLM.Embed(ctx, s.embedModel, args.Query)
-	if err != nil {
-		return toolError("embedding query failed: " + err.Error())
+	vec, embedErr := s.pipeline.LLM.Embed(ctx, s.embedModel, args.Query)
+	if embedErr != nil {
+		// The corpus is already embedded, so only the query embedding failed.
+		// Answer lexically rather than failing the tool call.
+		vec = nil
 	}
 	// Prefer the shared hybrid pipeline; fall back to the SQLite brute-force
 	// path when this server was constructed without a searcher.
 	if s.searcher != nil {
-		hits, _, serr := s.searcher.Search(ctx, retrieval.Request{
+		hits, degraded, serr := s.searcher.Search(ctx, retrieval.Request{
 			Vector: vec,
 			Text:   args.Query,
 			Roles:  args.Roles,
@@ -349,7 +351,17 @@ func (s *Server) toolSearch(raw json.RawMessage) map[string]any {
 		if serr != nil {
 			return toolError(serr.Error())
 		}
-		return textResult(formatHits(hits))
+		var note string
+		switch {
+		case embedErr != nil:
+			note = fmt.Sprintf("[degraded: query embedding unavailable (%v); results are lexical-only]\n", embedErr)
+		case degraded:
+			note = "[degraded: vector store unavailable; answered from the SQLite index]\n"
+		}
+		return textResult(note + formatHits(hits))
+	}
+	if embedErr != nil {
+		return toolError("embedding query failed: " + embedErr.Error())
 	}
 	hits, err := s.store.Search(vec, args.Roles, args.Limit)
 	if err != nil {

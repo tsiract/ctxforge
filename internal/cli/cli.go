@@ -2740,9 +2740,14 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	vec, err := pipeline.LLM.Embed(ctx, embedModel, *text)
+	lexicalOnly := false
 	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
+		// The corpus is already embedded, so only the query embedding failed.
+		// Degrade to the lexical index instead of failing the whole query, so a
+		// dead or offline embedding provider still yields keyword results.
+		fmt.Fprintf(errOut, "query embedding unavailable (%v); answering from the lexical (BM25) index — dense results omitted\n", err)
+		vec = nil
+		lexicalOnly = true
 	}
 	vstore, err := openVectorStore(cfg.Qdrant)
 	if err != nil {
@@ -2771,7 +2776,7 @@ func ragQuery(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
-	if degraded {
+	if degraded && !lexicalOnly {
 		if unavailable != "" {
 			fmt.Fprintln(errOut, "vector store unavailable:", unavailable)
 		} else {
