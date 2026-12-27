@@ -83,6 +83,27 @@ Three fields answer "what is this project?" without reading code:
 - `frameworks` lists declared frameworks and toolchains per ecosystem, with the manifest path. Example: `django` from `requirements.txt`, `spring-boot` from `pom.xml`, `efcore` from a `.csproj`.
 - `languages` counts files per extension label.
 
+### The clarification loop and the two document packages
+
+The analysis is not a one-shot document generator; it has a feedback loop and two
+output tracks.
+
+- **Questions.** Where the evidence cannot settle a behavior, the analysis raises
+  a question instead of guessing. The list lives under `.ai-context/questions/`
+  and is managed with `ctxforge questions list | add | answer`; a critical
+  unresolved unknown blocks a readiness claim and is recorded as an explicit
+  unknown, never invented. The `clarification-interview` workflow is the
+  structured form of that loop.
+- **Clean-room rebuild package.** The default output under
+  `.ai-context/reconstruction/` is behavior only — no source code, no
+  implementation-derived pseudocode — so another team can rebuild the system
+  without seeing the original.
+- **Deep-dive code model.** When you want a self-sufficient model of the *code*
+  (module dossiers, the application call graph, design rationale, controlled
+  pseudocode, front-end styling and motion), the `code-structure-deep-dive`
+  workflow writes a second package under `.ai-context/deep-dive/`. The two
+  packages are kept separate and never mixed into the same hand-off.
+
 ## RAG, the Context API, MCP and the local web UI
 
 `extract`, `search` and `pack` read the repository. The other face of the tool
@@ -403,8 +424,9 @@ The catalogue fixes the top-level entry points, not the ceiling. A topic that
 outgrows one readable document keeps its top-level file as the stable entry point
 and splits into a sibling folder of numbered sub-documents —
 `product-overview.md` → `product-overview/{N}-{title}.md` — so no knowledge is
-crammed into a fixed set of files. `ctxforge progress` lists each expansion (a
-document's `children`) and counts the total.
+crammed into a fixed set of files. The web UI's **Progress & gaps** view (the
+`/progress` page) lists each expansion (a document's `children`) and counts the
+total.
 
 When the analysis finds a third-party service it is recorded in the project's
 service inventory (`.ai-context/inventory/services.json`, the `/inventory` view).
